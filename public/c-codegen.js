@@ -100,33 +100,33 @@
 //     thống (thanh ghi, lệnh, __C_*).
 // ---------------------------------------------------------------------------
 
-import { REGISTERS } from './pic16.js?v=20261125br';
+import { REGISTERS, FIELD_NAMES } from './pic16.js?v=20261125cd';
 
 // Số bit của tên bit (sao chép từ BIT_NAMES trong pic16.js — bảng đó không
 // export nên codegen giữ 1 bản riêng; chỉ dùng để tra số bit, không ảnh
 // hưởng hành vi CPU).
 const BIT_NAMES = {
-  C: 0, DC: 1, Z: 2, PD: 3, TO: 4, RP0: 5, RP1: 6, IRP: 7,
-  RBIF: 0, INTF: 1, TMR0IF: 2, RBIE: 3, INTE: 4, TMR0IE: 5, PEIE: 6, GIE: 7,
-  ADON: 0, GO: 1, GO_DONE: 1, DONE: 1, NOT_DONE: 1, CHS0: 2, CHS1: 3, CHS2: 4, ADCS0: 6, ADCS1: 7,
+  C: 0, DC: 1, Z: 2, PD: 3, TO: 4, RP0: 5, RP1: 6, IRP: 7, nPD: 3, nTO: 4, CARRY: 0, ZERO: 2,
+  RBIF: 0, INTF: 1, TMR0IF: 2, RBIE: 3, INTE: 4, TMR0IE: 5, PEIE: 6, GIE: 7, T0IF: 2, T0IE: 5,
+  ADON: 0, GO: 2, GO_DONE: 2, GO_nDONE: 2, DONE: 2, NOT_DONE: 2, nDONE: 2, CHS0: 3, CHS1: 4, CHS2: 5, ADCS0: 6, ADCS1: 7,
   ADIF: 6, RCIF: 5, TXIF: 4, TMR1IF: 0, TMR2IF: 1, CCP1IF: 2, SSPIF: 3, PSPIF: 7,
-  TX9: 6, TXEN: 5, SYNC: 4, BRGH: 2, TRMT: 1, TX9D: 0, CSRC: 7,
-  SPEN: 7, RX9: 6, SREN: 5, CREN: 4, ADDEN: 3, FERR: 2, OERR: 1, RX9D: 0,
-  PS0: 0, PS1: 1, PS2: 2, PSA: 3, T0SE: 4, T0CS: 5, INTEDG: 6, RBPU: 7,
-  ADFM: 7, PCFG0: 0, PCFG1: 1, PCFG2: 2, PCFG3: 3,
+  TX9: 6, TXEN: 5, SYNC: 4, BRGH: 2, TRMT: 1, TX9D: 0, CSRC: 7, TXD8: 0, nTX8: 6, TX8_9: 6,
+  SPEN: 7, RX9: 6, SREN: 5, CREN: 4, ADDEN: 3, FERR: 2, OERR: 1, RX9D: 0, RCD8: 0, RC9: 6, nRC8: 6, RC8_9: 6,
+  PS0: 0, PS1: 1, PS2: 2, PSA: 3, T0SE: 4, T0CS: 5, INTEDG: 6, RBPU: 7, nRBPU: 7,
+  ADFM: 7, PCFG0: 0, PCFG1: 1, PCFG2: 2, PCFG3: 3, ADCS2: 6,
   PSPMODE: 4, IBOV: 5, OBF: 6, IBF: 7,
-  NOT_BOR: 0, NOT_POR: 1,
+  NOT_BOR: 0, NOT_POR: 1, nBOR: 0, nPOR: 1, nBO: 0,
   CCP2IF: 0, BCLIF: 3, EEIF: 4, CMIF: 6,
   CM0: 0, CM1: 1, CM2: 2, CIS: 3, C1INV: 4, C2INV: 5, C1OUT: 6, C2OUT: 7,
   CVR0: 0, CVR1: 1, CVR2: 2, CVR3: 3, CVRSS: 4, CVRR: 5, CVROE: 6, CVREN: 7,
   RD: 0, WR: 1, WREN: 2, WRERR: 3, EEPGD: 7,
   SEN: 0, RSEN: 1, PEN: 2, RCEN: 3, ACKEN: 4, ACKDT: 5, ACKSTAT: 6, GCEN: 7,
-  TMR1ON: 0, TMR1CS: 1, T1SYNC: 2, NOT_T1SYNC: 2, T1OSCEN: 3, T1CKPS0: 4, T1CKPS1: 5,
+  TMR1ON: 0, TMR1CS: 1, T1SYNC: 2, NOT_T1SYNC: 2, nT1SYNC: 2, T1INSYNC: 2, T1OSCEN: 3, T1CKPS0: 4, T1CKPS1: 5,
   T2CKPS0: 0, T2CKPS1: 1, TMR2ON: 2, TOUTPS0: 3, TOUTPS1: 4, TOUTPS2: 5, TOUTPS3: 6,
   CCP1M0: 0, CCP1M1: 1, CCP1M2: 2, CCP1M3: 3, CCP1Y: 4, CCP1X: 5,
   CCP2M0: 0, CCP2M1: 1, CCP2M2: 2, CCP2M3: 3, CCP2Y: 4, CCP2X: 5,
   SSPM0: 0, SSPM1: 1, SSPM2: 2, SSPM3: 3, CKP: 4, SSPEN: 5, SSPOV: 6, WCOL: 7,
-  BF: 0, UA: 1, R_NW: 2, D_NA: 5, CKE: 6, SMP: 7,
+  BF: 0, UA: 1, R_NW: 2, D_NA: 5, CKE: 6, SMP: 7, R_nW: 2, D_nA: 5, R: 2, S: 3, P: 4, D: 5, I2C_READ: 2, I2C_START: 3, I2C_STOP: 4, I2C_DATA: 5, nW: 2, nA: 5, nWRITE: 2, nADDRESS: 5, R_W: 2, D_A: 5, READ_WRITE: 2, DATA_ADDRESS: 5,
   TMR1IE: 0, TMR2IE: 1, CCP1IE: 2, SSPIE: 3, TXIE: 4, RCIE: 5, ADIE: 6, PSPIE: 7,
   CCP2IE: 0, BCLIE: 3, EEIE: 4, CMIE: 6,
   RA0: 0, RA1: 1, RA2: 2, RA3: 3, RA4: 4, RA5: 5,
@@ -134,6 +134,11 @@ const BIT_NAMES = {
   RC0: 0, RC1: 1, RC2: 2, RC3: 3, RC4: 4, RC5: 5, RC6: 6, RC7: 7,
   RD0: 0, RD1: 1, RD2: 2, RD3: 3, RD4: 4, RD5: 5, RD6: 6, RD7: 7,
   RE0: 0, RE1: 1, RE2: 2,
+  TRISA0: 0, TRISA1: 1, TRISA2: 2, TRISA3: 3, TRISA4: 4, TRISA5: 5,
+  TRISB0: 0, TRISB1: 1, TRISB2: 2, TRISB3: 3, TRISB4: 4, TRISB5: 5, TRISB6: 6, TRISB7: 7,
+  TRISC0: 0, TRISC1: 1, TRISC2: 2, TRISC3: 3, TRISC4: 4, TRISC5: 5, TRISC6: 6, TRISC7: 7,
+  TRISD0: 0, TRISD1: 1, TRISD2: 2, TRISD3: 3, TRISD4: 4, TRISD5: 5, TRISD6: 6, TRISD7: 7,
+  TRISE0: 0, TRISE1: 1, TRISE2: 2,
 };
 
 // --- Vùng nhớ cố định -------------------------------------------------------
@@ -163,29 +168,34 @@ const COMMON_ADDRS = new Set([0x00, 0x02, 0x03, 0x04, 0x0a, 0x0b]);
 const BIT_REG = {};
 {
   const groups = {
-    STATUS: ['C', 'DC', 'Z', 'PD', 'TO', 'RP0', 'RP1', 'IRP'],
-    INTCON: ['RBIF', 'INTF', 'TMR0IF', 'RBIE', 'INTE', 'TMR0IE', 'PEIE', 'GIE'],
-    OPTION_REG: ['PS0', 'PS1', 'PS2', 'PSA', 'T0SE', 'T0CS', 'INTEDG', 'RBPU'],
-    ADCON0: ['ADON', 'GO', 'GO_DONE', 'DONE', 'NOT_DONE', 'CHS0', 'CHS1', 'CHS2', 'ADCS0', 'ADCS1'],
+    STATUS: ['C', 'DC', 'Z', 'PD', 'TO', 'RP0', 'RP1', 'IRP', 'nPD', 'nTO', 'CARRY', 'ZERO'],
+    INTCON: ['RBIF', 'INTF', 'TMR0IF', 'RBIE', 'INTE', 'TMR0IE', 'PEIE', 'GIE', 'T0IF', 'T0IE'],
+    OPTION_REG: ['PS0', 'PS1', 'PS2', 'PSA', 'T0SE', 'T0CS', 'INTEDG', 'RBPU', 'nRBPU'],
+    ADCON0: ['ADON', 'GO', 'GO_DONE', 'GO_nDONE', 'DONE', 'NOT_DONE', 'nDONE', 'CHS0', 'CHS1', 'CHS2', 'ADCS0', 'ADCS1'],
     PIR1: ['ADIF', 'RCIF', 'TXIF', 'TMR1IF', 'TMR2IF', 'CCP1IF', 'SSPIF', 'PSPIF'],
     PIE1: ['TMR1IE', 'TMR2IE', 'CCP1IE', 'SSPIE', 'TXIE', 'RCIE', 'ADIE', 'PSPIE'],
     PIR2: ['CCP2IF', 'BCLIF', 'EEIF', 'CMIF'],
     PIE2: ['CCP2IE', 'BCLIE', 'EEIE', 'CMIE'],
-    TXSTA: ['TX9', 'TXEN', 'SYNC', 'BRGH', 'TRMT', 'TX9D', 'CSRC'],
-    RCSTA: ['SPEN', 'RX9', 'SREN', 'CREN', 'ADDEN', 'FERR', 'OERR', 'RX9D'],
-    T1CON: ['TMR1ON', 'TMR1CS', 'T1SYNC', 'NOT_T1SYNC', 'T1OSCEN', 'T1CKPS0', 'T1CKPS1'],
+    TXSTA: ['TX9', 'TXEN', 'SYNC', 'BRGH', 'TRMT', 'TX9D', 'CSRC', 'TXD8', 'nTX8', 'TX8_9'],
+    RCSTA: ['SPEN', 'RX9', 'SREN', 'CREN', 'ADDEN', 'FERR', 'OERR', 'RX9D', 'RCD8', 'RC9', 'nRC8', 'RC8_9'],
+    T1CON: ['TMR1ON', 'TMR1CS', 'T1SYNC', 'NOT_T1SYNC', 'nT1SYNC', 'T1INSYNC', 'T1OSCEN', 'T1CKPS0', 'T1CKPS1'],
     T2CON: ['T2CKPS0', 'T2CKPS1', 'TMR2ON', 'TOUTPS0', 'TOUTPS1', 'TOUTPS2', 'TOUTPS3'],
     SSPCON: ['SSPM0', 'SSPM1', 'SSPM2', 'SSPM3', 'CKP', 'SSPEN', 'SSPOV', 'WCOL'],
-    SSPSTAT: ['BF', 'UA', 'R_NW', 'D_NA', 'CKE', 'SMP'],
+    SSPSTAT: ['BF', 'UA', 'R_NW', 'D_NA', 'CKE', 'SMP', 'R', 'S', 'P', 'D', 'R_nW', 'D_nA', 'I2C_READ', 'I2C_START', 'I2C_STOP', 'I2C_DATA', 'nW', 'nA', 'nWRITE', 'nADDRESS', 'R_W', 'D_A', 'READ_WRITE', 'DATA_ADDRESS'],
     CCP1CON: ['CCP1M0', 'CCP1M1', 'CCP1M2', 'CCP1M3', 'CCP1Y', 'CCP1X'],
     CCP2CON: ['CCP2M0', 'CCP2M1', 'CCP2M2', 'CCP2M3', 'CCP2Y', 'CCP2X'],
-    ADCON1: ['ADFM', 'PCFG0', 'PCFG1', 'PCFG2', 'PCFG3'],
+    ADCON1: ['ADFM', 'PCFG0', 'PCFG1', 'PCFG2', 'PCFG3', 'ADCS2'],
     TRISE: ['PSPMODE', 'IBOV', 'OBF', 'IBF'],
-    PCON: ['NOT_BOR', 'NOT_POR'],
+    PCON: ['NOT_BOR', 'NOT_POR', 'nBOR', 'nPOR', 'nBO'],
     EECON1: ['RD', 'WR', 'WREN', 'WRERR', 'EEPGD'],
     CMCON: ['CM0', 'CM1', 'CM2', 'CIS', 'C1INV', 'C2INV', 'C1OUT', 'C2OUT'],
     CVRCON: ['CVR0', 'CVR1', 'CVR2', 'CVR3', 'CVRSS', 'CVRR', 'CVROE', 'CVREN'],
     SSPCON2: ['SEN', 'RSEN', 'PEN', 'RCEN', 'ACKEN', 'ACKDT', 'ACKSTAT', 'GCEN'],
+    TRISA: ['TRISA0', 'TRISA1', 'TRISA2', 'TRISA3', 'TRISA4', 'TRISA5'],
+    TRISB: ['TRISB0', 'TRISB1', 'TRISB2', 'TRISB3', 'TRISB4', 'TRISB5', 'TRISB6', 'TRISB7'],
+    TRISC: ['TRISC0', 'TRISC1', 'TRISC2', 'TRISC3', 'TRISC4', 'TRISC5', 'TRISC6', 'TRISC7'],
+    TRISD: ['TRISD0', 'TRISD1', 'TRISD2', 'TRISD3', 'TRISD4', 'TRISD5', 'TRISD6', 'TRISD7'],
+    TRISE: ['TRISE0', 'TRISE1', 'TRISE2'],
   };
   for (const [reg, bits] of Object.entries(groups)) {
     for (const b of bits) BIT_REG[b] = reg;
@@ -227,9 +237,16 @@ function resolveBitName(name) {
 
 // Giải member Xbits.Y: baseName 'PORTBbits' -> thanh ghi PORTB, field 'RB0'
 // -> bit 0 (tra cứu BIT_NAMES trước, rồi lấy số cuối tên field).
+// Trường nhiều bit (PS, CHS, ADCS...): trả {kind:'field', start, width};
+// tên trường thuộc thanh ghi khác thì báo lỗi rõ (vd ADCON1bits.CHS).
 function resolveMember(baseName, field) {
   const base = baseName.replace(/bits$/i, '').toUpperCase();
   if (!(base in REGISTERS)) return { error: `không hiểu thanh ghi ${baseName}` };
+  if (field in FIELD_NAMES) {
+    const f = FIELD_NAMES[field];
+    if (f.reg !== base) return { error: `trường ${field} thuộc ${f.reg}, không phải ${base}` };
+    return { kind: 'field', reg: base, regAddr: REGISTERS[base], start: f.start, width: f.width };
+  }
   let bit = null;
   if (field in BIT_NAMES) bit = BIT_NAMES[field];
   else {
@@ -237,7 +254,7 @@ function resolveMember(baseName, field) {
     if (m) bit = Number(m[1]);
   }
   if (bit === null || bit < 0 || bit > 7) return { error: `không hiểu bit ${field}` };
-  return { reg: base, regAddr: REGISTERS[base], bit };
+  return { kind: 'bit', reg: base, regAddr: REGISTERS[base], bit };
 }
 
 // Tính giá trị biểu thức hằng (cho __delay_ms/us và kiểm tra hằng số).
@@ -363,7 +380,11 @@ class Codegen {
     const claimName = (name, kind, line) => {
       const up = name.toUpperCase();
       if (up.startsWith('__C_')) { this.err(line, `tên ${name} trùng với tên hệ thống`); return; }
-      if (up in REGISTERS || up in BIT_NAMES || MNEMONIC_WORDS.has(up) || name.toLowerCase().endsWith('bits')) {
+      // Tên hệ thống (thanh ghi/bit/mnemonic) kiểm tra PHÂN BIỆT hoa/thường
+      // như C thật: bit XC8 'P' (SSPSTAT) chặn biến tên 'P' nhưng KHÔNG chặn
+      // biến 'p' (khác identifier). Chỉ trùng tên giữa các tên người dùng mới
+      // không phân biệt hoa/thường (seenNames dùng up).
+      if (name in REGISTERS || name in BIT_NAMES || MNEMONIC_WORDS.has(name) || name.toLowerCase().endsWith('bits')) {
         this.err(line, `tên ${name} trùng với tên hệ thống`);
         return;
       }
@@ -897,6 +918,7 @@ class Codegen {
         if (node.arrow) { this.err(node.line, 'chưa hỗ trợ p->x (truy cập thành viên qua con trỏ)'); return { kind: 'bit', reg: 'PORTB', regAddr: 0x06, bit: 0, width: 1, signed: false, line: node.line }; }
         const r = resolveMember(node.baseName, node.field);
         if (r.error) { this.err(node.line, r.error); return { kind: 'bit', reg: 'PORTB', regAddr: 0x06, bit: 0, width: 1, signed: false, line: node.line }; }
+        if (r.kind === 'field') return { kind: 'field', reg: r.reg, regAddr: r.regAddr, start: r.start, fieldWidth: r.width, width: 1, signed: false, line: node.line };
         return { kind: 'bit', reg: r.reg, regAddr: r.regAddr, bit: r.bit, width: 1, signed: false, line: node.line };
       }
       case 'index': {
@@ -1024,6 +1046,23 @@ class Codegen {
       this.emitLabel(ld, line);
       return r;
     }
+    if (lv.kind === 'field') {
+      // Đọc trường nhiều bit: (REG >> start) & ((1<<fieldWidth)-1).
+      const r = this.allocTemp(want);
+      r.signed = false;
+      const fieldMask = (((1 << lv.fieldWidth) - 1) << lv.start) & 0xff;
+      this.ensureBank(lv.regAddr, lv.reg, line);
+      this.emit(`MOVF ${lv.reg}, W`, line);
+      this.emit(`ANDLW ${hex2(fieldMask)}`, line);
+      this.emitMovwf(r.addr, r.sym, 0, line);
+      for (let i = 0; i < lv.start; i++) {
+        this.emit('BCF STATUS, C', line);
+        this.ensureBank(r.addr, r.sym, line);
+        this.emit(`RRF ${r.sym}, F`, line);
+      }
+      if (want === 2) this.emitClrf(r.addr, r.sym, 1, line);
+      return r;
+    }
     // deref (*p): đọc n byte của phần tử qua INDF. Kết quả r cấp phát
     // TRƯỚC, temp địa chỉ p nằm trên r nên free p xong r vẫn còn nguyên.
     if (lv.kind === 'deref') {
@@ -1069,6 +1108,7 @@ class Codegen {
   storeLvalue(lv, v, line) {
     if (lv.kind === 'file') {
       this.copyValue(v, lv.addr, lv.sym, lv.width, line);
+      if (lv.sym === 'STATUS') this.curBank = -1; // ghi STATUS đổi RP0/RP1
       return;
     }
     if (lv.kind === 'bit') {
@@ -1089,6 +1129,34 @@ class Codegen {
       this.ensureBank(lv.regAddr, lv.reg, line);
       this.emit(`BCF ${lv.reg}, ${lv.bit}`, line);
       this.emitLabel(ldone, line);
+      if (lv.reg === 'STATUS') this.curBank = -1; // BSF/BCF RP0/RP1 đổi bank
+      return;
+    }
+    if (lv.kind === 'field') {
+      // Gán trường nhiều bit (read-modify-write):
+      // REG = (REG & ~fieldMask) | ((v & valMask) << start).
+      // Giá trị vượt độ rộng thì cắt theo độ rộng (như XC8 thật): PS=8 -> 0.
+      const valMask = (1 << lv.fieldWidth) - 1;
+      const fieldMask = (valMask << lv.start) & 0xff;
+      const ft = this.allocTemp(1);
+      ft.signed = false;
+      this.emitMovfW(v.addr, v.sym, 0, line); // W = byte thấp của v
+      this.emit(`ANDLW ${hex2(valMask)}`, line);
+      this.emitMovwf(ft.addr, ft.sym, 0, line);
+      for (let i = 0; i < lv.start; i++) {
+        this.emit('BCF STATUS, C', line);
+        this.ensureBank(ft.addr, ft.sym, line);
+        this.emit(`RLF ${ft.sym}, F`, line);
+      }
+      this.ensureBank(lv.regAddr, lv.reg, line);
+      this.emit(`MOVF ${lv.reg}, W`, line);
+      this.emit(`ANDLW ${hex2(~fieldMask & 0xff)}`, line);
+      this.ensureBank(ft.addr, ft.sym, line);
+      this.emit(`IORWF ${ft.sym}, W`, line);
+      this.ensureBank(lv.regAddr, lv.reg, line);
+      this.emit(`MOVWF ${lv.reg}`, line);
+      this.freeTemp(ft.width);
+      if (lv.reg === 'STATUS') this.curBank = -1; // ghi RP đổi bank
       return;
     }
     // deref (*p): ghi từng byte của v vào INDF. v đã tính TRƯỚC khi
@@ -1343,6 +1411,10 @@ class Codegen {
         if (node.arrow) { this.err(line, 'chưa hỗ trợ con trỏ'); return this.dummyTemp(want); }
         const m = resolveMember(node.baseName, node.field);
         if (m.error) { this.err(line, m.error); return this.dummyTemp(want); }
+        if (m.kind === 'field') {
+          const lv = { kind: 'field', reg: m.reg, regAddr: m.regAddr, start: m.start, fieldWidth: m.width, width: 1, signed: false, line };
+          return this.readLvalue(lv, want, line);
+        }
         const lv = { kind: 'bit', reg: m.reg, regAddr: m.regAddr, bit: m.bit, width: 1, signed: false, line };
         return this.readLvalue(lv, want, line);
       }
@@ -1900,7 +1972,10 @@ class Codegen {
     if (node.kind === 'member') {
       if (node.arrow) return null;
       const m = resolveMember(node.baseName, node.field);
-      return m.error ? null : { reg: m.reg, regAddr: m.regAddr, bit: m.bit };
+      // Trường nhiều bit không test bằng BTFSS được -> null để genCond
+      // đi đường chung (đọc giá trị trường rồi test != 0).
+      if (m.error || m.kind === 'field') return null;
+      return { reg: m.reg, regAddr: m.regAddr, bit: m.bit };
     }
     if (node.kind === 'ident') {
       const v = this.lookupVar(node.name, node.line);

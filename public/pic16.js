@@ -19,33 +19,33 @@ export const REGISTERS = {
   TRISE: 0x89, PIE1: 0x8c, PIE2: 0x8d, PCON: 0x8e, SSPCON2: 0x91, PR2: 0x92,
   SSPADD: 0x93, SSPSTAT: 0x94, TXSTA: 0x98, SPBRG: 0x99,
   CMCON: 0x9c, CVRCON: 0x9d, ADRESL: 0x9e, ADCON1: 0x9f,
-  EEDATA: 0x10c, EEADR: 0x10d, EECON1: 0x10e, EECON2: 0x10f,
-  EEDATH: 0x11e, EEADRH: 0x11f,
+  EEDATA: 0x10c, EEADR: 0x10d, EEDATH: 0x10e, EEADRH: 0x10f,
+  EECON1: 0x18c, EECON2: 0x18d,
 };
 
 // Tên bit thường dùng trong toán hạng bit (BSF STATUS,RP0 / BTFSS INTCON,TMR0IF ...)
 const BIT_NAMES = {
-  C: 0, DC: 1, Z: 2, PD: 3, TO: 4, RP0: 5, RP1: 6, IRP: 7,
-  RBIF: 0, INTF: 1, TMR0IF: 2, RBIE: 3, INTE: 4, TMR0IE: 5, PEIE: 6, GIE: 7,
-  ADON: 0, GO: 1, GO_DONE: 1, DONE: 1, NOT_DONE: 1, CHS0: 2, CHS1: 3, CHS2: 4, ADCS0: 6, ADCS1: 7,
+  C: 0, DC: 1, Z: 2, PD: 3, TO: 4, RP0: 5, RP1: 6, IRP: 7, nPD: 3, nTO: 4, CARRY: 0, ZERO: 2,
+  RBIF: 0, INTF: 1, TMR0IF: 2, RBIE: 3, INTE: 4, TMR0IE: 5, PEIE: 6, GIE: 7, T0IF: 2, T0IE: 5,
+  ADON: 0, GO: 2, GO_DONE: 2, GO_nDONE: 2, DONE: 2, NOT_DONE: 2, nDONE: 2, CHS0: 3, CHS1: 4, CHS2: 5, ADCS0: 6, ADCS1: 7,
   ADIF: 6, RCIF: 5, TXIF: 4, TMR1IF: 0, TMR2IF: 1, CCP1IF: 2, SSPIF: 3, PSPIF: 7,
-  TX9: 6, TXEN: 5, SYNC: 4, BRGH: 2, TRMT: 1, TX9D: 0, CSRC: 7,
-  SPEN: 7, RX9: 6, SREN: 5, CREN: 4, ADDEN: 3, FERR: 2, OERR: 1, RX9D: 0,
-  PS0: 0, PS1: 1, PS2: 2, PSA: 3, T0SE: 4, T0CS: 5, INTEDG: 6, RBPU: 7,
-  ADFM: 7, PCFG0: 0, PCFG1: 1, PCFG2: 2, PCFG3: 3,
+  TX9: 6, TXEN: 5, SYNC: 4, BRGH: 2, TRMT: 1, TX9D: 0, CSRC: 7, TXD8: 0, nTX8: 6, TX8_9: 6,
+  SPEN: 7, RX9: 6, SREN: 5, CREN: 4, ADDEN: 3, FERR: 2, OERR: 1, RX9D: 0, RCD8: 0, RC9: 6, nRC8: 6, RC8_9: 6,
+  PS0: 0, PS1: 1, PS2: 2, PSA: 3, T0SE: 4, T0CS: 5, INTEDG: 6, RBPU: 7, nRBPU: 7,
+  ADFM: 7, PCFG0: 0, PCFG1: 1, PCFG2: 2, PCFG3: 3, ADCS2: 6,
   PSPMODE: 4, IBOV: 5, OBF: 6, IBF: 7,
-  NOT_BOR: 0, NOT_POR: 1,
+  NOT_BOR: 0, NOT_POR: 1, nBOR: 0, nPOR: 1, nBO: 0,
   CCP2IF: 0, BCLIF: 3, EEIF: 4, CMIF: 6,
   CM0: 0, CM1: 1, CM2: 2, CIS: 3, C1INV: 4, C2INV: 5, C1OUT: 6, C2OUT: 7,
   CVR0: 0, CVR1: 1, CVR2: 2, CVR3: 3, CVRSS: 4, CVRR: 5, CVROE: 6, CVREN: 7,
   RD: 0, WR: 1, WREN: 2, WRERR: 3, EEPGD: 7,
   SEN: 0, RSEN: 1, PEN: 2, RCEN: 3, ACKEN: 4, ACKDT: 5, ACKSTAT: 6, GCEN: 7,
-  TMR1ON: 0, TMR1CS: 1, T1SYNC: 2, NOT_T1SYNC: 2, T1OSCEN: 3, T1CKPS0: 4, T1CKPS1: 5,
+  TMR1ON: 0, TMR1CS: 1, T1SYNC: 2, NOT_T1SYNC: 2, nT1SYNC: 2, T1INSYNC: 2, T1OSCEN: 3, T1CKPS0: 4, T1CKPS1: 5,
   T2CKPS0: 0, T2CKPS1: 1, TMR2ON: 2, TOUTPS0: 3, TOUTPS1: 4, TOUTPS2: 5, TOUTPS3: 6,
   CCP1M0: 0, CCP1M1: 1, CCP1M2: 2, CCP1M3: 3, CCP1Y: 4, CCP1X: 5,
   CCP2M0: 0, CCP2M1: 1, CCP2M2: 2, CCP2M3: 3, CCP2Y: 4, CCP2X: 5,
   SSPM0: 0, SSPM1: 1, SSPM2: 2, SSPM3: 3, CKP: 4, SSPEN: 5, SSPOV: 6, WCOL: 7,
-  BF: 0, UA: 1, R_NW: 2, D_NA: 5, CKE: 6, SMP: 7,
+  BF: 0, UA: 1, R_NW: 2, D_NA: 5, CKE: 6, SMP: 7, R_nW: 2, D_nA: 5, R: 2, S: 3, P: 4, D: 5, I2C_READ: 2, I2C_START: 3, I2C_STOP: 4, I2C_DATA: 5, nW: 2, nA: 5, nWRITE: 2, nADDRESS: 5, R_W: 2, D_A: 5, READ_WRITE: 2, DATA_ADDRESS: 5,
   TMR1IE: 0, TMR2IE: 1, CCP1IE: 2, SSPIE: 3, TXIE: 4, RCIE: 5, ADIE: 6, PSPIE: 7,
   CCP2IE: 0, BCLIE: 3, EEIE: 4, CMIE: 6,
   RA0: 0, RA1: 1, RA2: 2, RA3: 3, RA4: 4, RA5: 5,
@@ -53,6 +53,35 @@ const BIT_NAMES = {
   RC0: 0, RC1: 1, RC2: 2, RC3: 3, RC4: 4, RC5: 5, RC6: 6, RC7: 7,
   RD0: 0, RD1: 1, RD2: 2, RD3: 3, RD4: 4, RD5: 5, RD6: 6, RD7: 7,
   RE0: 0, RE1: 1, RE2: 2,
+  TRISA0: 0, TRISA1: 1, TRISA2: 2, TRISA3: 3, TRISA4: 4, TRISA5: 5,
+  TRISB0: 0, TRISB1: 1, TRISB2: 2, TRISB3: 3, TRISB4: 4, TRISB5: 5, TRISB6: 6, TRISB7: 7,
+  TRISC0: 0, TRISC1: 1, TRISC2: 2, TRISC3: 3, TRISC4: 4, TRISC5: 5, TRISC6: 6, TRISC7: 7,
+  TRISD0: 0, TRISD1: 1, TRISD2: 2, TRISD3: 3, TRISD4: 4, TRISD5: 5, TRISD6: 6, TRISD7: 7,
+  TRISE0: 0, TRISE1: 1, TRISE2: 2,
+};
+
+// Trường nhiều bit trong các struct Xbits của XC8 (pic16f877a.h): tên ->
+// {thanh ghi, bit bắt đầu, độ rộng}. Vị trí/độ rộng đối chiếu với tên bit
+// đơn trong BIT_NAMES (vd PS0-2 -> PS bắt đầu 0 rộng 3; TOUTPS0-3 ở
+// bit 3-6 -> TOUTPS bắt đầu 3 rộng 4). Dùng cho gán/đọc dạng
+// OPTION_REGbits.PS = 5 (codegen sinh read-modify-write, giá trị cắt
+// theo độ rộng như XC8 thật). Không dùng cho assembler (hợp ngữ chỉ có
+// BSF/BCF/BTFSS theo từng bit đơn).
+export const FIELD_NAMES = {
+  PS:     { reg: 'OPTION_REG', start: 0, width: 3 },
+  CHS:    { reg: 'ADCON0', start: 3, width: 3 },
+  ADCS:   { reg: 'ADCON0', start: 6, width: 2 },
+  PCFG:   { reg: 'ADCON1', start: 0, width: 4 },
+  CCP1M:  { reg: 'CCP1CON', start: 0, width: 4 },
+  CCP2M:  { reg: 'CCP2CON', start: 0, width: 4 },
+  CM:     { reg: 'CMCON', start: 0, width: 3 },
+  CVR:    { reg: 'CVRCON', start: 0, width: 4 },
+  SSPM:   { reg: 'SSPCON', start: 0, width: 4 },
+  T1CKPS: { reg: 'T1CON', start: 4, width: 2 },
+  T2CKPS: { reg: 'T2CON', start: 0, width: 2 },
+  TOUTPS: { reg: 'T2CON', start: 3, width: 4 },
+  RP:     { reg: 'STATUS', start: 5, width: 2 },
+  PCLATH: { reg: 'PCLATH', start: 0, width: 5 },
 };
 
 // Bit STATUS
@@ -77,11 +106,11 @@ const SFR_MAP = [
   // bank 2
   { 0x00: 'INDF', 0x01: 'TMR0', 0x02: 'PCL', 0x03: 'STATUS', 0x04: 'FSR',
     0x06: 'PORTB', 0x0a: 'PCLATH', 0x0b: 'INTCON',
-    0x0c: 'EEDATA', 0x0d: 'EEADR', 0x0e: 'EECON1', 0x0f: 'EECON2',
-    0x1e: 'EEDATH', 0x1f: 'EEADRH' },
+    0x0c: 'EEDATA', 0x0d: 'EEADR', 0x0e: 'EEDATH', 0x0f: 'EEADRH' },
   // bank 3
   { 0x00: 'INDF', 0x01: 'OPTION_REG', 0x02: 'PCL', 0x03: 'STATUS', 0x04: 'FSR',
-    0x06: 'TRISB', 0x0a: 'PCLATH', 0x0b: 'INTCON' },
+    0x06: 'TRISB', 0x0a: 'PCLATH', 0x0b: 'INTCON',
+    0x0c: 'EECON1', 0x0d: 'EECON2' },
 ];
 
 const PORT_BITS = [6, 8, 8, 8, 3]; // số chân thật của PORTA..PORTE
@@ -1135,9 +1164,9 @@ export class PIC16F877A {
         return;
       }
       case 'ADCON0': {
-        const wasGo = (this.sfr.ADCON0 >> 1) & 1;
+        const wasGo = (this.sfr.ADCON0 >> 2) & 1; // GO là bit 2 (DS30292D: ADCON0 bit 2)
         this.sfr.ADCON0 = value;
-        if (!wasGo && ((value >> 1) & 1) && (value & 1)) {
+        if (!wasGo && ((value >> 2) & 1) && (value & 1)) {
           this.adcCountdown = 20; // ~20 chu kỳ lệnh cho một lần chuyển đổi
         }
         return;
@@ -1400,7 +1429,7 @@ export class PIC16F877A {
   }
 
   finishAdc() {
-    const ch = (this.sfr.ADCON0 >> 2) & 7;
+    const ch = (this.sfr.ADCON0 >> 3) & 7; // CHS là bit 3-5 (DS30292D)
     const v = Math.round((this.analogVolts[ch] / 5) * 1023);
     const result = Math.max(0, Math.min(1023, v));
     if (this.sfr.ADCON1 & 0x80) { // ADFM=1: căn phải
@@ -1410,7 +1439,7 @@ export class PIC16F877A {
       this.sfr.ADRESH = (result >> 2) & 0xff;
       this.sfr.ADRESL = (result & 3) << 6;
     }
-    this.sfr.ADCON0 &= ~0x02; // GO=0
+    this.sfr.ADCON0 &= ~0x04; // GO=0 (bit 2)
     this.sfr.PIR1 |= 0x40;    // ADIF=1
   }
 

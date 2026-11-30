@@ -22,9 +22,9 @@
 // Lỗi ở tầng assemble (lẽ ra không xảy ra vì codegen chỉ sinh asm hợp lệ)
 // được map ngược về dòng C gần nhất qua g.asmLineToCLine.
 
-import { parseC } from './c-frontend.js?v=20261125ar';
-import { generateC } from './c-codegen.js?v=20261125br';
-import { assemble } from './pic16.js?v=20261125br';
+import { parseC } from './c-frontend.js?v=20261125cd';
+import { generateC } from './c-codegen.js?v=20261125cd';
+import { assemble } from './pic16.js?v=20261125cd';
 
 export const C_VERSION = '20261125ax';
 

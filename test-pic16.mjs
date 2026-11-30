@@ -1,7 +1,7 @@
 // test-pic16.mjs — Kiểm thử xác định cho lõi pic16.js (KHÔNG đưa vào public/).
 // Chạy: node test-pic16.mjs   (exit 0 = tất cả pass)
 import { readFileSync } from 'node:fs';
-import { assemble, createCPU, parseIntelHex, exportHex, disassemble, ProgramRunner, cyclesForElapsedMs, LCD, applySolvedVoltages, configFoscMode, cpuStateSnapshot } from './public/pic16.js';
+import { assemble, createCPU, parseIntelHex, exportHex, disassemble, ProgramRunner, cyclesForElapsedMs, LCD, applySolvedVoltages, configFoscMode, cpuStateSnapshot, REGISTERS, FIELD_NAMES } from './public/pic16.js';
 import { defaultNetlist, resolvePeripherals, checkWiring, ledStates, buzzerStates, sevenSegStates, SEVEN_SEG_TERMS, applyButtonToCpu, applyPotToCpu, applyKeypadToCpu, KEYPAD_KEYS, PIC_PINS, netLevel } from './public/wiring.js';
 import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picAnchor, legsFor, canPlace, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps } from './public/bench-model.js';
 import { LABS, getLab, buildLabState } from './public/labs.js';
@@ -200,9 +200,9 @@ ${LCD_INIT}
     MOVWF ADCON0
 MAIN
     BANKSEL ADCON0
-    BSF ADCON0, 1
+    BSF ADCON0, 2 ; GO là bit 2 (DS30292D)
 WAIT
-    BTFSC ADCON0, 1
+    BTFSC ADCON0, 2
     GOTO WAIT
     BANKSEL PORTD
     MOVLW 0x80
@@ -382,11 +382,11 @@ function runUntil(cpu, targetCycles) {
   cpu.writeFile(0x1f, 0x8e); // ADCON1
   cpu.writeFile(0x03, 0x00); // về bank0
   cpu.writeFile(0x1f, 0x81); // ADCON0: ADON=1
-  cpu.writeFile(0x1f, 0x83); // ADCON0: ADON=1, GO=1
+  cpu.writeFile(0x1f, 0x85); // ADCON0: ADON=1 (bit0), GO=1 (bit2, DS30292D)
   cpu.run(100);
   const res = (cpu.sfr.ADRESH << 8) | cpu.sfr.ADRESL;
   check('(c) ADC: ADRES ~512 với 2.5V', Math.abs(res - 512) <= 1, `ADRES=${res}`);
-  check('(c) ADC: GO=0 sau chuyển đổi', ((cpu.sfr.ADCON0 >> 1) & 1) === 0, `ADCON0=${cpu.sfr.ADCON0.toString(16)}`);
+  check('(c) ADC: GO=0 sau chuyển đổi', ((cpu.sfr.ADCON0 >> 2) & 1) === 0, `ADCON0=${cpu.sfr.ADCON0.toString(16)}`);
   check('(c) ADC: ADIF=1', ((cpu.sfr.PIR1 >> 6) & 1) === 1, `PIR1=${cpu.sfr.PIR1.toString(16)}`);
   // Kiểm tra thêm qua ví dụ ADC đầy đủ: LCD phải hiện AN0=0512
   const t = loadExample('adc');
@@ -540,7 +540,7 @@ function rewire(netlist, a, b, a2, b2) {
   cpu.writeFile(0x03, 0x20); // bank1
   cpu.writeFile(0x1f, 0x8d); // ADCON1: ADFM=1, AN0-AN1 analog
   cpu.writeFile(0x03, 0x00); // bank0
-  cpu.writeFile(0x1f, 0x07); // ADCON0 theo quy ước của model này: ADON=bit0, GO=bit1, CHS0=bit2 -> kênh 1 + bắt đầu chuyển đổi
+  cpu.writeFile(0x1f, 0x0d); // ADCON0 (DS30292D): ADON=bit0, GO=bit2, CHS0=bit3 -> kênh 1 + bắt đầu chuyển đổi
   cpu.run(100);
   const res = (cpu.sfr.ADRESH << 8) | cpu.sfr.ADRESL;
   check('(w-c) ADC kênh 1: ADRES ~512 với 2.5V', Math.abs(res - 512) <= 1, `ADRES=${res}`);
@@ -2840,7 +2840,7 @@ const SLEEP_PROG = `    ORG 0
   check('(x-a) tên bit mới dịch được, 0 lỗi', r.errors.length === 0, JSON.stringify(r.errors));
   check('(x-a) BSF PIR1,PSPIF mã hoá đúng (bit7, PIR1=0x0c)', r.program[0] === (0x1400 | (7 << 7) | 0x0c), '0x' + r.program[0].toString(16));
   check('(x-a) BSF PIR2,EEIF mã hoá đúng (bit4, PIR2=0x0d)', r.program[4] === (0x1400 | (4 << 7) | 0x0d), '0x' + r.program[4].toString(16));
-  check('(x-a) BSF EECON1,RD mã hoá đúng (bit0, bank2: 0x0e)', r.program[13] === (0x1400 | (0 << 7) | 0x0e), '0x' + r.program[13].toString(16));
+  check('(x-a) BSF EECON1,RD mã hoá đúng (bit0, bank3: 0x0c)', r.program[13] === (0x1400 | (0 << 7) | 0x0c), '0x' + r.program[13].toString(16));
   check('(x-a) BSF CMCON,C2OUT mã hoá đúng (bit7, bank1: 0x1c)', r.program[10] === (0x1400 | (7 << 7) | 0x1c), '0x' + r.program[10].toString(16));
   check('(x-a) BSF SSPCON2,GCEN mã hoá đúng (bit7, bank1: 0x11)', r.program[24] === (0x1400 | (7 << 7) | 0x11), '0x' + r.program[24].toString(16));
 }
@@ -3011,7 +3011,7 @@ WAIT_EE
   const cpu3 = createCPU();
   cpu3.loadEeprom([0x11, 0x22, 0x33]);
   check('(x-d) loadEeprom nạp sẵn 3 byte', cpu3.eeprom[0] === 0x11 && cpu3.eeprom[1] === 0x22 && cpu3.eeprom[2] === 0x33, '');
-  check('(x-d) EECON2 đọc về 0 (chỉ ghi)', (() => { const c = createCPU(); c.writeFile(0x03, 0x40); c.writeFile(0x0f, 0x55); return c.readFile(0x0f) === 0; })(), '');
+  check('(x-d) EECON2 đọc về 0 (chỉ ghi)', (() => { const c = createCPU(); c.writeFile(0x03, 0x60); c.writeFile(0x0d, 0x55); return c.readFile(0x0d) === 0; })(), '');
 }
 
 // (x-e) PWM (CCP1->RC2): duty 50%/0%/100%, TMR2 tắt thì ra 0, pinDirection=out.
@@ -3102,7 +3102,7 @@ WAIT_EE
   cpu3.setAnalog(0, 2.5);
   cpu3.run(50);
   check('(x-f) SLEEP: CPU ngủ sau SLEEP', cpu3.sleeping === true, '');
-  cpu3.writeFile(0x1f, 0xc3); // ADCON0: ADON=1, GO=1, ADCS=11 (RC)
+  cpu3.writeFile(0x1f, 0xc5); // ADCON0: ADON=1, GO=1 (bit2), ADCS=11 (RC)
   cpu3.run(200);
   check('(x-f) SLEEP: ngắt ADC (ADCS=11) đánh thức CPU dù GIE=0', cpu3.sleeping === false, '');
   check('(x-f) đọc PIR1 thấy ADIF (mask cũ 0xaf vô tình xoá bit ADIF)',
@@ -6342,7 +6342,7 @@ function applySolvedToCpu(cpu, st, potVolts = {}) {
 }
 function adcReadAn0(cpu) { // ADCON1: ADFM=1; ADCON0: ADON+GO, kênh AN0
   cpu.writeFile(0x03, 0x20); cpu.writeFile(0x1f, 0x80); // bank1: ADCON1
-  cpu.writeFile(0x03, 0x00); cpu.writeFile(0x1f, 0x03); // bank0: ADCON0
+  cpu.writeFile(0x03, 0x00); cpu.writeFile(0x1f, 0x05); // bank0: ADCON0 (ADON=1 bit0, GO=1 bit2)
   cpu.run(100);
   return (cpu.sfr.ADRESH << 8) | cpu.sfr.ADRESL;
 }
@@ -8025,6 +8025,404 @@ function runLab2Code(state, targetCycles = 200000) {
     benchSrc2.includes('pendingWireHole')
     && benchSrc2.includes("drag = { mode: 'orbit', pendingWireHole:")
     && benchSrc2.includes('if (d.pendingWireHole)'), '');
+}
+
+// (bn) Rà soát toàn bộ tên bit SFR PIC16F877A theo header XC8 pic16f877a.h
+// (Microchip PIC16Fxxx DFP 1.7.162) — Điệp 30/11: làm toàn bộ, không vá lẻ.
+// 73 tên bit XC8 còn thiếu đã bổ sung vào BIT_NAMES (pic16.js + c-codegen.js),
+// BIT_REG (c-codegen.js) và SFR_NAMES (c-frontend.js); đồng thời sửa vị trí
+// bit ADCON0 (GO 1->2, CHS0-2 2-4->3-5) theo datasheet DS30292D + logic ADC
+// trong pic16.js. Mỗi tên mới được kiểm chứng bằng cách biên dịch 1 dòng C
+// dùng tên đó (dạng XXXbits.NAME và dạng trần NAME) rồi chạy trên CPU thật
+// và đọc lại thanh ghi để khẳng định đúng số bit.
+{
+  const NEW_BITS = [
+    // [thanh ghi, tên bit XC8, số bit]
+    ['STATUS', 'CARRY', 0], ['STATUS', 'ZERO', 2], ['STATUS', 'nPD', 3], ['STATUS', 'nTO', 4],
+    ['INTCON', 'T0IF', 2], ['INTCON', 'T0IE', 5],
+    ['OPTION_REG', 'nRBPU', 7],
+    ['ADCON0', 'GO_nDONE', 2], ['ADCON0', 'nDONE', 2],
+    ['ADCON1', 'ADCS2', 6],
+    ['PCON', 'nBO', 0], ['PCON', 'nBOR', 0], ['PCON', 'nPOR', 1],
+    ['T1CON', 'nT1SYNC', 2], ['T1CON', 'T1INSYNC', 2],
+    ['RCSTA', 'RCD8', 0], ['RCSTA', 'RC9', 6], ['RCSTA', 'nRC8', 6], ['RCSTA', 'RC8_9', 6],
+    ['TXSTA', 'TXD8', 0], ['TXSTA', 'nTX8', 6], ['TXSTA', 'TX8_9', 6],
+    ['SSPSTAT', 'R', 2], ['SSPSTAT', 'S', 3], ['SSPSTAT', 'P', 4], ['SSPSTAT', 'D', 5],
+    ['SSPSTAT', 'R_nW', 2], ['SSPSTAT', 'D_nA', 5],
+    ['SSPSTAT', 'I2C_READ', 2], ['SSPSTAT', 'I2C_START', 3], ['SSPSTAT', 'I2C_STOP', 4], ['SSPSTAT', 'I2C_DATA', 5],
+    ['SSPSTAT', 'nW', 2], ['SSPSTAT', 'nA', 5],
+    ['SSPSTAT', 'nWRITE', 2], ['SSPSTAT', 'nADDRESS', 5],
+    ['SSPSTAT', 'R_W', 2], ['SSPSTAT', 'D_A', 5],
+    ['SSPSTAT', 'READ_WRITE', 2], ['SSPSTAT', 'DATA_ADDRESS', 5],
+    ['TRISA', 'TRISA0', 0], ['TRISA', 'TRISA1', 1], ['TRISA', 'TRISA2', 2], ['TRISA', 'TRISA3', 3], ['TRISA', 'TRISA4', 4], ['TRISA', 'TRISA5', 5],
+    ['TRISB', 'TRISB0', 0], ['TRISB', 'TRISB1', 1], ['TRISB', 'TRISB2', 2], ['TRISB', 'TRISB3', 3], ['TRISB', 'TRISB4', 4], ['TRISB', 'TRISB5', 5], ['TRISB', 'TRISB6', 6], ['TRISB', 'TRISB7', 7],
+    ['TRISC', 'TRISC0', 0], ['TRISC', 'TRISC1', 1], ['TRISC', 'TRISC2', 2], ['TRISC', 'TRISC3', 3], ['TRISC', 'TRISC4', 4], ['TRISC', 'TRISC5', 5], ['TRISC', 'TRISC6', 6], ['TRISC', 'TRISC7', 7],
+    ['TRISD', 'TRISD0', 0], ['TRISD', 'TRISD1', 1], ['TRISD', 'TRISD2', 2], ['TRISD', 'TRISD3', 3], ['TRISD', 'TRISD4', 4], ['TRISD', 'TRISD5', 5], ['TRISD', 'TRISD6', 6], ['TRISD', 'TRISD7', 7],
+    ['TRISE', 'TRISE0', 0], ['TRISE', 'TRISE1', 1], ['TRISE', 'TRISE2', 2],
+  ];
+  const bitSrc = (stmt) => `#include <xc.h>\nvoid main(){\n${stmt}\n}\n`;
+  for (const [reg, name, bit] of NEW_BITS) {
+    {
+      const { r, cpu } = runC(bitSrc(`${reg}bits.${name} = 1;`), 50);
+      check(`(bn-a) ${reg}bits.${name} = 1: biên dịch ok + ${reg} bit ${bit} = 1`,
+        r.ok && ((cpu.readSFR(reg) >> bit) & 1) === 1,
+        r.ok ? `${reg}=0x${cpu.readSFR(reg).toString(16)}` : JSON.stringify(r.errors));
+    }
+    {
+      const { r, cpu } = runC(bitSrc(`${name} = 1;`), 50);
+      check(`(bn-b) ${name} = 1 (trần): biên dịch ok + ${reg} bit ${bit} = 1`,
+        r.ok && ((cpu.readSFR(reg) >> bit) & 1) === 1,
+        r.ok ? `${reg}=0x${cpu.readSFR(reg).toString(16)}` : JSON.stringify(r.errors));
+    }
+  }
+  // (bn-c) Alias cũ vẫn đúng (kể cả sau khi sửa vị trí ADCON0).
+  const OLD_ALIASES = [
+    ['OPTION_REG', 'RBPU', 7], ['T1CON', 'TMR1ON', 0],
+    ['ADCON0', 'GO', 2], ['ADCON0', 'GO_DONE', 2], ['ADCON0', 'DONE', 2], ['ADCON0', 'NOT_DONE', 2],
+    ['ADCON0', 'CHS0', 3], ['ADCON0', 'CHS1', 4], ['ADCON0', 'CHS2', 5],
+    ['PCON', 'NOT_BOR', 0], ['PCON', 'NOT_POR', 1],
+    ['STATUS', 'PD', 3], ['STATUS', 'TO', 4],
+    ['SSPSTAT', 'R_NW', 2], ['SSPSTAT', 'D_NA', 5],
+  ];
+  for (const [reg, name, bit] of OLD_ALIASES) {
+    const { r, cpu } = runC(bitSrc(`${reg}bits.${name} = 1;`), 50);
+    check(`(bn-c) alias cũ ${reg}bits.${name} = 1: ${reg} bit ${bit} = 1`,
+      r.ok && ((cpu.readSFR(reg) >> bit) & 1) === 1,
+      r.ok ? `${reg}=0x${cpu.readSFR(reg).toString(16)}` : JSON.stringify(r.errors));
+  }
+  // (bn-d) Vị trí ADCON0 đã sửa đúng datasheet: GO là bit 2 (không phải 1),
+  // CHS0-2 là bit 3-5 (không phải 2-4). Đặt GO không được set bit 1; đặt
+  // CHS0 không được set bit 2.
+  {
+    const { r, cpu } = runC(bitSrc(`ADCON0bits.GO = 1;`), 50);
+    check('(bn-d) ADCON0bits.GO = 1: bit 2 = 1 và bit 1 = 0 (GO không còn ở bit 1)',
+      r.ok && ((cpu.readSFR('ADCON0') >> 2) & 1) === 1 && ((cpu.readSFR('ADCON0') >> 1) & 1) === 0,
+      r.ok ? `ADCON0=0x${cpu.readSFR('ADCON0').toString(16)}` : JSON.stringify(r.errors));
+    const t2 = runC(bitSrc(`ADCON0bits.CHS0 = 1;`), 50);
+    check('(bn-d) ADCON0bits.CHS0 = 1: bit 3 = 1 và bit 2 = 0 (CHS0 không còn ở bit 2)',
+      t2.r.ok && ((t2.cpu.readSFR('ADCON0') >> 3) & 1) === 1 && ((t2.cpu.readSFR('ADCON0') >> 2) & 1) === 0,
+      t2.r.ok ? `ADCON0=0x${t2.cpu.readSFR('ADCON0').toString(16)}` : JSON.stringify(t2.r.errors));
+    const t3 = runC(bitSrc(`ADCON0bits.CHS2 = 1;`), 50);
+    check('(bn-d) ADCON0bits.CHS2 = 1: bit 5 = 1 (CHS2 ở bit 5, không phải bit 4)',
+      t3.r.ok && ((t3.cpu.readSFR('ADCON0') >> 5) & 1) === 1,
+      t3.r.ok ? `ADCON0=0x${t3.cpu.readSFR('ADCON0').toString(16)}` : JSON.stringify(t3.r.errors));
+  }
+  // (bn-e) Dòng code gốc của Điệp gây ra rà soát này: OPTION_REGbits.nRBPU = 0.
+  // OPTION_REG reset = 0xFF nên sau khi gán 0 phải còn 0x7F (chỉ bit 7 bị xoá).
+  {
+    const { r, cpu } = runC(bitSrc(`OPTION_REGbits.nRBPU = 0;`), 50);
+    check('(bn-e) code Điệp OPTION_REGbits.nRBPU = 0: biên dịch ok, OPTION_REG = 0x7F',
+      r.ok && cpu.readSFR('OPTION_REG') === 0x7f,
+      r.ok ? `OPTION_REG=0x${cpu.readSFR('OPTION_REG').toString(16)}` : JSON.stringify(r.errors));
+    const tb = runC(bitSrc(`nRBPU = 0;`), 50);
+    check('(bn-e) nRBPU = 0 (trần): biên dịch ok, OPTION_REG = 0x7F',
+      tb.r.ok && tb.cpu.readSFR('OPTION_REG') === 0x7f,
+      tb.r.ok ? `OPTION_REG=0x${tb.cpu.readSFR('OPTION_REG').toString(16)}` : JSON.stringify(tb.r.errors));
+  }
+  // (bn-f) Tên bit hệ thống chỉ chặn đúng chữ hoa như C thật: biến 'p'/'s'/'r'/'d'
+  // (thường) vẫn khai báo được dù P/S/R/D là bit SSPSTAT; biến 'P' (hoa) thì
+  // vẫn bị chặn như trước. (Trước fix này, claimName không phân biệt hoa/thường
+  // nên thêm P/S/R/D vào BIT_NAMES đã làm vỡ test dùng biến p.)
+  {
+    const ok1 = compileC(`#include <xc.h>\nchar *p;\nvoid main(){ p = "hi"; }\n`).ok;
+    check("(bn-f) biến toàn cục 'p' (thường) khai báo được dù P là bit SSPSTAT", ok1 === true, '');
+    const ok2 = compileC(`#include <xc.h>\nvoid main(){ int s; int r; int d; s = 1; r = 2; d = 3; }\n`).ok;
+    check("(bn-f) biến cục bộ 's'/'r'/'d' khai báo được dù S/R/D là bit SSPSTAT", ok2 === true, '');
+    const bad = compileC(`#include <xc.h>\nint P;\nvoid main(){ P = 1; }\n`);
+    check("(bn-f) biến 'P' (hoa) vẫn bị chặn vì trùng bit SSPSTAT P",
+      !bad.ok && bad.errors.some((e) => e.message.includes('trùng với tên hệ thống')), JSON.stringify(bad.errors));
+  }
+  // (bn-g) Gán trường nhiều bit (multi-bit field) ĐÃ hỗ trợ từ đợt bo:
+  // OPTION_REGbits.PS = 5 dịch thành read-modify-write, các bit khác giữ
+  // nguyên. (Trước đợt bo, 2 check này khoá hành vi "báo lỗi, không dịch
+  // thầm" vì ADCS2 từng rơi vào fallback "số cuối tên" thành bit 2 sai.)
+  {
+    const { r, cpu } = runC(`#include <xc.h>\nvoid main(){ OPTION_REG = 0xF8; OPTION_REGbits.PS = 5; while(1){} }\n`, 2000);
+    check('(bn-g) OPTION_REGbits.PS = 5: biên dịch ok, OPTION_REG = 0xFD (bit khác giữ nguyên)',
+      r.ok && cpu.readSFR('OPTION_REG') === 0xFD, r.ok ? 'OPTION_REG=0x' + cpu.readSFR('OPTION_REG').toString(16) : JSON.stringify(r.errors));
+    const { r: r2, cpu: cpu2 } = runC(`#include <xc.h>\nvoid main(){ ADCON0 = 0xC0; ADCON0bits.CHS = 1; while(1){} }\n`, 2000);
+    check('(bn-g) ADCON0bits.CHS = 1: biên dịch ok, ADCON0 = 0xC8 (ADCS giữ nguyên)',
+      r2.ok && cpu2.readSFR('ADCON0') === 0xC8, r2.ok ? 'ADCON0=0x' + cpu2.readSFR('ADCON0').toString(16) : JSON.stringify(r2.errors));
+  }
+  // (bn-h) Mẫu chương trình kiểu code Điệp gửi 30/11 (LCD cuộn "Happy New Year
+  // - 2027" + nút + động cơ PWM): nRBPU + TRISCbits.TRISC2 + PORTCbits.RC2 +
+  // CCP1CON/CCPR1L/PR2/T2CON + sizeof(chuỗi) + __delay_ms(250) cùng biên dịch
+  // được trong một chương trình. (Code gốc đầy đủ của Điệp không lưu thành file
+  // trong workspace nên kiểm chứng theo mẫu tái cấu trúc đúng các cấu trúc đó;
+  // dòng nRBPU đơn lẻ đã có ở bn-e, chương trình LCD cuộn gốc đã có ở ac-g.)
+  {
+    const src = `#include <xc.h>
+#define _XTAL_FREQ 4000000
+#pragma config FOSC = XT
+#pragma config WDTE = OFF
+#pragma config PWRTE = OFF
+#pragma config BOREN = ON
+#pragma config LVP = OFF
+#pragma config CPD = OFF
+#pragma config WRT = OFF
+#pragma config CP = OFF
+void main(void) {
+    const unsigned char message[] = "Happy New Year - 2027";
+    unsigned char len;
+    OPTION_REGbits.nRBPU = 0;
+    TRISCbits.TRISC2 = 0;
+    PR2 = 255;
+    T2CON = 0x04;
+    CCP1CON = 0x0C;
+    CCPR1L = 128;
+    len = sizeof(message) - 1;
+    PORTCbits.RC2 = 1;
+    __delay_ms(250);
+    PORTCbits.RC2 = 0;
+    while (1) { }
+}
+`;
+    const { r, cpu } = runC(src, 5000);
+    check('(bn-h) chương trình kiểu Điệp (nRBPU + PWM RC2 + sizeof + delay): biên dịch 0 lỗi',
+      r.ok, JSON.stringify(r.errors));
+    check('(bn-h) TRISC2 = 0 (RC2 là output PWM), OPTION_REG bit 7 = 0 (nRBPU)',
+      r.ok && ((cpu.readSFR('TRISC') >> 2) & 1) === 0 && ((cpu.readSFR('OPTION_REG') >> 7) & 1) === 0,
+      r.ok ? `TRISC=0x${cpu.readSFR('TRISC').toString(16)} OPTION_REG=0x${cpu.readSFR('OPTION_REG').toString(16)}` : '');
+  }
+
+  // (bn-i) Code gốc Điệp gửi 30/11 (test/fixtures/diep-happy-new-year-2027.c):
+  // LCD cuộn "Happy New Year - 2027" + OPTION_REGbits.nRBPU + PWM RC2.
+  // Khác bn-h ở chỗ đây là file nguyên văn, không phải mẫu tái cấu trúc.
+  {
+    let diepSrc = null;
+    try { diepSrc = readFixture('diep-happy-new-year-2027.c'); } catch (e) { diepSrc = null; }
+    check('(bn-i) đọc được test/fixtures/diep-happy-new-year-2027.c', typeof diepSrc === 'string' && diepSrc.length > 0,
+      diepSrc === null ? 'không đọc được file' : `dài ${diepSrc.length} ký tự`);
+    if (diepSrc) {
+      const { r, cpu } = runC(diepSrc, 2000000);
+      check('(bn-i) code Điệp Happy New Year 2027: biên dịch 0 lỗi',
+        r.ok && r.errors.length === 0, JSON.stringify((r.errors || []).slice(0, 2)));
+      check('(bn-i) TRISB=0xFF, OPTION_REG bit7=0 (nRBPU), TRISC bit2=0 (RC2 out), ADCON1=0x06',
+        r.ok && cpu.readSFR('TRISB') === 0xFF && ((cpu.readSFR('OPTION_REG') >> 7) & 1) === 0
+          && ((cpu.readSFR('TRISC') >> 2) & 1) === 0 && cpu.readSFR('ADCON1') === 0x06
+          && cpu.readSFR('CCP1CON') === 0x00 && cpu.readSFR('TRISD') === 0x00 && cpu.readSFR('TRISE') === 0x00,
+        r.ok ? `TRISB=0x${cpu.readSFR('TRISB').toString(16)} OPTION_REG=0x${cpu.readSFR('OPTION_REG').toString(16)} TRISC=0x${cpu.readSFR('TRISC').toString(16)} ADCON1=0x${cpu.readSFR('ADCON1').toString(16)}` : '');
+    }
+  }
+}
+
+// =========================================================================
+// (bo) Trường nhiều bit + địa chỉ EEPROM (30/11): gán/đọc Xbits.FIELD
+// (read-modify-write, giá trị cắt theo độ rộng như XC8 thật) và sửa địa
+// chỉ EECON1/EECON2 (bank 3: 0x18C/0x18D), EEDATH/EEADRH (bank 2:
+// 0x10E/0x10F) theo datasheet DS30292D/DS39582 Fig 2-3 + header XC8.
+// =========================================================================
+{
+  // (bo-a) Gán đủ 14 trường: giá trị vào đúng vị trí, các bit khác giữ nguyên.
+  const FIELD_CASES = [
+    // [bitsStruct, field, reg, setup, value, expected]
+    ['OPTION_REG', 'PS', 'OPTION_REG', 0xF8, 5, 0xFD],
+    ['ADCON0', 'CHS', 'ADCON0', 0xC0, 3, 0xD8],
+    ['ADCON0', 'ADCS', 'ADCON0', 0x38, 2, 0xB8],
+    ['ADCON1', 'PCFG', 'ADCON1', 0xF0, 6, 0xF6],
+    ['CCP1CON', 'CCP1M', 'CCP1CON', 0x30, 12, 0x3C],
+    ['CCP2CON', 'CCP2M', 'CCP2CON', 0x30, 9, 0x39],
+    ['CMCON', 'CM', 'CMCON', 0x38, 5, 0x3D],
+    ['CVRCON', 'CVR', 'CVRCON', 0xF0, 10, 0xFA],
+    ['SSPCON', 'SSPM', 'SSPCON', 0xF0, 7, 0xF7],
+    ['T1CON', 'T1CKPS', 'T1CON', 0x0B, 2, 0x2B],
+    ['T2CON', 'T2CKPS', 'T2CON', 0x84, 3, 0x87],
+    ['T2CON', 'TOUTPS', 'T2CON', 0x07, 9, 0x4F],
+    ['STATUS', 'RP', 'STATUS', 0x18, 2, 0x58],
+    // PCLATH = 5 (bit 3-4 = 0): PCLATH<4:3> là bit cao của đích GOTO/CALL
+    // nên giá trị có bit 3/4 sẽ làm lệnh nhảy sau đó lạc trang — xem bo-d.
+    ['PCLATH', 'PCLATH', 'PCLATH', 0x00, 5, 0x05],
+  ];
+  for (const [reg, field, sfr, setup, value, expected] of FIELD_CASES) {
+    const src = `#include <xc.h>\nvoid main(void) {\n  ${sfr} = 0x${setup.toString(16).toUpperCase()};\n  ${reg}bits.${field} = ${value};\n  while (1) { }\n}\n`;
+    const { r, cpu } = runC(src, 3000);
+    check(`(bo-a) ${reg}bits.${field} = ${value}: biên dịch ok, ${sfr} = 0x${expected.toString(16).toUpperCase()}`,
+      r.ok && cpu.readSFR(sfr) === expected,
+      r.ok ? `${sfr}=0x${cpu.readSFR(sfr).toString(16)}` : JSON.stringify(r.errors));
+  }
+
+  // (bo-b) Đọc trường: giá trị đọc ra đã dịch phải + mask.
+  const READ_CASES = [
+    // [setupReg, setupVal, bitsStruct, field, expect]
+    ['OPTION_REG', 0xFD, 'OPTION_REG', 'PS', 5],
+    ['ADCON0', 0x98, 'ADCON0', 'CHS', 3],
+    ['ADCON0', 0x98, 'ADCON0', 'ADCS', 2],
+    ['T2CON', 0x49, 'T2CON', 'TOUTPS', 9],
+    ['T2CON', 0x49, 'T2CON', 'T2CKPS', 1],
+    ['STATUS', 0x58, 'STATUS', 'RP', 2],
+  ];
+  for (const [sfr, setup, reg, field, expect] of READ_CASES) {
+    const src = `#include <xc.h>\nvoid main(void) {\n  TRISB = 0;\n  ${sfr} = 0x${setup.toString(16).toUpperCase()};\n  unsigned char x;\n  x = ${reg}bits.${field};\n  if (x == ${expect}) PORTB = 0xAA;\n  else PORTB = 0x55;\n  while (1) { }\n}\n`;
+    const { r, cpu } = runC(src, 3000);
+    check(`(bo-b) đọc ${reg}bits.${field} = ${expect} (từ ${sfr}=0x${setup.toString(16).toUpperCase()})`,
+      r.ok && cpu.portLatch[1] === 0xAA,
+      r.ok ? `PORTB latch=0x${cpu.portLatch[1].toString(16)}` : JSON.stringify(r.errors));
+  }
+  // Đọc PCLATHbits.PCLATH riêng: không dùng if (nhảy có điều kiện) vì
+  // PCLATH<4:3> là bit cao của đích GOTO — chỉ dùng giá trị bit 3-4 = 0
+  // và gán thẳng ra PORTB (không nhảy) để quan sát.
+  {
+    const { r, cpu } = runC(`#include <xc.h>\nvoid main(void) {\n  TRISB = 0;\n  PCLATH = 0x05;\n  PORTB = PCLATHbits.PCLATH;\n  while (1) { }\n}\n`, 3000);
+    check('(bo-b) đọc PCLATHbits.PCLATH = 5 (từ PCLATH=0x05)',
+      r.ok && cpu.portLatch[1] === 0x05,
+      r.ok ? `PORTB latch=0x${cpu.portLatch[1].toString(16)}` : JSON.stringify(r.errors));
+  }
+
+  // (bo-c) Hai trường cùng thanh ghi không đè nhau.
+  {
+    const { r, cpu } = runC(`#include <xc.h>\nvoid main(void) {\n  ADCON0 = 0x00;\n  ADCON0bits.CHS = 3;\n  ADCON0bits.ADCS = 2;\n  while (1) { }\n}\n`, 3000);
+    check('(bo-c) ADCON0: gán CHS=3 rồi ADCS=2 -> 0x98, không đè nhau',
+      r.ok && cpu.readSFR('ADCON0') === 0x98,
+      r.ok ? 'ADCON0=0x' + cpu.readSFR('ADCON0').toString(16) : JSON.stringify(r.errors));
+    const { r: r2, cpu: cpu2 } = runC(`#include <xc.h>\nvoid main(void) {\n  TRISB = 0;\n  ADCON0bits.CHS = 5;\n  ADCON0bits.ADCS = 1;\n  unsigned char a, b;\n  a = ADCON0bits.CHS;\n  b = ADCON0bits.ADCS;\n  if (a == 5 && b == 1) PORTB = 0xAA;\n  else PORTB = 0x55;\n  while (1) { }\n}\n`, 3000);
+    check('(bo-c) đọc lại CHS=5 và ADCS=1 sau khi gán cả hai',
+      r2.ok && cpu2.portLatch[1] === 0xAA,
+      r2.ok ? `PORTB latch=0x${cpu2.portLatch[1].toString(16)}` : JSON.stringify(r2.errors));
+    const { r: r3, cpu: cpu3 } = runC(`#include <xc.h>\nvoid main(void) {\n  T2CON = 0x00;\n  T2CONbits.T2CKPS = 1;\n  T2CONbits.TOUTPS = 9;\n  T2CONbits.T2CKPS = 3;\n  while (1) { }\n}\n`, 3000);
+    check('(bo-c) T2CON: T2CKPS=1, TOUTPS=9, rồi T2CKPS=3 -> 0x4B (TOUTPS còn 9)',
+      r3.ok && cpu3.readSFR('T2CON') === 0x4B,
+      r3.ok ? 'T2CON=0x' + cpu3.readSFR('T2CON').toString(16) : JSON.stringify(r3.errors));
+  }
+
+  // (bo-d) Giá trị vượt độ rộng thì cắt theo độ rộng (như XC8 thật).
+  const MASK_CASES = [
+    // [bitsStruct, field, value, expect]
+    ['OPTION_REG', 'PS', 8, 0],
+    ['OPTION_REG', 'PS', 13, 5],
+    ['ADCON0', 'CHS', 9, 1],
+    ['ADCON0', 'CHS', 255, 7],
+    ['T2CON', 'TOUTPS', 0x1F, 15],
+  ];
+  for (const [reg, field, value, expect] of MASK_CASES) {
+    const src = `#include <xc.h>\nvoid main(void) {\n  TRISB = 0;\n  ${reg}bits.${field} = ${value};\n  unsigned char x;\n  x = ${reg}bits.${field};\n  if (x == ${expect}) PORTB = 0xAA;\n  else PORTB = 0x55;\n  while (1) { }\n}\n`;
+    const { r, cpu } = runC(src, 3000);
+    check(`(bo-d) ${reg}bits.${field} = ${value} cắt thành ${expect} (như XC8)`,
+      r.ok && cpu.portLatch[1] === 0xAA,
+      r.ok ? `PORTB latch=0x${cpu.portLatch[1].toString(16)}` : JSON.stringify(r.errors));
+  }
+  // Cắt PCLATH=0xFF thành 31: kiểm tra qua readSFR (không dùng if/PORTB
+  // vì PCLATH=31 có bit 3-4 = 3 sẽ làm GOTO sau đó lạc trang).
+  {
+    const { r, cpu } = runC(`#include <xc.h>\nvoid main(void) {\n  PCLATHbits.PCLATH = 0xFF;\n  while (1) { }\n}\n`, 3000);
+    check('(bo-d) PCLATHbits.PCLATH = 0xFF cắt thành 31 (đủ 5 bit)',
+      r.ok && cpu.readSFR('PCLATH') === 31,
+      r.ok ? `PCLATH=0x${cpu.readSFR('PCLATH').toString(16)}` : JSON.stringify(r.errors));
+  }
+
+  // (bo-e) Trường trong điều kiện, gán hợp, tăng/giảm (kể cả tràn trường).
+  {
+    const { r, cpu } = runC(`#include <xc.h>\nvoid main(void) {\n  TRISB = 0;\n  OPTION_REGbits.PS = 0;\n  if (OPTION_REGbits.PS) PORTB = 0xAA;\n  else PORTB = 0x55;\n  OPTION_REGbits.PS = 5;\n  if (OPTION_REGbits.PS) PORTB = 0x11;\n  while (1) { }\n}\n`, 3000);
+    check('(bo-e) if (OPTION_REGbits.PS): 0 -> false, 5 -> true',
+      r.ok && cpu.portLatch[1] === 0x11,
+      r.ok ? `PORTB latch=0x${cpu.portLatch[1].toString(16)}` : JSON.stringify(r.errors));
+    const { r: r2, cpu: cpu2 } = runC(`#include <xc.h>\nvoid main(void) {\n  TRISB = 0;\n  OPTION_REGbits.PS = 5;\n  OPTION_REGbits.PS += 1;\n  OPTION_REGbits.PS++;\n  unsigned char x;\n  x = OPTION_REGbits.PS;\n  if (x == 7) PORTB = 0xAA;\n  else PORTB = 0x55;\n  while (1) { }\n}\n`, 3000);
+    check('(bo-e) PS=5, PS+=1, PS++ -> 7',
+      r2.ok && cpu2.portLatch[1] === 0xAA,
+      r2.ok ? `PORTB latch=0x${cpu2.portLatch[1].toString(16)}` : JSON.stringify(r2.errors));
+    const { r: r3, cpu: cpu3 } = runC(`#include <xc.h>\nvoid main(void) {\n  TRISB = 0;\n  OPTION_REGbits.PS = 7;\n  OPTION_REGbits.PS++;\n  unsigned char x;\n  x = OPTION_REGbits.PS;\n  if (x == 0) PORTB = 0xAA;\n  else PORTB = 0x55;\n  while (1) { }\n}\n`, 3000);
+    check('(bo-e) PS=7, PS++ -> 0 (tràn trường, cắt như XC8)',
+      r3.ok && cpu3.portLatch[1] === 0xAA,
+      r3.ok ? `PORTB latch=0x${cpu3.portLatch[1].toString(16)}` : JSON.stringify(r3.errors));
+    const { r: r4, cpu: cpu4 } = runC(`#include <xc.h>\nvoid main(void) {\n  TRISB = 0;\n  T2CONbits.TOUTPS = 9;\n  if (T2CONbits.TOUTPS == 9) PORTB = 0xAA;\n  else PORTB = 0x55;\n  while (1) { }\n}\n`, 3000);
+    check('(bo-e) T2CONbits.TOUTPS == 9 so sánh được',
+      r4.ok && cpu4.portLatch[1] === 0xAA,
+      r4.ok ? `PORTB latch=0x${cpu4.portLatch[1].toString(16)}` : JSON.stringify(r4.errors));
+  }
+
+  // (bo-f) Trường sai thanh ghi / tên trường trần / lấy địa chỉ -> báo lỗi rõ.
+  {
+    const bad1 = compileC(`#include <xc.h>\nvoid main(){ ADCON1bits.CHS = 1; }\n`);
+    check('(bo-f) ADCON1bits.CHS: báo lỗi rõ (CHS thuộc ADCON0)',
+      !bad1.ok && bad1.errors.length > 0 && /ADCON0/.test(bad1.errors[0].message), JSON.stringify(bad1.errors));
+    const bad2 = compileC(`#include <xc.h>\nvoid main(){ OPTION_REGbits.CHS = 1; }\n`);
+    check('(bo-f) OPTION_REGbits.CHS: báo lỗi rõ',
+      !bad2.ok && bad2.errors.length > 0, JSON.stringify(bad2.errors));
+    const bad3 = compileC(`#include <xc.h>\nvoid main(){ PS = 5; }\n`);
+    check('(bo-f) PS trần (không qua Xbits.): báo chưa khai báo, không dịch thầm',
+      !bad3.ok && bad3.errors.length > 0 && /chưa khai báo/.test(bad3.errors[0].message), JSON.stringify(bad3.errors));
+    const bad4 = compileC(`#include <xc.h>\nvoid main(){ unsigned char x; x = &OPTION_REGbits.PS; }\n`);
+    check('(bo-f) &OPTION_REGbits.PS: báo lỗi (không lấy địa chỉ của trường)',
+      !bad4.ok && bad4.errors.length > 0, JSON.stringify(bad4.errors));
+  }
+
+  // (bo-g) Địa chỉ EEPROM theo datasheet (DS30292D/DS39582 Fig 2-3):
+  // EECON1=0x18C, EECON2=0x18D (bank 3); EEDATA=0x10C, EEADR=0x10D,
+  // EEDATH=0x10E, EEADRH=0x10F (bank 2). Trước đợt bo, mô phỏng đặt sai
+  // EECON1/EECON2 ở bank 2 (0x10E/0x10F) và EEDATH/EEADRH ở 0x11E/0x11F.
+  {
+    check('(bo-g) REGISTERS: EECON1=0x18C, EECON2=0x18D (bank 3)',
+      REGISTERS.EECON1 === 0x18c && REGISTERS.EECON2 === 0x18d,
+      `EECON1=0x${REGISTERS.EECON1.toString(16)} EECON2=0x${REGISTERS.EECON2.toString(16)}`);
+    check('(bo-g) REGISTERS: EEDATH=0x10E, EEADRH=0x10F (bank 2)',
+      REGISTERS.EEDATH === 0x10e && REGISTERS.EEADRH === 0x10f,
+      `EEDATH=0x${REGISTERS.EEDATH.toString(16)} EEADRH=0x${REGISTERS.EEADRH.toString(16)}`);
+    check('(bo-g) REGISTERS: EEDATA=0x10C, EEADR=0x10D (bank 2)',
+      REGISTERS.EEDATA === 0x10c && REGISTERS.EEADR === 0x10d, '');
+    const rb = assemble(`BANKSEL EECON1\nNOP\n`);
+    const cb = createCPU();
+    cb.loadProgram(rb.program);
+    cb.run(100);
+    check('(bo-g) BANKSEL EECON1 chọn bank 3',
+      rb.errors.length === 0 && cb.bank() === 3, 'bank=' + cb.bank());
+    const rb2 = assemble(`BANKSEL EEDATH\nNOP\n`);
+    const cb2 = createCPU();
+    cb2.loadProgram(rb2.program);
+    cb2.run(100);
+    check('(bo-g) BANKSEL EEDATH chọn bank 2',
+      rb2.errors.length === 0 && cb2.bank() === 2, 'bank=' + cb2.bank());
+    const rb3 = assemble(`BANKSEL EECON2\nNOP\n`);
+    const cb3 = createCPU();
+    cb3.loadProgram(rb3.program);
+    cb3.run(100);
+    check('(bo-g) BANKSEL EECON2 chọn bank 3',
+      rb3.errors.length === 0 && cb3.bank() === 3, 'bank=' + cb3.bank());
+    // Ghi/đọc EEPROM bằng code C qua EECON1bits (EECON1 ở bank 3).
+    const { r, cpu } = runC(`#include <xc.h>\nvoid main(void) {\n  TRISB = 0;\n  EEADR = 0x20;\n  EEDATA = 0xA5;\n  EECON1bits.WREN = 1;\n  EECON2 = 0x55;\n  EECON2 = 0xAA;\n  EECON1bits.WR = 1;\n  while (PIR2bits.EEIF == 0) { }\n  PIR2bits.EEIF = 0;\n  EECON1bits.WREN = 0;\n  EECON1bits.RD = 1;\n  unsigned char x;\n  x = EEDATA;\n  if (x == 0xA5) PORTB = 0xAA;\n  else PORTB = 0x55;\n  while (1) { }\n}\n`, 30000);
+    check('(bo-g) ghi/đọc EEPROM bằng C (EECON1bits, bank 3): đọc lại 0xA5',
+      r.ok && cpu.eeprom[0x20] === 0xA5 && cpu.portLatch[1] === 0xAA,
+      r.ok ? `eeprom[0x20]=0x${cpu.eeprom[0x20].toString(16)} PORTB latch=0x${cpu.portLatch[1].toString(16)}` : JSON.stringify(r.errors));
+    // EEDATH/EEADRH đọc/ghi được ở bank 2.
+    const { r: r2, cpu: cpu2 } = runC(`#include <xc.h>\nvoid main(void) {\n  EEDATH = 0xAB;\n  EEADRH = 0x02;\n  while (1) { }\n}\n`, 3000);
+    check('(bo-g) EEDATH=0xAB, EEADRH=0x02 ghi/đọc được ở bank 2',
+      r2.ok && cpu2.readSFR('EEDATH') === 0xAB && cpu2.readSFR('EEADRH') === 0x02,
+      r2.ok ? `EEDATH=0x${cpu2.readSFR('EEDATH').toString(16)} EEADRH=0x${cpu2.readSFR('EEADRH').toString(16)}` : JSON.stringify(r2.errors));
+    // FIELD_NAMES khớp với bảng tên bit đơn (vị trí/độ rộng từng trường).
+    check('(bo-g) FIELD_NAMES đủ 14 trường, vị trí/độ rộng đúng',
+      Object.keys(FIELD_NAMES).length === 14
+        && FIELD_NAMES.PS.start === 0 && FIELD_NAMES.PS.width === 3
+        && FIELD_NAMES.CHS.start === 3 && FIELD_NAMES.CHS.width === 3
+        && FIELD_NAMES.ADCS.start === 6 && FIELD_NAMES.ADCS.width === 2
+        && FIELD_NAMES.PCFG.start === 0 && FIELD_NAMES.PCFG.width === 4
+        && FIELD_NAMES.CCP1M.start === 0 && FIELD_NAMES.CCP1M.width === 4
+        && FIELD_NAMES.CCP2M.start === 0 && FIELD_NAMES.CCP2M.width === 4
+        && FIELD_NAMES.CM.start === 0 && FIELD_NAMES.CM.width === 3
+        && FIELD_NAMES.CVR.start === 0 && FIELD_NAMES.CVR.width === 4
+        && FIELD_NAMES.SSPM.start === 0 && FIELD_NAMES.SSPM.width === 4
+        && FIELD_NAMES.T1CKPS.start === 4 && FIELD_NAMES.T1CKPS.width === 2
+        && FIELD_NAMES.T2CKPS.start === 0 && FIELD_NAMES.T2CKPS.width === 2
+        && FIELD_NAMES.TOUTPS.start === 3 && FIELD_NAMES.TOUTPS.width === 4
+        && FIELD_NAMES.RP.start === 5 && FIELD_NAMES.RP.width === 2
+        && FIELD_NAMES.PCLATH.start === 0 && FIELD_NAMES.PCLATH.width === 5,
+      `có ${Object.keys(FIELD_NAMES).length} trường`);
+  }
+
+  // (bo-h) Ghi STATUS (trường RP / bit RP0/RP1 / trực tiếp) đổi bank thật
+  // nên codegen phải quên bank đã theo dõi (curBank=-1) để lần truy cập
+  // sau BANKSEL lại — không thì ghi/đọc file sẽ lạc bank.
+  {
+    const { r, cpu } = runC(`#include <xc.h>\nvoid main(void) {\n  TRISB = 0;\n  STATUSbits.RP = 2;\n  PORTB = 0xAA;\n  STATUSbits.RP = 0;\n  PORTB = 0x55;\n  while (1) { }\n}\n`, 3000);
+    check('(bo-h) STATUSbits.RP: đổi bank rồi ghi PORTB vẫn đúng, RP về 0',
+      r.ok && cpu.portLatch[1] === 0x55 && cpu.readSFR('STATUS') === 0x18,
+      r.ok ? `PORTB latch=0x${cpu.portLatch[1].toString(16)} STATUS=0x${cpu.readSFR('STATUS').toString(16)}` : JSON.stringify(r.errors));
+    const { r: r2, cpu: cpu2 } = runC(`#include <xc.h>\nvoid main(void) {\n  TRISB = 0;\n  STATUS = 0x60;\n  PORTB = 0xAA;\n  STATUS = 0x18;\n  PORTB = 0x55;\n  while (1) { }\n}\n`, 3000);
+    check('(bo-h) ghi trực tiếp STATUS=0x60 (bank 3) rồi ghi PORTB vẫn đúng',
+      r2.ok && cpu2.portLatch[1] === 0x55,
+      r2.ok ? `PORTB latch=0x${cpu2.portLatch[1].toString(16)}` : JSON.stringify(r2.errors));
+    const { r: r3, cpu: cpu3 } = runC(`#include <xc.h>\nvoid main(void) {\n  TRISB = 0;\n  STATUSbits.RP0 = 1;\n  PORTB = 0xAA;\n  STATUSbits.RP0 = 0;\n  PORTB = 0x55;\n  while (1) { }\n}\n`, 3000);
+    check('(bo-h) BSF/BCF STATUSbits.RP0: đổi bank rồi ghi PORTB vẫn đúng',
+      r3.ok && cpu3.portLatch[1] === 0x55,
+      r3.ok ? `PORTB latch=0x${cpu3.portLatch[1].toString(16)}` : JSON.stringify(r3.errors));
+  }
 }
 
 console.log(`\nKết quả: ${pass} pass, ${fail} fail`);
