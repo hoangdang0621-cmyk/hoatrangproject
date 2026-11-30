@@ -2907,7 +2907,18 @@ void main() {
     }
     if (wiringMode) {
       const hole = pickHole(e) || pickPsuPost(e) || pickScopePost(e) || pickSerialPost(e);
-      if (!hole) { wireStart = null; startMarker.visible = false; return; }
+      if (!hole) {
+        // Bấm vào chỗ trống khi đang nối dây: CHƯA vội hủy điểm bắt đầu —
+        // người dùng có thể đang giữ chuột để xoay 360°/zoom tìm chỗ gắn
+        // đầu còn lại. Đặt drag 'orbit' để xoay như thường; chỉ hủy điểm
+        // bắt đầu khi nhả chuột mà KHÔNG kéo (bấm đơn vào chỗ trống) —
+        // xem onCanvasPointerUp nhánh orbit (Điệp 30/11).
+        drag = { mode: 'orbit', startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
+        renderer.domElement.setPointerCapture(e.pointerId);
+        wrap.classList.add('rotating');
+        e.preventDefault();
+        return;
+      }
       if (!wireStart) {
         wireStart = hole;
         const p = endpointPos(hole);
@@ -3143,15 +3154,22 @@ void main() {
     }
     if (d.mode === 'orbit') {
       if (!d.moved) {
-        // Bấm (không kéo) lên thân board hoặc lỗ trống: mở popup Bo mạch;
-        // bấm ra ngoài board thì bỏ chọn như cũ. Đang chạy code thì KHÔNG
-        // mở popup Bo mạch (Điệp 30/11) — bấm board lúc chạy chỉ để xoay.
-        const bRun = bridge();
-        const runSt = bRun && typeof bRun.getRunStatus === 'function' ? bRun.getRunStatus() : null;
-        const isRunning = !!(runSt && runSt.state === 'running');
-        if (!isRunning) {
-          if (pickBoardPoint(e)) select({ kind: 'board' });
-          else select(null);
+        if (wiringMode) {
+          // Bấm đơn (không kéo) vào chỗ trống khi đang nối dây: hủy điểm
+          // bắt đầu đã chọn. Kéo xoay/zoom thì KHÔNG hủy (điểm bắt đầu
+          // giữ nguyên để tìm chỗ gắn đầu còn lại — Điệp 30/11).
+          wireStart = null; startMarker.visible = false;
+        } else {
+          // Bấm (không kéo) lên thân board hoặc lỗ trống: mở popup Bo mạch;
+          // bấm ra ngoài board thì bỏ chọn như cũ. Đang chạy code thì KHÔNG
+          // mở popup Bo mạch (Điệp 30/11) — bấm board lúc chạy chỉ để xoay.
+          const bRun = bridge();
+          const runSt = bRun && typeof bRun.getRunStatus === 'function' ? bRun.getRunStatus() : null;
+          const isRunning = !!(runSt && runSt.state === 'running');
+          if (!isRunning) {
+            if (pickBoardPoint(e)) select({ kind: 'board' });
+            else select(null);
+          }
         }
       }
       return;

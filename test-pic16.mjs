@@ -8007,6 +8007,16 @@ function runLab2Code(state, targetCycles = 200000) {
     benchSrc2.indexOf('const isRunning') !== -1
     && benchSrc2.indexOf('const isRunning') < benchSrc2.indexOf("if (hit && hit.kind === 'comp')")
     && benchSrc2.includes("if (!isRunning) select({ kind: 'wire', id: hit.id });"), '');
+  // (lp-p) Đang nối dây mà giữ chuột kéo xoay/zoom tìm chỗ gắn đầu còn
+  // lại thì điểm bắt đầu KHÔNG được mất (Điệp 30/11): pointerdown nhánh
+  // wiringMode khi không trúng lỗ thì đặt drag 'orbit' thay vì hủy
+  // wireStart ngay; chỉ hủy khi nhả chuột mà không kéo (pointerup
+  // nhánh orbit, wiringMode, !moved).
+  check('(lp-p) bench.js: kéo xoay khi nối dây không mất điểm bắt đầu (wiringMode !hole -> orbit; pointerup orbit wiringMode !moved -> hủy wireStart)',
+    benchSrc2.includes("if (wiringMode) {")
+    && benchSrc2.includes("drag = { mode: 'orbit', startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };")
+    && benchSrc2.includes('if (wiringMode) {')
+    && benchSrc2.includes('wireStart = null; startMarker.visible = false;'), '');
 }
 
 console.log(`\nKết quả: ${pass} pass, ${fail} fail`);
