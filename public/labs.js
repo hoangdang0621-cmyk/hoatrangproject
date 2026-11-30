@@ -28,14 +28,15 @@ void main() {
       { id: 'R0', type: 'resistor', anchor: 'i45', rot: 0, props: { value: 220 } },
       { id: 'LED0', type: 'led', anchor: 'i52', rot: 0, props: { color: '#DC2626' } },
       // Mạch dao động thạch anh: thạch anh 4MHz nối 2 chân OSC (h34/h35,
-      // hàng i là hàng còn trống trong 2 strip OSC (dưới thân chip phủ
-      // hàng b–h); 2 tụ gốm 22pF ở hàng i, CỘT 10–20 (ngoài cột chip
+      // hàng j là hàng còn trống trong 2 strip OSC (dưới thân chip phủ
+      // hàng b–h, cách chip 1 hàng để vỏ thạch anh không đè lên chữ
+      // chân); 2 tụ gốm 22pF ở hàng i, CỘT 10–20 (ngoài cột chip
       // 22–41: strip hàng i trong cột chip đã chứa chân PIC — nối strip
       // đó về GND sẽ chập chân PIC, vd a30 là strip VDD b30). Mỗi tụ
       // 1 chân về strip OSC (qua dây) và 1 chân về GND (qua dây).
       // Tụ/thạch anh hở mạch với DC nên không ảnh hưởng netlist — xung
       // nhịp lấy từ crystalFreq(state).
-      { id: 'X0', type: 'crystal', anchor: 'i34', rot: 0, props: { freq: 4000000 } },
+      { id: 'X0', type: 'crystal', anchor: 'j34', rot: 0, props: { freq: 4000000 } },
       { id: 'C0', type: 'capacitor', anchor: 'i10', rot: 0, props: { value: 22 } },
       { id: 'C1', type: 'capacitor', anchor: 'i16', rot: 0, props: { value: 22 } },
     ],
@@ -104,12 +105,13 @@ void main() {
       { id: 'LED1', type: 'led', anchor: 's52', rot: 0, props: { color: '#059669' } }, // xanh lá trong bảng màu (dropdown hiện đúng "Xanh lá")
       { id: 'LCD1', type: 'lcd', anchor: 'a77', rot: 0, props: {} },
       // Mạch dao động thạch anh: thạch anh 4MHz nối 2 chân OSC (m53/m54,
-      // hàng n là hàng còn trống trong 2 strip OSC (dưới thân chip phủ
-      // hàng g–m); 2 tụ gốm 22pF ở hàng n, CỘT 30–40 (ngoài cột chip
+      // hàng o là hàng còn trống trong 2 strip OSC (dưới thân chip phủ
+      // hàng g–m, cách chip 1 hàng để vỏ thạch anh không đè lên chữ
+      // chân); 2 tụ gốm 22pF ở hàng n, CỘT 30–40 (ngoài cột chip
       // 41–60: strip hàng n trong cột chip đã chứa chân PIC — nối strip
       // đó về GND sẽ chập chân PIC, vd f44 là strip RB4 g44). Mỗi tụ
       // 1 chân về strip OSC (qua dây) và 1 chân về GND (qua dây).
-      { id: 'X0', type: 'crystal', anchor: 'n53', rot: 0, props: { freq: 4000000 } },
+      { id: 'X0', type: 'crystal', anchor: 'o53', rot: 0, props: { freq: 4000000 } },
       { id: 'C0', type: 'capacitor', anchor: 'n30', rot: 0, props: { value: 22 } },
       { id: 'C1', type: 'capacitor', anchor: 'n36', rot: 0, props: { value: 22 } },
     ],
@@ -181,11 +183,12 @@ void main() {
       { id: 'SEG0', type: 'sevenseg', anchor: 'a10', rot: 0, props: { common: 'cathode' } },
       { id: 'SEG1', type: 'sevenseg', anchor: 'a16', rot: 0, props: { common: 'cathode' } },
       // Mạch dao động thạch anh (y hệt Lab 2: cùng board 100×20, cùng
-      // neo PIC g41): thạch anh 4MHz nối 2 chân OSC (m53/m54, hàng n
+      // neo PIC g41): thạch anh 4MHz nối 2 chân OSC (m53/m54, hàng o
       // là hàng còn trống trong 2 strip OSC (dưới thân chip phủ hàng
-      // g–m); 2 tụ gốm 22pF ở hàng n, CỘT 30–40 (ngoài cột chip
+      // g–m, cách chip 1 hàng để vỏ thạch anh không đè lên chữ chân);
+      // 2 tụ gốm 22pF ở hàng n, CỘT 30–40 (ngoài cột chip
       // 41–60). Mỗi tụ 1 chân về strip OSC (qua dây) và 1 chân về GND.
-      { id: 'X0', type: 'crystal', anchor: 'n53', rot: 0, props: { freq: 4000000 } },
+      { id: 'X0', type: 'crystal', anchor: 'o53', rot: 0, props: { freq: 4000000 } },
       { id: 'C0', type: 'capacitor', anchor: 'n30', rot: 0, props: { value: 22 } },
       { id: 'C1', type: 'capacitor', anchor: 'n36', rot: 0, props: { value: 22 } },
       // 16 điện trở hạn dòng 220Ω (mỗi đoạn 7 thanh 1 cái).
@@ -371,11 +374,12 @@ void main() {
     components: [
       { id: 'LCD1', type: 'lcd', anchor: 'a77', rot: 0, props: {} },
       // Mạch dao động thạch anh (y hệt Lab 2: cùng board 100×20, cùng
-      // neo PIC g41): thạch anh 4MHz nối 2 chân OSC (m53/m54, hàng n
+      // neo PIC g41): thạch anh 4MHz nối 2 chân OSC (m53/m54, hàng o
       // là hàng còn trống trong 2 strip OSC (dưới thân chip phủ hàng
-      // g–m); 2 tụ gốm 22pF ở hàng n, CỘT 30–40 (ngoài cột chip
+      // g–m, cách chip 1 hàng để vỏ thạch anh không đè lên chữ chân);
+      // 2 tụ gốm 22pF ở hàng n, CỘT 30–40 (ngoài cột chip
       // 41–60). Mỗi tụ 1 chân về strip OSC (qua dây) và 1 chân về GND.
-      { id: 'X0', type: 'crystal', anchor: 'n53', rot: 0, props: { freq: 4000000 } },
+      { id: 'X0', type: 'crystal', anchor: 'o53', rot: 0, props: { freq: 4000000 } },
       { id: 'C0', type: 'capacitor', anchor: 'n30', rot: 0, props: { value: 22 } },
       { id: 'C1', type: 'capacitor', anchor: 'n36', rot: 0, props: { value: 22 } },
     ],
@@ -467,7 +471,7 @@ void main() {
     components: [
       { id: 'LCD1', type: 'lcd', anchor: 'a77', rot: 0, props: {} },
       // Mạch dao động thạch anh (y hệt Lab 2/4).
-      { id: 'X0', type: 'crystal', anchor: 'n53', rot: 0, props: { freq: 4000000 } },
+      { id: 'X0', type: 'crystal', anchor: 'o53', rot: 0, props: { freq: 4000000 } },
       { id: 'C0', type: 'capacitor', anchor: 'n30', rot: 0, props: { value: 22 } },
       { id: 'C1', type: 'capacitor', anchor: 'n36', rot: 0, props: { value: 22 } },
     ],
@@ -573,7 +577,7 @@ void main() {
       { id: 'LED1', type: 'led', anchor: 's52', rot: 0, props: { color: '#059669' } }, // xanh lá trong bảng màu
       { id: 'LCD1', type: 'lcd', anchor: 'a77', rot: 0, props: {} },
       // Mạch dao động thạch anh (y hệt Lab 2/4/5).
-      { id: 'X0', type: 'crystal', anchor: 'n53', rot: 0, props: { freq: 4000000 } },
+      { id: 'X0', type: 'crystal', anchor: 'o53', rot: 0, props: { freq: 4000000 } },
       { id: 'C0', type: 'capacitor', anchor: 'n30', rot: 0, props: { value: 22 } },
       { id: 'C1', type: 'capacitor', anchor: 'n36', rot: 0, props: { value: 22 } },
       // Nút nhấn ở hàng p (đoạn strip p-t, KHÔNG chứa chân PIC — chân PIC
@@ -664,7 +668,7 @@ void main() {
     components: [
       { id: 'LCD1', type: 'lcd', anchor: 'a77', rot: 0, props: {} },
       // Mạch dao động thạch anh (y hệt Lab 2/4/5/6).
-      { id: 'X0', type: 'crystal', anchor: 'n53', rot: 0, props: { freq: 4000000 } },
+      { id: 'X0', type: 'crystal', anchor: 'o53', rot: 0, props: { freq: 4000000 } },
       { id: 'C0', type: 'capacitor', anchor: 'n30', rot: 0, props: { value: 22 } },
       { id: 'C1', type: 'capacitor', anchor: 'n36', rot: 0, props: { value: 22 } },
     ],
@@ -797,7 +801,7 @@ void main() {
       { id: 'BTN1', type: 'button', anchor: 's52', rot: 0, props: {} },
       { id: 'LCD1', type: 'lcd', anchor: 'a77', rot: 0, props: {} },
       // Mạch dao động thạch anh (y hệt Lab 2/4/5/6/7).
-      { id: 'X0', type: 'crystal', anchor: 'n53', rot: 0, props: { freq: 4000000 } },
+      { id: 'X0', type: 'crystal', anchor: 'o53', rot: 0, props: { freq: 4000000 } },
       { id: 'C0', type: 'capacitor', anchor: 'n30', rot: 0, props: { value: 22 } },
       { id: 'C1', type: 'capacitor', anchor: 'n36', rot: 0, props: { value: 22 } },
       // Động cơ PHẢI đứng cuối danh sách: benchToNetlist nối các term

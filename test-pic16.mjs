@@ -2328,11 +2328,11 @@ const SLEEP_PROG = `    ORG 0
   check('(q-a) LABS có đúng 8 lab: Lab 1 Điều khiển LED (LABS[0]) + Lab 2 Điều khiển LED + LCD (LABS[1]) + Lab 3 Đếm 00–99 (LABS[2]) + Lab 4 ALU tính toán (LABS[3]) + Lab 5 Chạy từng lệnh (LABS[4]) + Lab 6 Nhập – Xử lý – Xuất (LABS[5]) + Lab 7 LCD 4-bit (LABS[6]) + Lab 8 Điều khiển tốc độ động cơ (LABS[7])',
     LABS.length === 8 && lab.id === 'led-blink' && lab.title === 'Điều khiển LED' && lab.size === 830
     && LABS[1].id === 'led-lcd' && LABS[2].id === 'count-2x7seg' && LABS[3].id === 'alu-tinh-toan' && LABS[4].id === 'chay-tung-lenh' && LABS[5].id === 'nhap-xu-ly-xuat' && LABS[6].id === 'lcd-4bit' && LABS[7].id === 'dieu-khien-toc-do-dong-co' && getLab('led-blink') === lab && getLab('khong-co') === null, JSON.stringify(LABS.map((l) => l.id)));
-  check('(q-a) Lab 1 có đúng 1 điện trở 220Ω (R0 @i45) + 1 LED đỏ (LED0 @i52) + thạch anh 4MHz (X0 @i34) + 2 tụ gốm 22pF (C0 @i10, C1 @i16)',
+  check('(q-a) Lab 1 có đúng 1 điện trở 220Ω (R0 @i45) + 1 LED đỏ (LED0 @i52) + thạch anh 4MHz (X0 @j34) + 2 tụ gốm 22pF (C0 @i10, C1 @i16)',
     lab.components.length === 5
     && lab.components[0].id === 'R0' && lab.components[0].type === 'resistor' && lab.components[0].anchor === 'i45' && lab.components[0].props.value === 220
     && lab.components[1].id === 'LED0' && lab.components[1].type === 'led' && lab.components[1].anchor === 'i52' && lab.components[1].props.color === '#DC2626'
-    && lab.components[2].id === 'X0' && lab.components[2].type === 'crystal' && lab.components[2].anchor === 'i34' && lab.components[2].props.freq === 4000000
+    && lab.components[2].id === 'X0' && lab.components[2].type === 'crystal' && lab.components[2].anchor === 'j34' && lab.components[2].props.freq === 4000000
     && lab.components[3].id === 'C0' && lab.components[3].type === 'capacitor' && lab.components[3].anchor === 'i10' && lab.components[3].props.value === 22
     && lab.components[4].id === 'C1' && lab.components[4].type === 'capacitor' && lab.components[4].anchor === 'i16' && lab.components[4].props.value === 22, JSON.stringify(lab.components));
   check('(q-a) Lab 1 có đúng 7 dây: 3 dây LED (RB0->điện trở, điện trở->anode LED, cathode LED->GND) + 4 dây dao động (2 tụ về OSC1/OSC2 + 2 tụ về GND)',
@@ -3164,12 +3164,12 @@ WAIT_EE
     && lab.desc.includes('RS→RE0') && lab.desc.includes('D7→RD7') && lab.desc.includes('RB1')
     && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
     lab ? lab.id : 'thieu LABS[1]');
-  check('(y-a) Lab 2 có đúng 1 điện trở 220Ω (R1 @s45) + 1 LED xanh lá (LED1 @s52) + 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @n53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36)',
+  check('(y-a) Lab 2 có đúng 1 điện trở 220Ω (R1 @s45) + 1 LED xanh lá (LED1 @s52) + 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @o53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36)',
     lab.components.length === 6
     && lab.components[0].id === 'R1' && lab.components[0].type === 'resistor' && lab.components[0].anchor === 's45' && lab.components[0].props.value === 220
     && lab.components[1].id === 'LED1' && lab.components[1].type === 'led' && lab.components[1].anchor === 's52' && lab.components[1].props.color === '#059669'
     && lab.components[2].id === 'LCD1' && lab.components[2].type === 'lcd' && lab.components[2].anchor === 'a77'
-    && lab.components[3].id === 'X0' && lab.components[3].type === 'crystal' && lab.components[3].anchor === 'n53' && lab.components[3].props.freq === 4000000
+    && lab.components[3].id === 'X0' && lab.components[3].type === 'crystal' && lab.components[3].anchor === 'o53' && lab.components[3].props.freq === 4000000
     && lab.components[4].id === 'C0' && lab.components[4].type === 'capacitor' && lab.components[4].anchor === 'n30' && lab.components[4].props.value === 22
     && lab.components[5].id === 'C1' && lab.components[5].type === 'capacitor' && lab.components[5].anchor === 'n36' && lab.components[5].props.value === 22,
     JSON.stringify(lab.components));
@@ -3403,11 +3403,11 @@ D1: DECFSZ CNT,F
     && lab.desc.includes('220Ω')
     && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
     lab ? lab.id : 'thieu LABS[2]');
-  check('(bb-a) Lab 3 có đúng 2 LED 7 thanh (SEG0 @a10, SEG1 @a16) + thạch anh 4MHz (X0 @n53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36) + 16 điện trở 220Ω (R0–R7, R10–R17)',
+  check('(bb-a) Lab 3 có đúng 2 LED 7 thanh (SEG0 @a10, SEG1 @a16) + thạch anh 4MHz (X0 @o53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36) + 16 điện trở 220Ω (R0–R7, R10–R17)',
     lab.components.length === 21
     && lab.components[0].id === 'SEG0' && lab.components[0].type === 'sevenseg' && lab.components[0].anchor === 'a10' && lab.components[0].props.common === 'cathode'
     && lab.components[1].id === 'SEG1' && lab.components[1].type === 'sevenseg' && lab.components[1].anchor === 'a16' && lab.components[1].props.common === 'cathode'
-    && lab.components[2].id === 'X0' && lab.components[2].type === 'crystal' && lab.components[2].anchor === 'n53' && lab.components[2].props.freq === 4000000
+    && lab.components[2].id === 'X0' && lab.components[2].type === 'crystal' && lab.components[2].anchor === 'o53' && lab.components[2].props.freq === 4000000
     && lab.components[3].id === 'C0' && lab.components[3].type === 'capacitor' && lab.components[3].anchor === 'n30' && lab.components[3].props.value === 22
     && lab.components[4].id === 'C1' && lab.components[4].type === 'capacitor' && lab.components[4].anchor === 'n36' && lab.components[4].props.value === 22
     && ['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R10', 'R11', 'R12', 'R13', 'R14', 'R15', 'R16', 'R17'].every((id, i) =>
@@ -3611,10 +3611,10 @@ D1: DECFSZ CNT,F
     && lab.desc.includes('RS→RE0') && lab.desc.includes('D7→RD7') && lab.desc.includes('thạch anh')
     && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
     lab ? lab.id : 'thieu LABS[3]');
-  check('(bc-a) Lab 4 có đúng 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @n53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36), không LED',
+  check('(bc-a) Lab 4 có đúng 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @o53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36), không LED',
     lab.components.length === 4
     && lab.components[0].id === 'LCD1' && lab.components[0].type === 'lcd' && lab.components[0].anchor === 'a77'
-    && lab.components[1].id === 'X0' && lab.components[1].type === 'crystal' && lab.components[1].anchor === 'n53' && lab.components[1].props.freq === 4000000
+    && lab.components[1].id === 'X0' && lab.components[1].type === 'crystal' && lab.components[1].anchor === 'o53' && lab.components[1].props.freq === 4000000
     && lab.components[2].id === 'C0' && lab.components[2].type === 'capacitor' && lab.components[2].anchor === 'n30' && lab.components[2].props.value === 22
     && lab.components[3].id === 'C1' && lab.components[3].type === 'capacitor' && lab.components[3].anchor === 'n36' && lab.components[3].props.value === 22,
     JSON.stringify(lab.components));
@@ -3712,10 +3712,10 @@ D1: DECFSZ CNT,F
     && lab.desc.includes('RS→RE0') && lab.desc.includes('D7→RD7') && lab.desc.includes('thạch anh')
     && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
     lab ? lab.id : 'thieu LABS[4]');
-  check('(bd-a) Lab 5 có đúng 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @n53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36)',
+  check('(bd-a) Lab 5 có đúng 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @o53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36)',
     lab.components.length === 4
     && lab.components[0].id === 'LCD1' && lab.components[0].type === 'lcd' && lab.components[0].anchor === 'a77'
-    && lab.components[1].id === 'X0' && lab.components[1].type === 'crystal' && lab.components[1].anchor === 'n53' && lab.components[1].props.freq === 4000000
+    && lab.components[1].id === 'X0' && lab.components[1].type === 'crystal' && lab.components[1].anchor === 'o53' && lab.components[1].props.freq === 4000000
     && lab.components[2].id === 'C0' && lab.components[2].type === 'capacitor' && lab.components[2].anchor === 'n30' && lab.components[2].props.value === 22
     && lab.components[3].id === 'C1' && lab.components[3].type === 'capacitor' && lab.components[3].anchor === 'n36' && lab.components[3].props.value === 22,
     JSON.stringify(lab.components));
@@ -3801,12 +3801,12 @@ D1: DECFSZ CNT,F
     && lab.desc.includes('RB0') && lab.desc.includes('RB1') && lab.desc.includes('RS→RE0') && lab.desc.includes('D7→RD7') && lab.desc.includes('thạch anh')
     && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
     lab ? lab.id : 'thieu LABS[5]');
-  check('(be-a) Lab 6 có đúng 1 điện trở 220Ω (R1 @s45) + 1 LED xanh lá (LED1 @s52) + 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @n53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36) + 1 nút nhấn (BTN0 @p60)',
+  check('(be-a) Lab 6 có đúng 1 điện trở 220Ω (R1 @s45) + 1 LED xanh lá (LED1 @s52) + 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @o53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36) + 1 nút nhấn (BTN0 @p60)',
     lab.components.length === 7
     && lab.components[0].id === 'R1' && lab.components[0].type === 'resistor' && lab.components[0].anchor === 's45' && lab.components[0].props.value === 220
     && lab.components[1].id === 'LED1' && lab.components[1].type === 'led' && lab.components[1].anchor === 's52' && lab.components[1].props.color === '#059669'
     && lab.components[2].id === 'LCD1' && lab.components[2].type === 'lcd' && lab.components[2].anchor === 'a77'
-    && lab.components[3].id === 'X0' && lab.components[3].type === 'crystal' && lab.components[3].anchor === 'n53' && lab.components[3].props.freq === 4000000
+    && lab.components[3].id === 'X0' && lab.components[3].type === 'crystal' && lab.components[3].anchor === 'o53' && lab.components[3].props.freq === 4000000
     && lab.components[4].id === 'C0' && lab.components[4].type === 'capacitor' && lab.components[4].anchor === 'n30' && lab.components[4].props.value === 22
     && lab.components[5].id === 'C1' && lab.components[5].type === 'capacitor' && lab.components[5].anchor === 'n36' && lab.components[5].props.value === 22
     && lab.components[6].id === 'BTN0' && lab.components[6].type === 'button' && lab.components[6].anchor === 'p60',
@@ -3919,10 +3919,10 @@ D1: DECFSZ CNT,F
     && lab.desc.includes('RS→RE0') && lab.desc.includes('D4→RD4') && lab.desc.includes('D7→RD7') && lab.desc.includes('D0–D3 không đấu') && lab.desc.includes('thạch anh')
     && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
     lab ? lab.id : 'thieu LABS[6]');
-  check('(bf-a) Lab 7 có đúng 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @n53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36)',
+  check('(bf-a) Lab 7 có đúng 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @o53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36)',
     lab.components.length === 4
     && lab.components[0].id === 'LCD1' && lab.components[0].type === 'lcd' && lab.components[0].anchor === 'a77'
-    && lab.components[1].id === 'X0' && lab.components[1].type === 'crystal' && lab.components[1].anchor === 'n53' && lab.components[1].props.freq === 4000000
+    && lab.components[1].id === 'X0' && lab.components[1].type === 'crystal' && lab.components[1].anchor === 'o53' && lab.components[1].props.freq === 4000000
     && lab.components[2].id === 'C0' && lab.components[2].type === 'capacitor' && lab.components[2].anchor === 'n30' && lab.components[2].props.value === 22
     && lab.components[3].id === 'C1' && lab.components[3].type === 'capacitor' && lab.components[3].anchor === 'n36' && lab.components[3].props.value === 22,
     JSON.stringify(lab.components));
@@ -4013,12 +4013,12 @@ D1: DECFSZ CNT,F
     && lab.desc.includes('RC2') && lab.desc.includes('RB0') && lab.desc.includes('RB1') && lab.desc.includes('RS→RE0') && lab.desc.includes('D7→RD7') && lab.desc.includes('thạch anh')
     && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
     lab ? lab.id : 'thieu LABS[7]');
-  check('(bg-a) Lab 8 có đúng 2 nút (BTN0 @s45, BTN1 @s52) + 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @n53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36) + 1 động cơ DC 100Ω (M0 @s70, ĐỨNG CUỐI danh sách)',
+  check('(bg-a) Lab 8 có đúng 2 nút (BTN0 @s45, BTN1 @s52) + 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @o53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36) + 1 động cơ DC 100Ω (M0 @s70, ĐỨNG CUỐI danh sách)',
     lab.components.length === 7
     && lab.components[0].id === 'BTN0' && lab.components[0].type === 'button' && lab.components[0].anchor === 's45'
     && lab.components[1].id === 'BTN1' && lab.components[1].type === 'button' && lab.components[1].anchor === 's52'
     && lab.components[2].id === 'LCD1' && lab.components[2].type === 'lcd' && lab.components[2].anchor === 'a77'
-    && lab.components[3].id === 'X0' && lab.components[3].type === 'crystal' && lab.components[3].anchor === 'n53' && lab.components[3].props.freq === 4000000
+    && lab.components[3].id === 'X0' && lab.components[3].type === 'crystal' && lab.components[3].anchor === 'o53' && lab.components[3].props.freq === 4000000
     && lab.components[4].id === 'C0' && lab.components[4].type === 'capacitor' && lab.components[4].anchor === 'n30' && lab.components[4].props.value === 22
     && lab.components[5].id === 'C1' && lab.components[5].type === 'capacitor' && lab.components[5].anchor === 'n36' && lab.components[5].props.value === 22
     && lab.components[6].id === 'M0' && lab.components[6].type === 'motor' && lab.components[6].anchor === 's70' && lab.components[6].props.value === 100,

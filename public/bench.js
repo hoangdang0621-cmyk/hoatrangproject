@@ -22,7 +22,7 @@ import {
 } from './bench-model.js?v=20261125ce';
 import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261125bx';
 import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125ce';
-import { LABS, getLab, buildLabState } from './labs.js?v=20261125ce';
+import { LABS, getLab, buildLabState } from './labs.js?v=20261125ci';
 
 const $ = (id) => document.getElementById(id);
 const benchView = $('benchView');
@@ -1848,8 +1848,8 @@ void main() {
   }
   function makePicTopTexture(depth) {
     // Mặt trên chip PIC: tên chân (MCLR/RA0/RD0...) viết DỌC sát 2 hàng
-    // chân (Điệp 30/11). Chữ dọc chạy từ mép chip vào giữa thân, đọc như
-    // chữ dọc trên mạch in. Bỏ hẳn số 1-40.
+    // chân (Điệp 30/11). Cả 2 hàng xoay -90° để đọc cùng chiều — hàng xa
+    // xoay +90° sẽ bị đọc ngược (như ảnh Điệp gửi 30/11). Bỏ hẳn số 1-40.
     // Canvas 2048x832 ~ tỉ lệ thân chip 52.5 x depth mm.
     // Canvas trên (y nhỏ) = hàng XA (pin 21-40), dưới (y lớn) = hàng GẦN (pin 1-20).
     // Hàng chân luôn cách mép thân đúng 1.5mm (thân = khoảng 2 hàng + 3mm).
@@ -1874,11 +1874,12 @@ void main() {
       ctx.fillText(PIC_PIN_IDS_LEFT[p - 1], 0, 0);
       ctx.restore();
     }
-    // Hàng xa (pin 21-40): xoay +90°, chữ đọc từ mép (trên) vào giữa (dưới).
+    // Hàng xa (pin 21-40): xoay -90° NHƯ hàng gần, để 2 hàng đọc cùng
+    // chiều (trước đây xoay +90° nên hàng xa bị đọc ngược, Điệp 30/11).
     for (let p = 21; p <= 40; p++) {
       ctx.save();
       ctx.translate(px((30.5 - p) * 2.54), farY);
-      ctx.rotate(Math.PI / 2);
+      ctx.rotate(-Math.PI / 2);
       ctx.fillText(PIC_PIN_IDS_RIGHT[p - 21], 0, 0);
       ctx.restore();
     }
