@@ -322,4 +322,9 @@ button { cursor: pointer; }
 
 /* Link quay ve trang chinh (thuc-hanh/). */
 .bench-back { display: inline-block; color: var(--color-primary); font-weight: 600; text-decoration: none; font-size: 14px; margin-bottom: 10px; }
+/* Thuộc tính hidden của nút "← Quay lại lý thuyết" phải thắng display
+   inline-block ở trên — không thì hidden=true cũng không ẩn được nút
+   (CSS ghi đè display:none mặc định của hidden). Lỗi làm nút hiện cả
+   khi mở lab thường và không biến mất khi đổi lab (Điệp 30/11, fix 3). */
+.bench-back[hidden] { display: none; }
 .bench-back:hover { text-decoration: underline; }

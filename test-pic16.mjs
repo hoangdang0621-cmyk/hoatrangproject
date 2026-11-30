@@ -7980,6 +7980,12 @@ function runLab2Code(state, targetCycles = 200000) {
     benchSrc2.includes("getElementById('benchBackTheory')")
     && benchSrc2.includes('backEl.hidden = true')
     && benchSrc2.includes("from.startsWith('/ly-thuyet/')"), '');
+  // (lp-l) Thuộc tính hidden của nút Quay lại lý thuyết phải thắng CSS
+  // display:inline-block của .bench-back — không thì hidden=true cũng
+  // không ẩn được nút (lỗi live 30/11: nút hiện cả khi mở lab thường).
+  const stylesSrc = readFileSync(new URL('./public/styles.css', import.meta.url), 'utf8');
+  check('(lp-l) styles.css: .bench-back[hidden] có display:none (hidden thắng CSS)',
+    stylesSrc.includes('.bench-back[hidden]') && stylesSrc.includes('display: none'), '');
 }
 
 console.log(`\nKết quả: ${pass} pass, ${fail} fail`);
