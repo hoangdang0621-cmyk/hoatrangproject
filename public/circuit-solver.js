@@ -20,9 +20,9 @@
 // - Net không nối tới nguồn áp nào và không có đường về GND thì floating
 //   (điện áp null, không gán 0V bừa); nhánh trong mạch floating thì dòng 0.
 import {
-  DEFAULT_SIZE, legsFor, stripKey, parseHole, parsePsuPost, parseScopePost, parseSerialPost, psuVolts,
+  DEFAULT_SIZE, legsFor, stripKey, parseHole, parsePsuPost, parseScopePost, parseSerialPost, parseMeterPost, psuVolts,
   normalizeWireEnd, meterMode,
-} from './bench-model.js?v=20261125bt';
+} from './bench-model.js?v=20261125cj';
 import { netLevel, sevenSegStates, SEVEN_SEG_TERMS, PIC_PINS } from './wiring.js?v=20261125bx';
 
 export const LED_FORWARD_VOLTS = 2.0;  // sụt áp thuận LED khi sáng
@@ -98,6 +98,9 @@ export function buildSolverNets(state, pressedIds = [], pressedKeypad = null) {
     }
   }
   // Đầu dây -> strip: lỗ -> strip của lỗ; cọc nguồn -> RAIL+/RAIL-;
+  // cọc đồng hồ đo -> node riêng 'METER:MM0.P' (để union-find nối strip
+  // với cọc; cọc là 1 nút kim loại, các dây cùng vào 1 cọc nối với nhau;
+  // chế độ A thì 2 cọc nối nhau qua nguồn áp 0V — xem nhánh multimeter);
   // cọc hiện sóng -> node riêng 'SCOPE:OSC1.CH1' (để union-find nối strip
   // với cọc; scope chỉ quan sát, không phải nhánh mạch); cọc màn hình
   // Serial -> node riêng 'SERIAL:SER0.TX' (cũng chỉ quan sát, không nối
@@ -107,6 +110,7 @@ export function buildSolverNets(state, pressedIds = [], pressedKeypad = null) {
     if (typeof e === 'string') {
       const pp = parsePsuPost(e);
       if (pp) return pp.sign === '+' ? 'RAIL+' : 'RAIL-';
+      if (parseMeterPost(e)) return 'METER:' + e;
       if (parseScopePost(e)) return 'SCOPE:' + e;
       if (parseSerialPost(e)) return 'SERIAL:' + e;
       return stripKey(e, size);
@@ -115,6 +119,7 @@ export function buildSolverNets(state, pressedIds = [], pressedKeypad = null) {
     if (typeof norm === 'string') {
       const pp = parsePsuPost(norm);
       if (pp) return pp.sign === '+' ? 'RAIL+' : 'RAIL-';
+      if (parseMeterPost(norm)) return 'METER:' + norm;
       if (parseScopePost(norm)) return 'SCOPE:' + norm;
       if (parseSerialPost(norm)) return 'SERIAL:' + norm;
     }
@@ -151,6 +156,12 @@ export function buildSolverNets(state, pressedIds = [], pressedKeypad = null) {
     nodeOfStrip,
     nodeOfTerm: (compId, term) => nodeOfStrip(legStrip.get(compId + '.' + term)),
     nodeOfPicPin: (pinId) => nodeOfStrip(picPinStrip.get('PIC.' + pinId)),
+    // Node của 1 cọc đồng hồ đo ('METER:MM0.P'): dùng lại nodeOfStrip
+    // để find đúng root sau union (cọc nối strip nào thì cùng root đó);
+    // cọc chưa nối dây thì không có node (undefined -> coi như null).
+    // Khác scope/Serial (chỉ quan sát): cọc đồng hồ là nút mạch thật —
+    // chế độ A đặt nguồn áp 0V giữa 2 cọc nên dòng chạy qua đồng hồ.
+    nodeOfMeterTerm: (compId, term) => nodeOfStrip('METER:' + compId + '.' + term),
     // Node của 1 cọc hiện sóng ('SCOPE:OSC1.CH1'): dùng lại nodeOfStrip
     // để find đúng root sau union (cọc nối strip nào thì cùng root đó);
     // cọc chưa nối dây thì không có node (undefined -> coi như null).
@@ -279,6 +290,7 @@ export function solveCircuit(state, cpu, pressedIds = [], pressedKeypad = null) 
     const conductances = []; // {nodeA, nodeB, g, key}
     const vSources = [];     // {nodeP, nodeN, volts, key, kind}
     const shorted = new Set(); // id linh kiện bị chập (dòng = Infinity)
+    const openAmmeters = new Set(); // id đồng hồ chế độ A chưa nối đủ 2 cọc (dòng = 0)
     // Nguồn áp trùng nhau trên cùng 1 cặp node thì chỉ giữ cái đầu tiên
     // (ưu tiên PSU, rồi chân PIC, đồng hồ đo chế độ A, LED). Cái bị loại
     // có dòng không xác định (2 nguồn áp lý tưởng song song) -> Infinity.
@@ -397,12 +409,13 @@ export function solveCircuit(state, cpu, pressedIds = [], pressedKeypad = null) 
         if (!nP || !nN || nP === nN) continue;
         conductances.push({ nodeA: nP, nodeB: nN, g: 1 / BUZZER_OHMS, key: comp.id, kind: 'buzzer' });
       } else if (comp.type === 'multimeter' && meterMode(comp) === 'A') {
-        // Chế độ A: nguồn áp 0V giữa 2 chân P/N (dòng đo P -> N). Chế độ V
+        // Chế độ A: nguồn áp 0V giữa 2 cọc P/N (dòng đo P -> N). Chế độ V
         // không có nhánh (trở kháng vô cùng). kind 'ammeter' giữ nguyên để
-        // logic MNA (shorted/branchCurrent) không đổi.
-        const nP = nets.nodeOfTerm(comp.id, 'P');
-        const nN = nets.nodeOfTerm(comp.id, 'N');
-        if (!nP || !nN) continue;
+        // logic MNA (shorted/branchCurrent) không đổi. Cọc lấy qua
+        // nodeOfMeterTerm (đồng hồ ngoài bàn, không còn chân lỗ).
+        const nP = nets.nodeOfMeterTerm(comp.id, 'P');
+        const nN = nets.nodeOfMeterTerm(comp.id, 'N');
+        if (!nP || !nN) { openAmmeters.add(comp.id); continue; }
         if (nP === nN) { shorted.add(comp.id); continue; }
         addVSource(nP, nN, 0, comp.id, 'ammeter');
       } else if (comp.type === 'pot') {
@@ -504,6 +517,7 @@ export function solveCircuit(state, cpu, pressedIds = [], pressedKeypad = null) 
       if (s.kind === 'ammeter' || s.kind === 'led') branchCurrent.set(s.key, 0);
     }
     for (const id of shorted) branchCurrent.set(id, Infinity);
+    for (const id of openAmmeters) branchCurrent.set(id, 0);
     if (x === null) return { ok: false, nodeVoltage, branchCurrent, sourceConflicts };
     for (const [node, i] of nodeIndex) nodeVoltage.set(node, x[i]);
     // Dòng qua điện trở / động cơ DC / còi = (V_A − V_B) × g (0 nếu 1 đầu
@@ -766,23 +780,25 @@ export function meterReadings(state, cpu, pressedIds = [], pressedKeypad = null)
   for (const comp of state.components) {
     if (comp.type !== 'multimeter') continue;
     if (meterMode(comp) === 'V') {
-      const nP = nets.nodeOfTerm(comp.id, 'P');
-      const nN = nets.nodeOfTerm(comp.id, 'N');
-      let volts, vP = null, vN = null;
+      // Điện áp giữa 2 cọc P/N (đồng hồ ngoài bàn, cọc lấy qua
+      // nodeOfMeterTerm). Cọc chưa nối dây -> volts null (đồng hồ '—'),
+      // nhưng cọc còn lại vẫn báo điện áp của nó (như hiện sóng).
+      const nP = nets.nodeOfMeterTerm(comp.id, 'P');
+      const nN = nets.nodeOfMeterTerm(comp.id, 'N');
+      const p = nP ? nodeVoltage.get(nP) : undefined;
+      const n = nN ? nodeVoltage.get(nN) : undefined;
+      let vP = (p === null || p === undefined) ? null : p;
+      let vN = (n === null || n === undefined) ? null : n;
+      let volts;
       if (!nP || !nN) {
-        volts = null; // chân rơi ngoài board
+        volts = null; // cọc chưa nối dây
       } else if (nP === nN) {
-        volts = 0; // 2 chân cùng 1 net
-        const v = nodeVoltage.get(nP);
-        vP = vN = (v === null || v === undefined) ? null : v;
+        volts = 0; // 2 cọc cùng 1 net
+        vP = vN;
       } else {
-        const p = nodeVoltage.get(nP);
-        const n = nodeVoltage.get(nN);
-        vP = (p === null || p === undefined) ? null : p;
-        vN = (n === null || n === undefined) ? null : n;
         volts = (vP === null || vN === null) ? null : vP - vN;
       }
-      // vP/vN: điện áp từng chân (null nếu floating) — Inspector hiện riêng.
+      // vP/vN: điện áp từng cọc (null nếu floating) — Inspector hiện riêng.
       voltmeters.push({ id: comp.id, mode: 'V', volts, vP, vN });
     } else {
       ammeters.push({ id: comp.id, mode: 'A', amps: branchCurrent.get(comp.id) ?? 0 });

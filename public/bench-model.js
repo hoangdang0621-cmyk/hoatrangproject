@@ -332,11 +332,13 @@ export const LEG_LAYOUTS = {
     { term: 'D6', dc: 8, dr: 0 }, { term: 'D7', dc: 9, dr: 0 },
   ],
   buzzer: [{ term: 'P', dc: 0, dr: 0 }, { term: 'N', dc: 1, dr: 0 }],
-  // Đồng hồ đo (multimeter): 2 chân P (+) và N (−), cách nhau 4 cột như
-  // điện trở. Mode 'V' (đo áp): trở kháng vô cùng, không nối 2 strip.
-  // Mode 'A' (đo dòng): 0Ω, nối 2 strip như dây (xem buildBenchNets),
-  // dòng đo từ P sang N. Mode nằm trong props.mode ('V' mặc định).
-  multimeter: [{ term: 'P', dc: 0, dr: 0 }, { term: 'N', dc: 4, dr: 0 }],
+  // Đồng hồ đo (multimeter) KHÔNG còn trong bảng chân: từ 30/11 nó là
+  // linh kiện NGOÀI BÀN như nguồn (Điệp lệnh), 2 cọc P (+)/N (−) ở mặt
+  // trước thân máy (xem parseMeterPost/meterPostPos). Mode 'V' (đo áp):
+  // trở kháng vô cùng, không nối 2 cọc. Mode 'A' (đo dòng): 0Ω, nối 2
+  // cọc như dây, dòng đo từ P sang N. Mode nằm trong props.mode ('V'
+  // mặc định). Chân cũ (P dc 0, N dc 4) chỉ còn trong METER_LEG_DC_OLD
+  // để migration state cũ.
   // Tụ gốm: 2 chân như điện trở (cách 4 cột). Hở mạch với DC — không
   // nối 2 strip trong netlist (xem buildBenchNets), chỉ là tụ nạp cho
   // mạch dao động thạch anh.
@@ -472,7 +474,7 @@ export function legsFor(comp, size = DEFAULT_SIZE) {
     const a = parseHole(comp.anchor, size);
     return (a ? picLegsForAnchor(a, size) : picLegs(size)).map((l) => ({ term: l.term, hole: l.hole }));
   }
-  if (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial') return [];
+  if (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial' || comp.type === 'multimeter') return [];
   const anchor = parseHole(comp.anchor, size);
   if (!anchor) return [];
   return legOffsets(comp.type, comp.rot || 0).map((l) => ({
@@ -498,7 +500,7 @@ export function occupancy(state, ignoreId = null) {
 // và chân nằm dưới thân chip PIC (hàng b..h, cột picCol..picCol+19).
 export function canPlace(state, type, anchor, rot = 0, ignoreId = null) {
   const size = state.size ?? DEFAULT_SIZE;
-  if (type === 'psu' || type === 'oscilloscope' || type === 'serial') return { ok: true, legs: [] }; // nguồn / hiện sóng / màn hình Serial đặt trên mặt bàn, không cần lỗ
+  if (type === 'psu' || type === 'oscilloscope' || type === 'serial' || type === 'multimeter') return { ok: true, legs: [] }; // nguồn / hiện sóng / màn hình Serial / đồng hồ đo đặt trên mặt bàn, không cần lỗ
   const legs = legsFor({ type, anchor, rot }, size);
   if (!legs.length) return { ok: false, reason: 'Không đặt được linh kiện này lên lỗ.' };
   for (const leg of legs) {
@@ -593,9 +595,11 @@ export function buildBenchNets(state, pressedIds = [], pressedKeypad = null) {
     if (comp.type === 'psu') continue;
     const legs = legsFor(comp, size);
     // Chân của linh kiện "thụ động": ghi nhãn kề lên strip của nó
-    // (điện trở, tụ gốm, thạch anh, đồng hồ đo cả 2 chế độ). Riêng điện
-    // trở và đồng hồ chế độ A vẫn nối 2 strip như dây (khối dưới).
-    if (comp.type === 'resistor' || comp.type === 'capacitor' || comp.type === 'crystal' || comp.type === 'multimeter') {
+    // (điện trở, tụ gốm, thạch anh). Riêng điện trở vẫn nối 2 strip
+    // như dây (khối dưới). Đồng hồ đo KHÔNG còn ở đây: nó là linh kiện
+    // ngoài bàn, 2 cọc P/N nối qua dây (xem vòng dây + khối mode A ở
+    // dưới); chế độ V trở kháng vô cùng, chế độ A 0Ω.
+    if (comp.type === 'resistor' || comp.type === 'capacitor' || comp.type === 'crystal') {
       for (const leg of legs) {
         const key = leg.hole ? stripKey(leg.hole, size) : null;
         if (!key) continue;
@@ -603,21 +607,15 @@ export function buildBenchNets(state, pressedIds = [], pressedKeypad = null) {
         addLabel(key, comp.id + '.' + leg.term);
       }
     }
-    // Điện trở nối 2 strip của nó (như 1 dây). Đồng hồ đo ở chế độ A
-    // cũng vậy (0Ω, dòng chạy qua như dây) nhưng KHÔNG tính là điện trở
-    // hạn dòng cho LED (không vào resistorStrips) — LED chỉ có đồng hồ
-    // đo dòng vẫn bị cảnh báo thiếu điện trở. Đồng hồ ở chế độ V
-    // (trở kháng vô cùng): không nối 2 strip, không thêm terminal vào
-    // netlist.
-    if (comp.type === 'resistor' || (comp.type === 'multimeter' && meterMode(comp) === 'A')) {
+    // Điện trở nối 2 strip của nó (như 1 dây).
+    if (comp.type === 'resistor') {
       const keys = legs.map((l) => (l.hole ? stripKey(l.hole, size) : null)).filter(Boolean);
-      keys.forEach((k) => { ensure(k); if (comp.type === 'resistor') resistorStrips.add(k); });
+      keys.forEach((k) => { ensure(k); resistorStrips.add(k); });
       for (let i = 1; i < keys.length; i++) union(keys[0], keys[i]);
       continue;
     }
-    if (comp.type === 'multimeter') continue;
     // Đồng hồ hiện sóng cũng là quan sát thụ động (trở kháng vô cùng):
-    // không thêm terminal vào netlist (như multimeter chế độ V).
+    // không thêm terminal vào netlist.
     // Tụ gốm và thạch anh cũng vậy: hở mạch với DC, không nối 2 strip
     // của nó trong netlist (chúng chỉ là tụ nạp / nguồn xung cho mạch
     // dao động, không phải nhánh dẫn).
@@ -654,15 +652,19 @@ export function buildBenchNets(state, pressedIds = [], pressedKeypad = null) {
     }
   }
   // Strip của 1 đầu dây: lỗ -> strip của lỗ đó; cọc nguồn -> RAIL+/RAIL-;
-  // cọc hiện sóng / cọc màn hình Serial -> null (chỉ quan sát, không nối
-  // gì trong netlist CPU); đầu {x,y,z} cũ -> cọc nguồn/cọc hiện sóng/cọc
-  // Serial nếu khớp vị trí cọc, còn không thì bỏ qua. Dây 1 đầu lỗ + 1
-  // đầu cọc scope/Serial bị bỏ qua ở vòng union dưới (kiểm ka && kb) nên
-  // strip của lỗ đó không đổi.
+  // cọc đồng hồ đo -> node riêng 'METER:MM0.P' (để union-find nối strip
+  // với cọc; cọc là 1 nút kim loại: các dây cùng vào 1 cọc nối với nhau,
+  // chế độ A thì 2 cọc nối nhau như dây 0Ω — xem khối mode A sau vòng
+  // dây); cọc hiện sóng / cọc màn hình Serial -> null (chỉ quan sát,
+  // không nối gì trong netlist CPU); đầu {x,y,z} cũ -> cọc nguồn/cọc
+  // hiện sóng/cọc Serial nếu khớp vị trí cọc, còn không thì bỏ qua. Dây
+  // 1 đầu lỗ + 1 đầu cọc scope/Serial bị bỏ qua ở vòng union dưới (kiểm
+  // ka && kb) nên strip của lỗ đó không đổi.
   const endStripKey = (e) => {
     if (typeof e === 'string') {
       const pp = parsePsuPost(e);
       if (pp) return pp.sign === '+' ? 'RAIL+' : 'RAIL-';
+      if (parseMeterPost(e)) return 'METER:' + e;
       if (parseScopePost(e)) return null;
       if (parseSerialPost(e)) return null;
       return stripKey(e, size);
@@ -671,37 +673,57 @@ export function buildBenchNets(state, pressedIds = [], pressedKeypad = null) {
     if (typeof norm === 'string') {
       const pp = parsePsuPost(norm);
       if (pp) return pp.sign === '+' ? 'RAIL+' : 'RAIL-';
+      if (parseMeterPost(norm)) return 'METER:' + norm;
       if (parseScopePost(norm)) return null;
       if (parseSerialPost(norm)) return null;
     }
     return null;
   };
-  // Cọc scope/Serial của 1 đầu dây (id cọc, hoặc null nếu đầu dây không
-  // phải cọc): đầu {x,y,z} cũ thì normalizeWireEnd đổi thành id cọc
-  // rồi mới xét.
+  // Cọc scope/Serial/đồng hồ đo của 1 đầu dây (id cọc, hoặc null nếu đầu
+  // dây không phải cọc): đầu {x,y,z} cũ thì normalizeWireEnd đổi thành
+  // id cọc rồi mới xét.
   const postOfEnd = (e) => {
     if (typeof e === 'string') {
+      if (parseMeterPost(e)) return e;
       if (parseScopePost(e)) return e;
       if (parseSerialPost(e)) return e;
       return null;
     }
     const norm = normalizeWireEnd(state, e);
     if (typeof norm === 'string') {
+      if (parseMeterPost(norm)) return norm;
       if (parseScopePost(norm)) return norm;
       if (parseSerialPost(norm)) return norm;
     }
     return null;
   };
+  // Cọc đồng hồ đo nào đã có dây (để khối mode A dưới chỉ nối 2 cọc khi
+  // cả 2 đều đã nối dây — cọc chưa nối thì không nối gì).
+  const seenMeterPosts = new Set();
   for (const w of state.wires) {
     const ka = endStripKey(w.a);
     const kb = endStripKey(w.b);
     if (ka && kb) { ensure(ka); ensure(kb); union(ka, kb); }
-    // Cọc scope/Serial: dây từ lỗ tới cọc thì cọc là đầu nối thật trên
-    // strip của lỗ đó (chỉ quan sát, không nối mạch) — ghi nhãn kề để
-    // đầu nối ở lỗ đó không báo "chưa nối" sai (Issue 13).
+    // Cọc scope/Serial/đồng hồ đo: dây từ lỗ tới cọc thì cọc là đầu nối
+    // thật trên strip của lỗ đó (chỉ quan sát với scope/Serial, nhưng là
+    // nút mạch thật với đồng hồ đo) — ghi nhãn kề để đầu nối ở lỗ đó
+    // không báo "chưa nối" sai (Issue 13).
     const postA = postOfEnd(w.a), postB = postOfEnd(w.b);
     if (postA && kb) { ensure(kb); addLabel(kb, postA); }
     if (postB && ka) { ensure(ka); addLabel(ka, postB); }
+    if (postA && parseMeterPost(postA)) seenMeterPosts.add(postA);
+    if (postB && parseMeterPost(postB)) seenMeterPosts.add(postB);
+  }
+  // Đồng hồ đo ở chế độ A (0Ω): nối 2 cọc P/N như dây — nhưng KHÔNG tính
+  // là điện trở hạn dòng cho LED (không vào resistorStrips): LED chỉ có
+  // đồng hồ đo dòng vẫn bị cảnh báo thiếu điện trở. Chế độ V (trở kháng
+  // vô cùng): 2 cọc tách nhau.
+  for (const comp of state.components) {
+    if (comp.type !== 'multimeter' || meterMode(comp) !== 'A') continue;
+    const p = comp.id + '.P', n = comp.id + '.N';
+    if (!seenMeterPosts.has(p) || !seenMeterPosts.has(n)) continue;
+    ensure('METER:' + p); ensure('METER:' + n);
+    union('METER:' + p, 'METER:' + n);
   }
   const groups = new Map();
   for (const [term, key] of termStrip) {
@@ -891,6 +913,44 @@ export function serialPostPos(state, id) {
   return { x: comp.tx + dx, y: SERIAL_POST_Y, z: comp.tz + SERIAL_POST_DZ };
 }
 
+// ---------------------------------------------------------------------------
+// Cọc của đồng hồ đo (multimeter): linh kiện NGOÀI BÀN như khối nguồn /
+// hiện sóng / màn hình Serial (Điệp lệnh 30/11: "đổi đồng hồ đo từ gắn
+// vào bo sang để bên ngoài giống cục nguồn"). Ngồi trên mặt bàn, nối dây
+// từ lỗ breadboard vào 2 cọc P (+) / N (−) ở mặt trước thân máy
+// (id 'MM0.P' / 'MM0.N'). Thân máy 64 rộng × 40 cao × 40 sâu (mm);
+// cọc ở mặt trước (z = tz+21), cao y = 7, P x = tx−14, N x = tx+14.
+// Vị trí mặc định khi đặt mới / khi migrate đồng hồ cũ: tx=230, tz=-150
+// (cạnh phải hiện sóng: hiện sóng rộng 100 ở tx=130 trải 80..180; đồng
+// hồ rộng 64 ở tx=230 trải 198..262, không chồng).
+// ---------------------------------------------------------------------------
+export const METER_POST_DX = 14; // |x| cọc P/N so với tx
+export const METER_POST_Y = 7;   // cao cọc
+export const METER_POST_DZ = 21; // z cọc so với tz (mặt trước hộp sâu 40 ở +20, cọc nhô +1)
+export const METER_DEFAULT_TX = 230;
+export const METER_DEFAULT_TZ = -150;
+export function parseMeterPost(id) {
+  // id đồng hồ không chỉ là MM<n>: đồng hồ cũ migrate từ voltmeter/
+  // ammeter giữ id gốc (VM0, AM0). Chấp nhận mọi id chữ+số; nơi dùng
+  // (okEnd, endpointPos) vẫn kiểm tra id có thật là đồng hồ đo không.
+  const m = typeof id === 'string' ? id.match(/^([A-Za-z]+\d+)\.(P|N)$/) : null;
+  return m ? { meterId: m[1], term: m[2] } : null;
+}
+// Vị trí 3D của cọc đồng hồ đo trên bàn (mm).
+export function meterPostPos(state, id) {
+  const mp = parseMeterPost(id);
+  if (!mp) return null;
+  const comp = state.components.find((c) => c.id === mp.meterId && c.type === 'multimeter');
+  if (!comp) return null;
+  const dx = mp.term === 'P' ? -METER_POST_DX : METER_POST_DX;
+  return { x: comp.tx + dx, y: METER_POST_Y, z: comp.tz + METER_POST_DZ };
+}
+// Lỗ chân CŨ của đồng hồ đo cắm lỗ (trước khi đổi sang linh kiện ngoài
+// bàn): 2 chân P/N cách nhau 4 cột từ lỗ neo (dc 0/4, dr 0). Chỉ dùng
+// trong migration sanitizeState (LEG_LAYOUTS đã bỏ multimeter nên 2 số
+// này hardcode ở đây, không lấy từ bảng chân nữa).
+export const METER_LEG_DC_OLD = { P: 0, N: 4 };
+
 const KIND_LABEL = { led: 'LED', button: 'Nút', pot: 'Chiết áp', lcd: 'LCD', buzzer: 'Còi', multimeter: 'Đồng hồ đo', oscilloscope: 'Đồng hồ hiện sóng', capacitor: 'Tụ gốm', crystal: 'Thạch anh', sevenseg: 'LED 7 thanh', keypad: 'Bàn phím 4x4', motor: 'Động cơ DC', serial: 'Màn hình Serial' };
 export function compLabel(comp) {
   const n = comp.id.replace(/^[A-Z]+/, '');
@@ -907,7 +967,7 @@ export function benchToNetlist(state, pressedIds = [], pressedKeypad = null) {
     // Đồng hồ đo và đồng hồ hiện sóng không phải ngoại vi cho CPU nên
     // không đưa vào netlist (tránh componentTerminals trong wiring.js
     // thiếu định nghĩa cho loại này). Đồng hồ đo ở chế độ A vẫn nối mạch
-    // qua buildBenchNets (nối 2 strip như dây); chế độ V và hiện sóng
+    // qua buildBenchNets (nối 2 cọc P/N như dây 0Ω); chế độ V và hiện sóng
     // không nối gì. Tụ gốm và thạch anh cũng không đưa vào netlist (hở
     // mạch với DC); xung nhịp lấy từ crystalFreq(state), không qua netlist.
     // Động cơ DC cũng không đưa vào netlist (tải trở trong solver, không
@@ -1175,6 +1235,35 @@ export function sanitizeState(raw) {
     }
     return e;
   };
+  // Migration đồng hồ đo cắm lỗ cũ -> đồng hồ ngoài bàn (như scope):
+  // với mỗi đồng hồ cũ (multimeter/voltmeter/ammeter, có anchor, chưa có
+  // tx/tz), tính strip của 2 lỗ chân cũ (P/N) để viết lại đầu dây nào nằm
+  // trên strip đó thành id cọc tương ứng ('MM0.P'/'MM0.N'). Dây thường
+  // cắm vào lỗ KỀ trong cùng strip chứ không cắm đúng lỗ chân nên phải so
+  // theo strip, không so theo lỗ.
+  const meterMigrations = []; // {id, legStrip: Map stripKey -> term}
+  for (const c of raw.components || []) {
+    if (!c || (c.type !== 'multimeter' && c.type !== 'voltmeter' && c.type !== 'ammeter')) continue;
+    if (typeof c.tx === 'number' && typeof c.tz === 'number') continue;
+    const anchor = parseHole(migrate(c.anchor), size);
+    if (!anchor) continue;
+    const legStrip = new Map();
+    for (const [term, dc] of Object.entries(METER_LEG_DC_OLD)) {
+      const hole = holeId(anchor.r, anchor.c + dc, size);
+      if (hole) legStrip.set(stripKey(hole, size), term);
+    }
+    meterMigrations.push({ id: c.id, legStrip });
+  }
+  const migrateMeterWireEnd = (e) => {
+    if (typeof e !== 'string') return e;
+    const k = stripKey(e, size);
+    if (!k) return e;
+    for (const m of meterMigrations) {
+      const term = m.legStrip.get(k);
+      if (term) return m.id + '.' + term;
+    }
+    return e;
+  };
   const components = [];
   for (const c of raw.components) {
     if (!c || typeof c.id !== 'string' || typeof c.type !== 'string') continue;
@@ -1217,15 +1306,24 @@ export function sanitizeState(raw) {
       }
       continue;
     }
-    // Đồng hồ cũ (vôn kế/ampe kế) -> multimeter, GIỮ NGUYÊN id để dây
-    // và mạch đã lưu không vỡ; mode theo loại cũ (V cho vôn kế, A cho
-    // ampe kế). Phải chuyển TRƯỚC khi kiểm tra LEG_LAYOUTS (2 loại cũ
-    // không còn trong bảng nữa, không chuyển thì linh kiện bị rớt mất).
+    if (c.type === 'multimeter' || c.type === 'voltmeter' || c.type === 'ammeter') {
+      // Đồng hồ đo ngoài bàn (có tx/tz): giữ nguyên vị trí. Đồng hồ cũ
+      // (vôn kế/ampe kế hoặc multimeter cắm lỗ, có anchor): migrate về
+      // vị trí mặc định cạnh phải hiện sóng (tx=230, tz=-150), bỏ
+      // anchor/rot; dây đã viết lại theo strip chân cũ
+      // (meterMigrations). GIỮ NGUYÊN id và mode theo loại cũ (V cho
+      // vôn kế, A cho ampe kế; multimeter lấy props.mode, thiếu thì V).
+      // Anchor không parse được thì xóa đồng hồ (không đoán bừa).
+      const mode = c.type === 'ammeter' ? 'A' : c.type === 'voltmeter' ? 'V' : (c.props?.mode === 'A' ? 'A' : 'V');
+      if (typeof c.tx === 'number' && typeof c.tz === 'number') {
+        components.push({ id: c.id, type: 'multimeter', tx: c.tx, tz: c.tz, fixed: false, props: { mode } });
+      } else if (parseHole(migrate(c.anchor), size)) {
+        components.push({ id: c.id, type: 'multimeter', tx: METER_DEFAULT_TX, tz: METER_DEFAULT_TZ, fixed: false, props: { mode } });
+      }
+      continue;
+    }
     let type = c.type;
     let props = c.props ? { ...c.props } : {};
-    if (type === 'voltmeter') { type = 'multimeter'; props.mode = 'V'; }
-    else if (type === 'ammeter') { type = 'multimeter'; props.mode = 'A'; }
-    if (type === 'multimeter' && props.mode !== 'A') props.mode = 'V';
     const anchor = migrate(c.anchor);
     if (!LEG_LAYOUTS[type] || !parseHole(anchor, size)) continue;
     const chk = canPlace({ size, components }, type, anchor, c.rot || 0);
@@ -1248,14 +1346,16 @@ export function sanitizeState(raw) {
   const wires = [];
   for (const w of raw.wires) {
     if (!w || typeof w.id !== 'string' || typeof w.color !== 'string') continue;
-    // Đầu dây hợp lệ: lỗ trên board, cọc nguồn (PSU1.+/PSU1.-), cọc hiện
-    // sóng (OSC1.CH1/CH2/GND), cọc màn hình Serial (SER0.TX/RX/GND),
-    // hoặc điểm 3D cũ.
+    // Đầu dây hợp lệ: lỗ trên board, cọc nguồn (PSU1.+/PSU1.-), cọc đồng
+    // hồ đo (MM0.P/MM0.N), cọc hiện sóng (OSC1.CH1/CH2/GND), cọc màn
+    // hình Serial (SER0.TX/RX/GND), hoặc điểm 3D cũ.
     const okEnd = (e) => {
       if (typeof e === 'string') {
         if (parseHole(e, size)) return true;
         const pp = parsePsuPost(e);
         if (pp) return components.some((c) => c.id === pp.psuId);
+        const mp = parseMeterPost(e);
+        if (mp) return components.some((c) => c.id === mp.meterId && c.type === 'multimeter');
         const sp = parseScopePost(e);
         if (sp) return components.some((c) => c.id === sp.scopeId && c.type === 'oscilloscope');
         const sr = parseSerialPost(e);
@@ -1264,9 +1364,9 @@ export function sanitizeState(raw) {
       return e && typeof e.x === 'number' && typeof e.y === 'number' && typeof e.z === 'number';
     };
     // Đầu {x,y,z} cũ khớp cọc nguồn/cọc hiện sóng thì đổi thành id cọc;
-    // đầu dây trên strip chân scope cũ thì viết lại thành id cọc scope.
-    const na = migrateScopeWireEnd(normalizeWireEnd({ components }, migrate(w.a)));
-    const nb = migrateScopeWireEnd(normalizeWireEnd({ components }, migrate(w.b)));
+    // đầu dây trên strip chân scope/đồng hồ cũ thì viết lại thành id cọc.
+    const na = migrateMeterWireEnd(migrateScopeWireEnd(normalizeWireEnd({ components }, migrate(w.a))));
+    const nb = migrateMeterWireEnd(migrateScopeWireEnd(normalizeWireEnd({ components }, migrate(w.b))));
     if (okEnd(na) && okEnd(nb)) wires.push({ id: w.id, a: na, b: nb, color: w.color });
   }
   return { size, components, wires, labelFormat: HOLE_LABEL_FORMAT };
@@ -1335,14 +1435,21 @@ export function pruneStateForSize(state, newSize) {
       }
       continue;
     }
-    // Đồng hồ cũ (vôn kế/ampe kế) -> multimeter, giữ nguyên id (như
-    // sanitizeState). State trong bộ nhớ thường đã qua sanitizeState nên
-    // đây chỉ là phòng thủ khi prune được gọi trên state chưa migrate.
+    if (comp.type === 'multimeter' || comp.type === 'voltmeter' || comp.type === 'ammeter') {
+      // Đồng hồ đo ngoài bàn: giữ nguyên vị trí (không theo size board).
+      // Đồng hồ cũ cắm lỗ (không có tx/tz) thì bỏ — migration chỉ làm ở
+      // sanitizeState (nơi viết lại được dây), ở đây không đoán bừa.
+      // Vôn kế/ampe kế cũ -> multimeter, giữ nguyên id và mode.
+      const mode = comp.type === 'ammeter' ? 'A' : comp.type === 'voltmeter' ? 'V' : (comp.props?.mode === 'A' ? 'A' : 'V');
+      if (typeof comp.tx === 'number' && typeof comp.tz === 'number') {
+        keptComponents.push({ id: comp.id, type: 'multimeter', tx: comp.tx, tz: comp.tz, fixed: false, props: { mode } });
+      } else {
+        removed.components.push(comp.id);
+      }
+      continue;
+    }
     let type = comp.type;
     let props = comp.props ? { ...comp.props } : {};
-    if (type === 'voltmeter') { type = 'multimeter'; props.mode = 'V'; }
-    else if (type === 'ammeter') { type = 'multimeter'; props.mode = 'A'; }
-    if (type === 'multimeter' && props.mode !== 'A') props.mode = 'V';
     if (!LEG_LAYOUTS[type] || !parseHole(comp.anchor, size)) { removed.components.push(comp.id); continue; }
     const chk = canPlace(probe, type, comp.anchor, comp.rot || 0);
     if (!chk.ok) { removed.components.push(comp.id); continue; }

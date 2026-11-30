@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { assemble, createCPU, parseIntelHex, exportHex, disassemble, ProgramRunner, cyclesForElapsedMs, LCD, applySolvedVoltages, configFoscMode, cpuStateSnapshot, REGISTERS, FIELD_NAMES } from './public/pic16.js';
 import { defaultNetlist, resolvePeripherals, checkWiring, ledStates, buzzerStates, sevenSegStates, SEVEN_SEG_TERMS, applyButtonToCpu, applyPotToCpu, applyKeypadToCpu, KEYPAD_KEYS, PIC_PINS, netLevel } from './public/wiring.js';
-import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picAnchor, legsFor, canPlace, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps } from './public/bench-model.js';
+import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picAnchor, legsFor, canPlace, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps } from './public/bench-model.js';
 import { LABS, getLab, buildLabState } from './public/labs.js';
 import { buildSolverNets, solveLinear, solveCircuit, meterReadings, motorReadings, MOTOR_MAX_RPM, scopeVoltages, pushScopeSample, SCOPE_MAX_SAMPLES, formatVolts, formatAmps, formatCurrentDirection, LED_FORWARD_VOLTS, LED_SERIES_OHMS, PIC_OUTPUT_VOLTS, sevenSegReadings, sevenSegDigit, BUZZER_OHMS, BUZZER_ON_VOLTS, LED_MAX_VOLTS, serialWiringMap } from './public/circuit-solver.js';
 import { compileC, C_VERSION } from './public/c-compiler.js';
@@ -2563,64 +2563,83 @@ const SLEEP_PROG = `    ORG 0
   const lab1WithMeterA = () => {
     const { state } = buildLabState(LABS[0]);
     state.wires = state.wires.filter((w) => w.id !== 'LAB1-W2');
-    state.components.push({ id: 'MM0', type: 'multimeter', anchor: 'g48', rot: 0, props: { mode: 'A' } });
-    state.wires.push({ id: 'T-AM', a: 'j49', b: 'j48', color: '#DC2626' });
+    state.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'A' } });
+    state.wires.push({ id: 'T-AM1', a: 'j49', b: 'MM0.P', color: '#DC2626' });
+    state.wires.push({ id: 'T-AM2', a: 'MM0.N', b: 'j52', color: '#DC2626' });
     return state;
   };
   const approx = (v, target, tol) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v - target) <= tol;
 
-  // (v-a) Đồng hồ đo: chân P/N, đặt được, id/nhãn, mode mặc định V.
-  check('(v-a) đồng hồ đo chân P=a10, N=a14; đặt được, id MM0, nhãn "Đồng hồ đo 0", mode mặc định V',
-    JSON.stringify(legsFor({ type: 'multimeter', anchor: 'a10', rot: 0 }, 830)) === JSON.stringify([{ term: 'P', hole: 'a10' }, { term: 'N', hole: 'a14' }])
+  // (v-a) Đồng hồ đo ngoài bàn: không còn chân lỗ (legsFor []), 2 cọc
+  // P/N qua parseMeterPost/meterPostPos, đặt được (canPlace ok, không
+  // cần lỗ), id MM0, nhãn "Đồng hồ đo 0", mode mặc định V.
+  check('(v-a) đồng hồ đo ngoài bàn: legsFor [], cọc P/N qua parseMeterPost, đặt được, id MM0, nhãn "Đồng hồ đo 0", mode mặc định V',
+    JSON.stringify(legsFor({ type: 'multimeter', tx: 230, tz: -150 }, 830)) === '[]'
     && canPlace(defaultBenchState(830), 'multimeter', 'a10').ok
     && nextComponentId(defaultBenchState(830), 'multimeter') === 'MM0'
     && compLabel({ id: 'MM0', type: 'multimeter' }) === 'Đồng hồ đo 0'
     && meterMode({ type: 'multimeter', props: {} }) === 'V'
     && meterMode({ type: 'multimeter', props: { mode: 'A' } }) === 'A'
-    && meterMode({ type: 'multimeter', props: { mode: 'X' } }) === 'V', '');
-  // (v-a2) Đồng hồ đo chế độ A nối 2 strip như dây trong netlist bench
-  // (LED sáng qua nó được); chế độ V không nối strip nào (không ảnh
-  // hưởng mạch).
-  check('(v-a2) đồng hồ chế độ A nối 2 strip như dây (2 LED ở 2 strip thành cùng net qua MM); chế độ V không nối strip (2 LED vẫn tách net)',
+    && meterMode({ type: 'multimeter', props: { mode: 'X' } }) === 'V'
+    && parseMeterPost('MM0.P')?.term === 'P' && parseMeterPost('MM0.N')?.term === 'N'
+    && parseMeterPost('MM0.X') === null && parseMeterPost('OSC0.CH1') === null
+    && JSON.stringify(meterPostPos({ components: [{ id: 'MM0', type: 'multimeter', tx: 230, tz: -150 }] }, 'MM0.P')) === JSON.stringify({ x: 216, y: 7, z: -129 })
+    && JSON.stringify(meterPostPos({ components: [{ id: 'MM0', type: 'multimeter', tx: 230, tz: -150 }] }, 'MM0.N')) === JSON.stringify({ x: 244, y: 7, z: -129 })
+    && METER_DEFAULT_TX === 230 && METER_DEFAULT_TZ === -150, '');
+  // (v-a2) Đồng hồ đo chế độ A nối 2 cọc P/N như dây trong netlist bench
+  // (LED sáng qua nó được); chế độ V không nối cọc nào (không ảnh hưởng
+  // mạch). Dây từ strip LED tới cọc (b10->MM0.P, b14->MM0.N).
+  check('(v-a2) đồng hồ chế độ A nối 2 cọc như dây (2 LED ở 2 strip thành cùng net qua MM); chế độ V không nối cọc (2 LED vẫn tách net, cọc chỉ là nhãn trên strip)',
     (() => {
       const withA = defaultBenchState(830);
-      withA.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a10', rot: 0, props: { mode: 'A' } });
+      withA.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'A' } });
       withA.components.push({ id: 'LED0', type: 'led', anchor: 'c10', rot: 0, props: { color: '#DC2626' } });
       withA.components.push({ id: 'LED1', type: 'led', anchor: 'c14', rot: 0, props: { color: '#DC2626' } });
+      withA.wires.push({ id: 'T-A2A', a: 'b10', b: 'MM0.P', color: '#DC2626' });
+      withA.wires.push({ id: 'T-A2B', a: 'b14', b: 'MM0.N', color: '#0F172A' });
       const nA = buildBenchNets(withA);
       const withV = defaultBenchState(830);
-      withV.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a10', rot: 0, props: { mode: 'V' } });
+      withV.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
       withV.components.push({ id: 'LED0', type: 'led', anchor: 'c10', rot: 0, props: { color: '#DC2626' } });
       withV.components.push({ id: 'LED1', type: 'led', anchor: 'c14', rot: 0, props: { color: '#DC2626' } });
+      withV.wires.push({ id: 'T-A2A', a: 'b10', b: 'MM0.P', color: '#DC2626' });
+      withV.wires.push({ id: 'T-A2B', a: 'b14', b: 'MM0.N', color: '#0F172A' });
       const nV = buildBenchNets(withV);
+      const groupV = [...nV.groups.values()].find((g) => g.terms.includes('MM0.P'));
       return nA.termRoot.get('LED0.A') === nA.termRoot.get('LED1.A')
         && nV.termRoot.get('LED0.A') !== nV.termRoot.get('LED1.A')
-        && !nV.termRoot.has('MM0.P');
+        && !nV.termRoot.has('MM0.P')
+        && !!groupV && groupV.terms.includes('LED0.A');
     })(), '');
   // (v-b) Đồng hồ đo chế độ V qua PSU +/− đọc đúng 5V.
   check('(v-b) đồng hồ đo chế độ V qua PSU +/− (dây b10->T+10, b14->T-10) đọc đúng 5V',
     (() => {
       const st = defaultBenchState(830);
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a10', rot: 0, props: { mode: 'V' } });
-      st.wires.push({ id: 'T-V1', a: 'b10', b: 'T+10', color: '#DC2626' });
-      st.wires.push({ id: 'T-V2', a: 'b14', b: 'T-10', color: '#0F172A' });
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
+      st.wires.push({ id: 'T-V1', a: 'T+10', b: 'MM0.P', color: '#DC2626' });
+      st.wires.push({ id: 'T-V2', a: 'T-10', b: 'MM0.N', color: '#0F172A' });
       const r = meterReadings(st, createCPU());
       return r.voltmeters.length === 1 && r.voltmeters[0].volts === 5;
     })(), '');
   // (v-c) Đồng hồ đo chế độ V trên Lab 1: qua R ≈ 3V (±0.2), qua LED ≈ 2V (±0.2).
-  check('(v-c) đồng hồ đo chế độ V Lab 1 qua điện trở (neo g45) ≈ 3V (±0.2V)',
+  // Dây từ strip cần đo tới cọc (j45->MM0.P, j49->MM0.N qua R; j52->MM0.P,
+  // j53->MM0.N qua LED).
+  check('(v-c) đồng hồ đo chế độ V Lab 1 qua điện trở (dây j45->MM0.P, j49->MM0.N) ≈ 3V (±0.2V)',
     (() => {
       const { state } = buildLabState(LABS[0]);
-      state.components.push({ id: 'MM0', type: 'multimeter', anchor: 'g45', rot: 0, props: { mode: 'V' } });
+      state.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
+      state.wires.push({ id: 'T-VC1', a: 'j45', b: 'MM0.P', color: '#DC2626' });
+      state.wires.push({ id: 'T-VC2', a: 'j49', b: 'MM0.N', color: '#0F172A' });
       const cpu = createCPU(); setRB0(cpu, true);
       const v = meterReadings(state, cpu).voltmeters[0].volts;
       return approx(v, 3, 0.2);
     })(), '');
-  check('(v-c) đồng hồ đo chế độ V Lab 1 qua LED (neo g52 + dây j56->j53) ≈ 2V (±0.2V)',
+  check('(v-c) đồng hồ đo chế độ V Lab 1 qua LED (dây j52->MM0.P, j53->MM0.N) ≈ 2V (±0.2V)',
     (() => {
       const { state } = buildLabState(LABS[0]);
-      state.components.push({ id: 'MM0', type: 'multimeter', anchor: 'g52', rot: 0, props: { mode: 'V' } });
-      state.wires.push({ id: 'T-V3', a: 'j56', b: 'j53', color: '#DC2626' });
+      state.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
+      state.wires.push({ id: 'T-V3', a: 'j52', b: 'MM0.P', color: '#DC2626' });
+      state.wires.push({ id: 'T-V3B', a: 'j53', b: 'MM0.N', color: '#DC2626' });
       const cpu = createCPU(); setRB0(cpu, true);
       const v = meterReadings(state, cpu).voltmeters[0].volts;
       return approx(v, 2, 0.2);
@@ -2629,16 +2648,16 @@ const SLEEP_PROG = `    ORG 0
   check('(v-d) đồng hồ đo chế độ V 1 chân floating (chỉ nối P về T+) -> null',
     (() => {
       const st = defaultBenchState(830);
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a10', rot: 0, props: { mode: 'V' } });
-      st.wires.push({ id: 'T-V4', a: 'b10', b: 'T+10', color: '#DC2626' });
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
+      st.wires.push({ id: 'T-V4', a: 'T+10', b: 'MM0.P', color: '#DC2626' });
       return meterReadings(st, createCPU()).voltmeters[0].volts === null;
     })(), '');
   check('(v-d) đồng hồ đo chế độ V 2 chân cùng 1 net (cả 2 về RAIL+) -> 0V',
     (() => {
       const st = defaultBenchState(830);
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a10', rot: 0, props: { mode: 'V' } });
-      st.wires.push({ id: 'T-V5', a: 'b10', b: 'T+10', color: '#DC2626' });
-      st.wires.push({ id: 'T-V6', a: 'b14', b: 'T+14', color: '#DC2626' });
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
+      st.wires.push({ id: 'T-V5', a: 'T+10', b: 'MM0.P', color: '#DC2626' });
+      st.wires.push({ id: 'T-V6', a: 'T+14', b: 'MM0.N', color: '#DC2626' });
       return meterReadings(st, createCPU()).voltmeters[0].volts === 0;
     })(), '');
   // (v-e) Đồng hồ đo chế độ A nối tiếp R 220Ω + LED (Lab 1) ≈ 13.6mA (±1mA) khi RB0=1.
@@ -2657,8 +2676,9 @@ const SLEEP_PROG = `    ORG 0
   check('(v-f) RB0=0: đồng hồ đo chế độ V qua LED Lab 1 đọc 0V (anode qua R về chân 0V, cathode GND)',
     (() => {
       const { state } = buildLabState(LABS[0]);
-      state.components.push({ id: 'MM0', type: 'multimeter', anchor: 'g52', rot: 0, props: { mode: 'V' } });
-      state.wires.push({ id: 'T-V7', a: 'j56', b: 'j53', color: '#DC2626' });
+      state.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
+      state.wires.push({ id: 'T-V7', a: 'j52', b: 'MM0.P', color: '#DC2626' });
+      state.wires.push({ id: 'T-V7B', a: 'j53', b: 'MM0.N', color: '#DC2626' });
       const cpu = createCPU(); setRB0(cpu, false);
       return meterReadings(state, cpu).voltmeters[0].volts === 0;
     })(), '');
@@ -2669,10 +2689,10 @@ const SLEEP_PROG = `    ORG 0
     (() => {
       const st = defaultBenchState(830);
       st.components.push({ id: 'R1', type: 'resistor', anchor: 'a20', rot: 0, props: { value: 1000 } });
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a42', rot: 0, props: { mode: 'A' } });
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'A' } });
       st.wires.push({ id: 'T-A1', a: 'b20', b: 'T+20', color: '#DC2626' });
-      st.wires.push({ id: 'T-A2', a: 'b24', b: 'b42', color: '#DC2626' });
-      st.wires.push({ id: 'T-A3', a: 'b46', b: 'T-46', color: '#0F172A' });
+      st.wires.push({ id: 'T-A2', a: 'b24', b: 'MM0.P', color: '#DC2626' });
+      st.wires.push({ id: 'T-A3', a: 'T-46', b: 'MM0.N', color: '#0F172A' });
       const a = meterReadings(st, createCPU()).ammeters[0].amps;
       return approx(a, 0.005, 0.0002);
     })(), '');
@@ -2680,21 +2700,21 @@ const SLEEP_PROG = `    ORG 0
   check('(v-h) đồng hồ đo chế độ A hở mạch (không nối gì) = 0',
     (() => {
       const st = defaultBenchState(830);
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a30', rot: 0, props: { mode: 'A' } });
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'A' } });
       return meterReadings(st, createCPU()).ammeters[0].amps === 0;
     })(), '');
   check('(v-h) PSU 12V: đồng hồ đo chế độ V qua PSU đọc 12V; đồng hồ đo chế độ A + R 1kΩ đọc 12mA',
     (() => {
       const st = defaultBenchState(830);
       st.components.find((c) => c.type === 'psu').props.volts = 12;
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a10', rot: 0, props: { mode: 'V' } });
-      st.wires.push({ id: 'T-V8', a: 'b10', b: 'T+10', color: '#DC2626' });
-      st.wires.push({ id: 'T-V9', a: 'b14', b: 'T-10', color: '#0F172A' });
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
+      st.wires.push({ id: 'T-V8', a: 'T+10', b: 'MM0.P', color: '#DC2626' });
+      st.wires.push({ id: 'T-V9', a: 'T-10', b: 'MM0.N', color: '#0F172A' });
       st.components.push({ id: 'R1', type: 'resistor', anchor: 'a20', rot: 0, props: { value: 1000 } });
-      st.components.push({ id: 'MM1', type: 'multimeter', anchor: 'a42', rot: 0, props: { mode: 'A' } });
+      st.components.push({ id: 'MM1', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'A' } });
       st.wires.push({ id: 'T-A4', a: 'b20', b: 'T+20', color: '#DC2626' });
-      st.wires.push({ id: 'T-A5', a: 'b24', b: 'b42', color: '#DC2626' });
-      st.wires.push({ id: 'T-A6', a: 'b46', b: 'T-46', color: '#0F172A' });
+      st.wires.push({ id: 'T-A5', a: 'b24', b: 'MM1.P', color: '#DC2626' });
+      st.wires.push({ id: 'T-A6', a: 'T-46', b: 'MM1.N', color: '#0F172A' });
       const r = meterReadings(st, createCPU());
       return r.voltmeters[0].volts === 12 && approx(r.ammeters[0].amps, 0.012, 0.0002);
     })(), '');
@@ -2711,11 +2731,11 @@ const SLEEP_PROG = `    ORG 0
     (() => {
       const st = defaultBenchState(830);
       st.components.push({ id: 'R1', type: 'resistor', anchor: 'a20', rot: 0, props: { value: 1000 } });
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a42', rot: 0, props: { mode: 'A' } });
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'A' } });
       const { ok, nodeVoltage, branchCurrent, nets } = solveCircuit(st, createCPU());
       return ok === true
         && nodeVoltage.get(nets.nodeOfTerm('R1', 'L1')) === null
-        && nodeVoltage.get(nets.nodeOfTerm('MM0', 'P')) === null
+        && nets.nodeOfMeterTerm('MM0', 'P') == null
         && branchCurrent.get('R1') === 0
         && branchCurrent.get('MM0') === 0;
     })(), '');
@@ -2728,11 +2748,11 @@ const SLEEP_PROG = `    ORG 0
   const potWithMeter = (pct) => {
     const st = defaultBenchState(830);
     st.components.push({ id: 'POT0', type: 'pot', anchor: 'a10', rot: 0, props: { pct } });
-    st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a20', rot: 0, props: { mode: 'V' } });
+    st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
     st.wires.push({ id: 'T-P1', a: 'b10', b: 'T+10', color: '#DC2626' }); // VCC chiết áp -> +5V
     st.wires.push({ id: 'T-P2', a: 'b12', b: 'T-10', color: '#0F172A' }); // GND chiết áp -> GND
-    st.wires.push({ id: 'T-P3', a: 'b11', b: 'b20', color: '#2563EB' }); // W -> chân P đồng hồ
-    st.wires.push({ id: 'T-P4', a: 'b24', b: 'T-10', color: '#0F172A' }); // chân N đồng hồ -> GND
+    st.wires.push({ id: 'T-P3', a: 'b11', b: 'MM0.P', color: '#2563EB' }); // W -> chân P đồng hồ
+    st.wires.push({ id: 'T-P4', a: 'T-10', b: 'MM0.N', color: '#0F172A' }); // chân N đồng hồ -> GND
     return st;
   };
   check('(v-k) chiết áp pct=83 + đồng hồ đo chế độ V (P->W, N->GND) đọc ≈ 4.15V',
@@ -2765,16 +2785,18 @@ const SLEEP_PROG = `    ORG 0
   check('(w-d) meterReadings đồng hồ đo chế độ V qua PSU: vP = 5, vN = 0, volts = 5',
     (() => {
       const st = defaultBenchState(830);
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a10', rot: 0, props: { mode: 'V' } });
-      st.wires.push({ id: 'T-W1', a: 'b10', b: 'T+10', color: '#DC2626' });
-      st.wires.push({ id: 'T-W2', a: 'b14', b: 'T-10', color: '#0F172A' });
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
+      st.wires.push({ id: 'T-W1', a: 'T+10', b: 'MM0.P', color: '#DC2626' });
+      st.wires.push({ id: 'T-W2', a: 'T-10', b: 'MM0.N', color: '#0F172A' });
       const r = meterReadings(st, createCPU()).voltmeters[0];
       return r.volts === 5 && r.vP === 5 && r.vN === 0;
     })(), '');
   check('(w-e) meterReadings đồng hồ đo chế độ V Lab 1 qua R (RB0=1): vP ≈ 5V, vN ≈ 2.13V, volts ≈ 2.87V',
     (() => {
       const { state } = buildLabState(LABS[0]);
-      state.components.push({ id: 'MM0', type: 'multimeter', anchor: 'g45', rot: 0, props: { mode: 'V' } });
+      state.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
+      state.wires.push({ id: 'T-WE1', a: 'j45', b: 'MM0.P', color: '#DC2626' });
+      state.wires.push({ id: 'T-WE2', a: 'j49', b: 'MM0.N', color: '#0F172A' });
       const cpu = createCPU();
       cpu.writeFile(0x03, 0x20); cpu.writeFile(0x06, 0x00);
       cpu.writeFile(0x03, 0x00); cpu.writeFile(0x06, 0x01);
@@ -2785,20 +2807,20 @@ const SLEEP_PROG = `    ORG 0
   check('(w-f) meterReadings đồng hồ đo chế độ V 1 chân floating: vP = 5, vN = null, volts = null',
     (() => {
       const st = defaultBenchState(830);
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a10', rot: 0, props: { mode: 'V' } });
-      st.wires.push({ id: 'T-W3', a: 'b10', b: 'T+10', color: '#DC2626' });
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
+      st.wires.push({ id: 'T-W3', a: 'T+10', b: 'MM0.P', color: '#DC2626' });
       const r = meterReadings(st, createCPU()).voltmeters[0];
       return r.vP === 5 && r.vN === null && r.volts === null;
     })(), '');
   check('(w-g) đồng hồ đo chế độ A đấu tắt trực tiếp qua PSU: dòng Infinity (hiển thị OL), đồng hồ đo chế độ V qua PSU cùng lúc vẫn đọc 5V (PSU không bị loại)',
     (() => {
       const st = defaultBenchState(830);
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a10', rot: 0, props: { mode: 'A' } });
-      st.components.push({ id: 'MM1', type: 'multimeter', anchor: 'a20', rot: 0, props: { mode: 'V' } });
-      st.wires.push({ id: 'T-W4', a: 'b10', b: 'T+10', color: '#DC2626' });
-      st.wires.push({ id: 'T-W5', a: 'b14', b: 'T-10', color: '#0F172A' });
-      st.wires.push({ id: 'T-W6', a: 'b20', b: 'T+20', color: '#DC2626' });
-      st.wires.push({ id: 'T-W7', a: 'b24', b: 'T-20', color: '#0F172A' });
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'A' } });
+      st.components.push({ id: 'MM1', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
+      st.wires.push({ id: 'T-W4', a: 'T+10', b: 'MM0.P', color: '#DC2626' });
+      st.wires.push({ id: 'T-W5', a: 'T-10', b: 'MM0.N', color: '#0F172A' });
+      st.wires.push({ id: 'T-W6', a: 'T+20', b: 'MM1.P', color: '#DC2626' });
+      st.wires.push({ id: 'T-W7', a: 'T-20', b: 'MM1.N', color: '#0F172A' });
       const r = meterReadings(st, createCPU());
       return r.ammeters[0].amps === Infinity && formatAmps(r.ammeters[0].amps) === 'OL'
         && r.voltmeters[0].volts === 5 && r.voltmeters[0].vP === 5 && r.voltmeters[0].vN === 0;
@@ -4211,10 +4233,10 @@ D1: DECFSZ CNT,F
   const seriesState = (mode) => {
     const st = defaultBenchState(830);
     st.components.push({ id: 'R1', type: 'resistor', anchor: 'a20', rot: 0, props: { value: 1000 } });
-    st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a42', rot: 0, props: { mode } });
+    st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode } });
     st.wires.push({ id: 'T-Z1', a: 'b20', b: 'T+20', color: '#DC2626' });
-    st.wires.push({ id: 'T-Z2', a: 'b24', b: 'b42', color: '#DC2626' });
-    st.wires.push({ id: 'T-Z3', a: 'b46', b: 'T-46', color: '#0F172A' });
+    st.wires.push({ id: 'T-Z2', a: 'b24', b: 'MM0.P', color: '#DC2626' });
+    st.wires.push({ id: 'T-Z3', a: 'T-46', b: 'MM0.N', color: '#0F172A' });
     return st;
   };
   // (z-a) Cùng 1 mạch nối tiếp R 1kΩ: mode V đọc 5V (hở mạch nên không
@@ -4231,13 +4253,15 @@ D1: DECFSZ CNT,F
     })(), '');
   // (z-b) Đổi mode V->A trên cùng 1 state (như bấm nút trong popup):
   // 2 LED ở 2 strip tách net (V) rồi chung net (A); đổi lại A->V thì
-  // tách ra. Không cần đặt lại linh kiện.
+  // tách ra. Không cần đặt lại linh kiện. Dây từ strip LED tới cọc.
   check('(z-b) đổi mode V->A trên cùng 1 state: 2 LED tách net (V) rồi chung net (A); đổi lại A->V thì tách ra',
     (() => {
       const st = defaultBenchState(830);
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a10', rot: 0, props: { mode: 'V' } });
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
       st.components.push({ id: 'LED0', type: 'led', anchor: 'c10', rot: 0, props: { color: '#DC2626' } });
       st.components.push({ id: 'LED1', type: 'led', anchor: 'c14', rot: 0, props: { color: '#DC2626' } });
+      st.wires.push({ id: 'T-ZB1', a: 'b10', b: 'MM0.P', color: '#DC2626' });
+      st.wires.push({ id: 'T-ZB2', a: 'b14', b: 'MM0.N', color: '#0F172A' });
       const mm = st.components.find((c) => c.id === 'MM0');
       const sepV = buildBenchNets(st).termRoot.get('LED0.A') !== buildBenchNets(st).termRoot.get('LED1.A');
       mm.props.mode = 'A';
@@ -4249,7 +4273,9 @@ D1: DECFSZ CNT,F
     })(), '');
   // (z-c) sanitizeState: voltmeter VM0 -> multimeter mode V (giữ id VM0),
   // ammeter AM0 -> multimeter mode A (giữ id AM0); không còn type cũ.
-  check('(z-c) sanitizeState: VM0 cũ -> multimeter mode V (giữ id), AM0 cũ -> multimeter mode A (giữ id), không còn type cũ',
+  // Đồng hồ cũ cắm lỗ được migrate ra ngoài bàn (tx/tz mặc định, bỏ
+  // anchor, không còn chân lỗ).
+  check('(z-c) sanitizeState: VM0 cũ -> multimeter mode V (giữ id), AM0 cũ -> multimeter mode A (giữ id), ra ngoài bàn (tx/tz mặc định, không anchor/chân), không còn type cũ',
     (() => {
       const raw = defaultBenchState(830);
       raw.components.push({ id: 'VM0', type: 'voltmeter', anchor: 'a10', rot: 0, props: {} });
@@ -4257,10 +4283,10 @@ D1: DECFSZ CNT,F
       const s = sanitizeState(raw);
       const vm = s.components.find((c) => c.id === 'VM0');
       const am = s.components.find((c) => c.id === 'AM0');
-      return vm && vm.type === 'multimeter' && vm.props.mode === 'V' && vm.anchor === 'a10'
-        && am && am.type === 'multimeter' && am.props.mode === 'A' && am.anchor === 'a30'
-        && JSON.stringify(legsFor(vm, 830)) === JSON.stringify([{ term: 'P', hole: 'a10' }, { term: 'N', hole: 'a14' }])
-        && JSON.stringify(legsFor(am, 830)) === JSON.stringify([{ term: 'P', hole: 'a30' }, { term: 'N', hole: 'a34' }])
+      return vm && vm.type === 'multimeter' && vm.props.mode === 'V' && vm.tx === METER_DEFAULT_TX && vm.tz === METER_DEFAULT_TZ && !vm.anchor
+        && am && am.type === 'multimeter' && am.props.mode === 'A' && am.tx === METER_DEFAULT_TX && am.tz === METER_DEFAULT_TZ && !am.anchor
+        && JSON.stringify(legsFor(vm, 830)) === '[]'
+        && JSON.stringify(legsFor(am, 830)) === '[]'
         && !s.components.some((c) => c.type === 'voltmeter' || c.type === 'ammeter');
     })(), '');
   // (z-d) Sau migration, đồng hồ cũ vẫn đo đúng: VM0 cũ (mode V) qua PSU
@@ -4281,24 +4307,28 @@ D1: DECFSZ CNT,F
       return r.voltmeters.length === 1 && r.voltmeters[0].id === 'VM0' && r.voltmeters[0].volts === 5
         && r.ammeters.length === 1 && r.ammeters[0].id === 'AM0' && approx(r.ammeters[0].amps, 0.005, 0.0002);
     })(), '');
-  // (z-e) pruneStateForSize cũng migrate đồng hồ cũ (đổi size board).
-  check('(z-e) pruneStateForSize: VM0/AM0 cũ -> multimeter đúng mode (V/A), giữ id',
+  // (z-e) pruneStateForSize: đồng hồ đo ngoài bàn (có tx/tz) được giữ
+  // nguyên (đúng mode, giữ id); đồng hồ cũ cắm lỗ (không có tx/tz) thì
+  // bị gỡ — migration chỉ làm ở sanitizeState (nơi viết lại được dây),
+  // ở đây không đoán bừa (như scope cắm lỗ cũ).
+  check('(z-e) pruneStateForSize: đồng hồ ngoài bàn giữ nguyên (đúng mode, giữ id); đồng hồ cũ cắm lỗ bị gỡ',
     (() => {
       const st = defaultBenchState(830);
       st.components.push({ id: 'VM0', type: 'voltmeter', anchor: 'a10', rot: 0, props: {} });
       st.components.push({ id: 'AM0', type: 'ammeter', anchor: 'a30', rot: 0, props: {} });
-      const { state } = pruneStateForSize(st, 830);
-      const vm = state.components.find((c) => c.id === 'VM0');
-      const am = state.components.find((c) => c.id === 'AM0');
-      return vm && vm.type === 'multimeter' && vm.props.mode === 'V'
-        && am && am.type === 'multimeter' && am.props.mode === 'A';
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
+      const { state, removed } = pruneStateForSize(st, 830);
+      const mm = state.components.find((c) => c.id === 'MM0');
+      return mm && mm.type === 'multimeter' && mm.props.mode === 'V' && mm.tx === 230 && mm.tz === -150
+        && removed.components.includes('VM0') && removed.components.includes('AM0')
+        && !state.components.some((c) => c.type === 'voltmeter' || c.type === 'ammeter');
     })(), '');
   // (z-f) defaultProps(multimeter) = {mode:'V'}; đặt 2 đồng hồ mới -> MM0 rồi MM1.
   check('(z-f) defaultProps(multimeter) = {mode:"V"}; đặt 2 đồng hồ mới -> MM0 rồi MM1',
     (() => {
       const st = defaultBenchState(830);
       const id1 = nextComponentId(st, 'multimeter');
-      st.components.push({ id: id1, type: 'multimeter', anchor: 'a10', rot: 0, props: defaultProps('multimeter') });
+      st.components.push({ id: id1, type: 'multimeter', tx: 230, tz: -150, fixed: false, props: defaultProps('multimeter') });
       const id2 = nextComponentId(st, 'multimeter');
       return JSON.stringify(defaultProps('multimeter')) === JSON.stringify({ mode: 'V' })
         && id1 === 'MM0' && id2 === 'MM1';
@@ -4308,9 +4338,9 @@ D1: DECFSZ CNT,F
   check('(z-g) đồng hồ đấu tắt qua PSU: mode A -> OL; đổi sang mode V -> đọc 5V',
     (() => {
       const st = defaultBenchState(830);
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a10', rot: 0, props: { mode: 'A' } });
-      st.wires.push({ id: 'T-Z9', a: 'b10', b: 'T+10', color: '#DC2626' });
-      st.wires.push({ id: 'T-Z10', a: 'b14', b: 'T-10', color: '#0F172A' });
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'A' } });
+      st.wires.push({ id: 'T-Z9', a: 'T+10', b: 'MM0.P', color: '#DC2626' });
+      st.wires.push({ id: 'T-Z10', a: 'T-10', b: 'MM0.N', color: '#0F172A' });
       const rA = meterReadings(st, createCPU());
       const mm = st.components.find((c) => c.id === 'MM0');
       mm.props.mode = 'V';
@@ -6242,11 +6272,11 @@ void main() {
     const st = potState(pct);
     st.components.push({ id: 'R0', type: 'resistor', anchor: 'a20', rot: 0, props: { value: 220 } });
     st.components.push({ id: 'LED0', type: 'led', anchor: 'c42', rot: 0, props: { color: '#DC2626' } });
-    st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a40', rot: 0, props: { mode: 'A' } });
+    st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'A' } });
     st.wires.push({ id: 'T-A1', a: 'b11', b: 'b20', color: '#2563EB' });
     st.wires.push({ id: 'T-A2', a: 'b24', b: 'b42', color: '#2563EB' });
-    st.wires.push({ id: 'T-A3', a: 'b43', b: 'b40', color: '#2563EB' });
-    st.wires.push({ id: 'T-A4', a: 'b44', b: 'T-40', color: '#0F172A' });
+    st.wires.push({ id: 'T-A3', a: 'b43', b: 'MM0.P', color: '#2563EB' });
+    st.wires.push({ id: 'T-A4', a: 'T-40', b: 'MM0.N', color: '#0F172A' });
     return st;
   };
   const ledOnOf = (st, cpu) => ledStates(solveCircuit(st, cpu), st);
@@ -6301,14 +6331,14 @@ void main() {
   check('(p0-d) PSU+ -> MM(A) -> còi -> GND: ampe kế ≈ 22.7mA, vôn kế ngang còi ≈ 5V',
     (() => {
       const st = defaultBenchState(830);
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a20', rot: 0, props: { mode: 'A' } });
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'A' } });
       st.components.push({ id: 'BUZ0', type: 'buzzer', anchor: 'c10', rot: 0, props: {} });
-      st.components.push({ id: 'MM1', type: 'multimeter', anchor: 'a42', rot: 0, props: { mode: 'V' } });
-      st.wires.push({ id: 'T-D1', a: 'b20', b: 'T+20', color: '#DC2626' });
-      st.wires.push({ id: 'T-D2', a: 'b24', b: 'b10', color: '#2563EB' });
+      st.components.push({ id: 'MM1', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
+      st.wires.push({ id: 'T-D1', a: 'T+20', b: 'MM0.P', color: '#DC2626' });
+      st.wires.push({ id: 'T-D2', a: 'b10', b: 'MM0.N', color: '#2563EB' });
       st.wires.push({ id: 'T-D3', a: 'b11', b: 'T-10', color: '#0F172A' });
-      st.wires.push({ id: 'T-D4', a: 'b42', b: 'b10', color: '#2563EB' });
-      st.wires.push({ id: 'T-D5', a: 'b46', b: 'b11', color: '#2563EB' });
+      st.wires.push({ id: 'T-D4', a: 'b10', b: 'MM1.P', color: '#2563EB' });
+      st.wires.push({ id: 'T-D5', a: 'b11', b: 'MM1.N', color: '#2563EB' });
       const r = meterReadings(st, createCPU());
       return approx(r.ammeters.find((m) => m.id === 'MM0').amps, 5 / 220, 0.001)
         && approx(r.voltmeters.find((m) => m.id === 'MM1').volts, 5, 0.05);
@@ -6319,12 +6349,12 @@ void main() {
       const st = defaultBenchState(830);
       st.components.push({ id: 'BUZ0', type: 'buzzer', anchor: 'c10', rot: 0, props: {} });
       st.components.push({ id: 'R0', type: 'resistor', anchor: 'a20', rot: 0, props: { value: 220 } });
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a42', rot: 0, props: { mode: 'V' } });
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
       st.wires.push({ id: 'T-E1', a: 'b10', b: 'T+10', color: '#DC2626' });
       st.wires.push({ id: 'T-E2', a: 'b11', b: 'b20', color: '#2563EB' });
       st.wires.push({ id: 'T-E3', a: 'b24', b: 'T-20', color: '#0F172A' });
-      st.wires.push({ id: 'T-E4', a: 'b42', b: 'b11', color: '#2563EB' });
-      st.wires.push({ id: 'T-E5', a: 'b46', b: 'T-46', color: '#0F172A' });
+      st.wires.push({ id: 'T-E4', a: 'b11', b: 'MM0.P', color: '#2563EB' });
+      st.wires.push({ id: 'T-E5', a: 'T-46', b: 'MM0.N', color: '#0F172A' });
       const cpu = createCPU();
       return approx(meterReadings(st, cpu).voltmeters[0].volts, 2.5, 0.05)
         && approx(solveCircuit(st, cpu).branchCurrent.get('BUZ0'), 5 / 440, 0.0005);
@@ -6447,13 +6477,13 @@ function wireState(a, b) {
     const st = defaultBenchState(830);
     if (psuVolts !== 5) st.components.find((c) => c.type === 'psu').props.volts = psuVolts;
     st.components.push({ id: 'POT0', type: 'pot', anchor: 'a10', rot: 0, props: { pct } });
-    st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a20', rot: 0, props: { mode: 'V' } });
+    st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
     let n = 100;
     const w = (a, b) => st.wires.push({ id: 'W' + (n++), a, b });
     w('b10', 'T+10'); // VCC chiết áp -> +rail
     if (gndWired) w('b12', 'T-10'); // GND chiết áp -> -rail
-    w('b11', 'b20'); // W -> chân P đồng hồ
-    w('b24', 'T-10'); // chân N đồng hồ -> GND
+    w('b11', 'MM0.P'); // W -> cọc P đồng hồ
+    w('T-10', 'MM0.N'); // cọc N đồng hồ -> GND
     w('b11', RA0_HOLE); // W -> RA0 (AN0)
     if (shortToRb0) w('b11', RB0_HOLE); // W nối tắt tới RB0
     return st;
@@ -6617,13 +6647,13 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
   const ledState8 = () => {
     const st = defaultBenchState(830);
     st.components.push({ id: 'LED0', type: 'led', anchor: 'a42', rot: 0, props: { color: '#DC2626' } });
-    st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a45', rot: 0, props: { mode: 'V' } });
+    st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
     let n = 300;
     const w = (a, b) => st.wires.push({ id: 'W' + (n++), a, b });
     w('b29', 'b42'); // RB0 (strip b29) -> LED.A (strip a42)
     w('b43', 'T-43'); // LED.K -> GND
-    w('b45', 'b42'); // MM.P -> LED.A
-    w('b49', 'b43'); // MM.N -> LED.K
+    w('b42', 'MM0.P'); // LED.A -> cọc P đồng hồ
+    w('b43', 'MM0.N'); // LED.K -> cọc N đồng hồ
     return st;
   };
   // Đạo hàm applyBenchNetlist trong app.js: setWiring rồi applySolvedVoltages.
@@ -6811,11 +6841,11 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
   const ledCircuit9 = () => {
     const { st, w } = baseState9();
     st.components.push({ id: 'LED0', type: 'led', anchor: 'a58', rot: 0, props: { color: '#DC2626' } });
-    st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a44', rot: 0, props: { mode: 'V' } });
+    st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
     w('g52', 'b58'); // KP.C0 -> LED.A
     w('b59', 'T-50'); // LED.K -> GND
-    w('b44', 'b58'); // MM.P -> LED.A
-    w('b48', 'b59'); // MM.N -> LED.K
+    w('b58', 'MM0.P'); // LED.A -> cọc P đồng hồ
+    w('b59', 'MM0.N'); // LED.K -> cọc N đồng hồ
     return st;
   };
   // (p1-9) LED: nhấn (0,0) -> solver SÁNG + vôn kế ≈5V + mapping (legacy) SÁNG.
@@ -7455,8 +7485,8 @@ SEND_BYTE
   check('(p2-13) LED anode chỉ nối tới chân đồng hồ đo chế độ V: không báo open-LED0.A',
     (() => {
       const st = ledWithCathode();
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a10', rot: 0, props: { mode: 'V' } });
-      st.wires.push({ id: 'W-MM', a: 'c20', b: 'a10', color: '#2563EB' });
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'V' } });
+      st.wires.push({ id: 'W-MM', a: 'c20', b: 'MM0.P', color: '#2563EB' });
       return !checkWiring(benchToNetlist(st)).some((w) => w.id === 'open-LED0.A');
     })(), '');
   check('(p2-13) LED anode thật sự chưa nối gì: vẫn báo open-LED0.A',
@@ -7628,9 +7658,9 @@ SEND_BYTE
   check('(p2-18) Ampe kế nối tắt qua PSU: KHÔNG ghi xung đột (ammeter loại trừ) nhưng vẫn giải được',
     (() => {
       const st = defaultBenchState(830);
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a10', rot: 0, props: { mode: 'A' } });
-      st.wires.push({ id: 'W-A1', a: 'a10', b: 'PSU1.+', color: '#DC2626' });
-      st.wires.push({ id: 'W-A2', a: 'a14', b: 'PSU1.-', color: '#0F172A' });
+      st.components.push({ id: 'MM0', type: 'multimeter', tx: 230, tz: -150, fixed: false, props: { mode: 'A' } });
+      st.wires.push({ id: 'W-A1', a: 'PSU1.+', b: 'MM0.P', color: '#DC2626' });
+      st.wires.push({ id: 'W-A2', a: 'PSU1.-', b: 'MM0.N', color: '#0F172A' });
       const r = solveCircuit(st, createCPU(), []);
       return r.ok === true && (r.sourceConflicts || []).length === 0;
     })(), '');

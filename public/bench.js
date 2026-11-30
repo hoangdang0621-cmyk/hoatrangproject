@@ -17,12 +17,13 @@ import {
   psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ,
   parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ,
   parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ,
+  parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ,
   clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf,
   stripKey, buildBenchNets,
-} from './bench-model.js?v=20261125ce';
+} from './bench-model.js?v=20261125cj';
 import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261125bx';
-import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125ce';
-import { LABS, getLab, buildLabState } from './labs.js?v=20261125ci';
+import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125cj';
+import { LABS, getLab, buildLabState } from './labs.js?v=20261125cj';
 
 const $ = (id) => document.getElementById(id);
 const benchView = $('benchView');
@@ -90,6 +91,7 @@ function main() {
   const psuHitMeshes = [];        // núm bắt vô hình ở 2 cọc nguồn (để kéo đầu dây vào)
   const scopeHitMeshes = [];      // núm bắt vô hình ở 3 cọc hiện sóng (để kéo đầu dây vào)
   const serialHitMeshes = [];     // núm bắt vô hình ở 3 cọc màn hình Serial (để kéo đầu dây vào)
+  const meterHitMeshes = [];      // núm bắt vô hình ở 2 cọc đồng hồ đo (để kéo đầu dây vào)
   const ledMats = new Map();      // compId -> material phát sáng LED
   const segMats = new Map();      // compId -> {a,b,c,d,e,f,g,dp: material phát sáng từng đoạn LED 7 thanh}
   const lcdTexs = new Map();      // compId -> {canvas, ctx, tex, last}
@@ -150,24 +152,12 @@ function main() {
   }
   // 1 chân của đồng hồ đo (P/N) có nối tới mạch không. Chân đồng hồ chỉ
   // có nhãn stripLabels (không vào termStrip) nên describeTerminal không
-  // thấy — xét trực tiếp strip của lỗ chân: có dây cắm vào strip đó,
-  // hoặc strip đó chung nhóm với terminal khác (vd chân PIC, chân điện
-  // trở đặt cùng strip — không cần dây) thì tính là đã nối.
+  // Đồng hồ đo ngoài bàn: cọc P/N chỉ nối mạch qua dây (không có chân
+  // lỗ, không chung strip với linh kiện khác) — cọc đã nối khi có 1 dây
+  // cắm đúng vào id cọc ('MM0.P'/'MM0.N').
   function isMeterLegWired(comp, term) {
-    const leg = legsFor(comp, state.size).find((l) => l.term === term);
-    if (!leg || !leg.hole) return false;
-    const key = stripKey(leg.hole, state.size);
-    for (const w of state.wires) {
-      for (const e of [w.a, w.b]) {
-        if (typeof e !== 'string') continue;
-        if (parsePsuPost(e) || parseScopePost(e) || parseSerialPost(e)) continue;
-        if (stripKey(e, state.size) === key) return true;
-      }
-    }
-    const { groups, find } = buildBenchNets(state, pressedIds());
-    const g = groups.get(find(key));
-    if (g && (g.terms.some((t) => t !== comp.id + '.' + term) || g.vcc || g.gnd)) return true;
-    return false;
+    const postId = comp.id + '.' + term;
+    return state.wires.some((w) => w.a === postId || w.b === postId);
   }
   function renderChecks() {
     if (!checksEl) return;
@@ -281,13 +271,13 @@ function main() {
         if (un.length === 2) {
           extra.push({
             id: 'meter-nowire-' + comp.id, kind: 'warn',
-            message: `Đồng hồ đo ${comp.id} chưa nối dây nào — nối 2 chân P/N tới điểm cần đo thì mới hiện số (đo áp: song song; đo dòng: nối tiếp qua tải).`,
+            message: `Đồng hồ đo ${comp.id} chưa nối dây nào — nối 2 cọc P/N tới điểm cần đo thì mới hiện số (đo áp: song song; đo dòng: nối tiếp qua tải).`,
             compIds: [comp.id], terminalIds: [],
           });
         } else if (un.length === 1) {
           extra.push({
             id: 'meter-half-' + comp.id, kind: 'warn',
-            message: `Đồng hồ đo ${comp.id} mới nối 1 chân (chân ${un[0]} chưa nối) — nối nốt chân còn lại thì mới đo được.`,
+            message: `Đồng hồ đo ${comp.id} mới nối 1 cọc (cọc ${un[0]} chưa nối) — nối nốt cọc còn lại thì mới đo được.`,
             compIds: [comp.id], terminalIds: [],
           });
         }
@@ -333,7 +323,7 @@ function main() {
     { type: 'sevenseg', name: 'LED 7 thanh', hint: 'Kéo vào lỗ breadboard — nối các đoạn tới chân PORT, chân chung về VCC/GND', svg: '<svg viewBox="0 0 48 64"><rect x="6" y="6" width="36" height="52" rx="4" fill="#1F2937" stroke="#0F172A" stroke-width="2"/><g stroke="#EF4444" stroke-width="3" stroke-linecap="round"><line x1="14" y1="14" x2="34" y2="14"/><line x1="14" y1="32" x2="34" y2="32"/><line x1="14" y1="50" x2="34" y2="50"/><line x1="14" y1="18" x2="14" y2="28"/><line x1="34" y1="18" x2="34" y2="28"/><line x1="14" y1="36" x2="14" y2="46"/><line x1="34" y1="36" x2="34" y2="46"/></g><circle cx="40" cy="50" r="2" fill="#EF4444"/></svg>' },
     { type: 'keypad', name: 'Bàn phím 4x4', hint: 'Kéo vào lỗ breadboard — nối 4 hàng R0–R3 tới chân PORT (lái xuống 0 để quét), 4 cột C0–C3 tới chân PORT (đọc, pull-up)', svg: '<svg viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="4" fill="#1F2937" stroke="#0F172A" stroke-width="2"/><g fill="#334155" stroke="#64748B" stroke-width="1"><rect x="6" y="6" width="10" height="10" rx="2"/><rect x="20" y="6" width="10" height="10" rx="2"/><rect x="34" y="6" width="10" height="10" rx="2"/><rect x="48" y="6" width="10" height="10" rx="2"/><rect x="6" y="20" width="10" height="10" rx="2"/><rect x="20" y="20" width="10" height="10" rx="2"/><rect x="34" y="20" width="10" height="10" rx="2"/><rect x="48" y="20" width="10" height="10" rx="2"/><rect x="6" y="34" width="10" height="10" rx="2"/><rect x="20" y="34" width="10" height="10" rx="2"/><rect x="34" y="34" width="10" height="10" rx="2"/><rect x="48" y="34" width="10" height="10" rx="2"/><rect x="6" y="48" width="10" height="10" rx="2"/><rect x="20" y="48" width="10" height="10" rx="2"/><rect x="34" y="48" width="10" height="10" rx="2"/><rect x="48" y="48" width="10" height="10" rx="2"/></g></svg>' },
     { type: 'motor', name: 'Động cơ DC', hint: 'Kéo vào lỗ breadboard — nối 2 chân +/− tới nguồn hoặc chân PIC (qua điện trở hạn dòng nếu cần); tốc độ theo điện áp', svg: '<svg viewBox="0 0 64 64"><circle cx="32" cy="28" r="18" fill="#64748B" stroke="#334155" stroke-width="2"/><circle cx="32" cy="28" r="7" fill="#94A3B8" stroke="#334155" stroke-width="1.5"/><g stroke="#1E3A5F" stroke-width="3" stroke-linecap="round"><line x1="32" y1="28" x2="32" y2="12"/><line x1="32" y1="28" x2="46" y2="36"/><line x1="32" y1="28" x2="18" y2="36"/></g><line x1="24" y1="44" x2="24" y2="60" stroke="#94A3B8" stroke-width="3"/><line x1="40" y1="44" x2="40" y2="60" stroke="#94A3B8" stroke-width="3"/></svg>' },
-    { type: 'multimeter', name: 'Đồng hồ đo', hint: 'Kéo vào lỗ breadboard — chọn đo áp (V) hay đo dòng (A) trong popup', svg: '<svg viewBox="0 0 76 44"><rect x="6" y="4" width="64" height="28" rx="4" fill="#1E3A5F" stroke="#0F172A" stroke-width="2"/><rect x="12" y="10" width="52" height="16" rx="2" fill="#0F172A"/><text x="38" y="22" text-anchor="middle" font-family="Fira Code, monospace" font-size="10" fill="#7DD3FC">5.00 V</text><line x1="22" y1="32" x2="22" y2="42" stroke="#94A3B8" stroke-width="3"/><line x1="54" y1="32" x2="54" y2="42" stroke="#94A3B8" stroke-width="3"/></svg>' },
+    { type: 'multimeter', name: 'Đồng hồ đo', hint: 'Kéo thả lên mặt bàn — nối dây vào cọc P (+)/N (−)', svg: '<svg viewBox="0 0 76 44"><rect x="6" y="4" width="64" height="28" rx="4" fill="#1E3A5F" stroke="#0F172A" stroke-width="2"/><rect x="12" y="10" width="52" height="16" rx="2" fill="#0F172A"/><text x="38" y="22" text-anchor="middle" font-family="Fira Code, monospace" font-size="10" fill="#7DD3FC">5.00 V</text><circle cx="22" cy="36" r="3" fill="#DC2626"/><circle cx="54" cy="36" r="3" fill="#0F172A" stroke="#94A3B8" stroke-width="1"/></svg>' },
     { type: 'oscilloscope', name: 'Đồng hồ hiện sóng', hint: 'Kéo thả lên mặt bàn — nối dây vào cọc CH1/CH2/GND', svg: '<svg viewBox="0 0 76 44"><rect x="6" y="4" width="64" height="28" rx="4" fill="#1E3A5F" stroke="#0F172A" stroke-width="2"/><rect x="12" y="10" width="52" height="16" rx="2" fill="#0F172A"/><path d="M14 21 V15 H22 V21 H30 V15 H38 V21 H46 V15 H54 V21" fill="none" stroke="#7DD3FC" stroke-width="1.5"/><path d="M14 24 L20 19 L26 24 L32 19 L38 24 L44 19 L50 24" fill="none" stroke="#FBBF24" stroke-width="1.5"/><circle cx="22" cy="30" r="2" fill="#7DD3FC"/><circle cx="38" cy="30" r="2" fill="#FBBF24"/><circle cx="54" cy="30" r="2" fill="#0F172A" stroke="#94A3B8" stroke-width="1"/><line x1="22" y1="32" x2="22" y2="42" stroke="#94A3B8" stroke-width="3"/><line x1="38" y1="32" x2="38" y2="42" stroke="#94A3B8" stroke-width="3"/><line x1="54" y1="32" x2="54" y2="42" stroke="#94A3B8" stroke-width="3"/></svg>' },
     { type: 'serial', name: 'Màn hình Serial', hint: 'Kéo thả lên mặt bàn — nối dây TX→RC6, RX→RC7, GND→GND (dây chỉ để mạch đầy đủ; dữ liệu chạy qua CPU)', svg: '<svg viewBox="0 0 76 44"><rect x="6" y="4" width="64" height="28" rx="4" fill="#1E3A5F" stroke="#0F172A" stroke-width="2"/><rect x="12" y="10" width="52" height="16" rx="2" fill="#0F172A"/><text x="16" y="22" font-family="Fira Code, monospace" font-size="9" fill="#4ADE80">Hi</text><line x1="28" y1="21" x2="34" y2="21" stroke="#4ADE80" stroke-width="1.5"/><circle cx="22" cy="30" r="2" fill="#4ADE80"/><circle cx="38" cy="30" r="2" fill="#FBBF24"/><circle cx="54" cy="30" r="2" fill="#0F172A" stroke="#94A3B8" stroke-width="1"/><line x1="22" y1="32" x2="22" y2="42" stroke="#94A3B8" stroke-width="3"/><line x1="38" y1="32" x2="38" y2="42" stroke="#94A3B8" stroke-width="3"/><line x1="54" y1="32" x2="54" y2="42" stroke="#94A3B8" stroke-width="3"/></svg>' },
     { type: 'button', name: 'Nút nhấn', hint: 'Kéo vào lỗ breadboard', svg: '<svg viewBox="0 0 56 56"><rect x="6" y="6" width="44" height="44" rx="6" fill="#FFFFFF" stroke="#1E3A5F" stroke-width="2"/><circle cx="28" cy="28" r="11" fill="#F1F3F5" stroke="#1E3A5F" stroke-width="2"/></svg>' },
@@ -1002,7 +992,7 @@ void main() {
     } else {
       const comp = state.components.find((c) => c.id === selected.id);
       if (!comp) { select(null); return; }
-      const pos = (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial') ? `Trên bàn (${Math.round(comp.tx)}, ${Math.round(comp.tz)})` : 'BB: ' + comp.anchor;
+      const pos = (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial' || comp.type === 'multimeter') ? `Trên bàn (${Math.round(comp.tx)}, ${Math.round(comp.tz)})` : 'BB: ' + comp.anchor;
       let body = '';
       if (comp.type === 'resistor') {
         body = `<label class="bench-insp-label" for="inspResVal">Giá trị điện trở (Ω)</label>
@@ -1293,7 +1283,7 @@ void main() {
       // màn hình Serial không có chân dạng lỗ nên bỏ qua. Chân treo ngoài
       // board (hole null) thì hiện "ngoài board". Tên chân bỏ tiền tố
       // 'PIC.' (PIC.RA0 -> RA0).
-      const legs = (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial') ? [] : legsFor(comp, state.size);
+      const legs = (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial' || comp.type === 'multimeter') ? [] : legsFor(comp, state.size);
       const pins = legs.length ? `<label class="bench-insp-label">Chân</label><div class="bench-conns">${legs.map((l) => {
         const term = l.term.startsWith('PIC.') ? l.term.slice(4) : l.term;
         return `<div class="bench-conn"><span>${esc(term)}</span><span>${l.hole ? esc(holeName(l.hole)) : 'ngoài board'}</span></div>`;
@@ -1306,6 +1296,11 @@ void main() {
         const other = w ? (w.a === postId ? w.b : w.a) : null;
         return `<div class="bench-conn"><span>${term}</span><span>${other ? esc(holeName(other)) : 'chưa nối dây'}</span></div>`;
       }).join('')}</div>` : comp.type === 'serial' ? `<label class="bench-insp-label">Cọc</label><div class="bench-conns">${['TX', 'RX', 'GND'].map((term) => {
+        const postId = comp.id + '.' + term;
+        const w = state.wires.find((x) => x.a === postId || x.b === postId);
+        const other = w ? (w.a === postId ? w.b : w.a) : null;
+        return `<div class="bench-conn"><span>${term}</span><span>${other ? esc(holeName(other)) : 'chưa nối dây'}</span></div>`;
+      }).join('')}</div>` : comp.type === 'multimeter' ? `<label class="bench-insp-label">Cọc</label><div class="bench-conns">${['P', 'N'].map((term) => {
         const postId = comp.id + '.' + term;
         const w = state.wires.find((x) => x.a === postId || x.b === postId);
         const other = w ? (w.a === postId ? w.b : w.a) : null;
@@ -2073,6 +2068,47 @@ void main() {
       }
       return g;
     }
+    if (comp.type === 'multimeter') {
+      // Đồng hồ đo NGOÀI BÀN (như khối nguồn / hiện sóng, Điệp lệnh
+      // 30/11): ngồi trên mặt bàn, không anchor, không chân lỗ. Thân máy
+      // 64×40×40 (mm), màn hình ĐỨNG ở mặt trước (plane 48×27, canvas
+      // 256×144 như bản cắm lỗ cũ — drawMeterTexture không đổi), 2 cọc
+      // P (đỏ) / N (tối) ở mặt trước dưới màn hình. Màu chữ màn hình theo
+      // chế độ đo: cyan khi đo áp (V), vàng hổ phách khi đo dòng (A).
+      g.position.set(comp.tx, 0, comp.tz);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(64, 40, 40), stdMat(0x1E3A5F, { roughness: 0.5 }));
+      body.position.y = 20;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      g.add(body);
+      const cv = document.createElement('canvas');
+      cv.width = 256; cv.height = 144;
+      const tex = new THREE.CanvasTexture(cv);
+      const screen = new THREE.Mesh(
+        new THREE.PlaneGeometry(48, 27),
+        new THREE.MeshBasicMaterial({ map: tex }));
+      screen.position.set(0, 26, 20.2);
+      g.add(screen);
+      const t = { canvas: cv, ctx: cv.getContext('2d'), tex, last: '', mode: meterMode(comp) };
+      meterTexs.set(comp.id, t);
+      drawMeterTexture(t, '—');
+      // 2 cọc ở mặt trước dưới màn hình (P đỏ, N tối), mỗi cọc có núm
+      // bắt vô hình (sphere r=8) để bấm nối dây (pickMeterPost).
+      for (const [term, dx, col] of [['P', -METER_POST_DX, 0xDC2626], ['N', METER_POST_DX, 0x0F172A]]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 8, 16), stdMat(col));
+        post.rotation.x = Math.PI / 2;
+        post.position.set(dx, METER_POST_Y, METER_POST_DZ);
+        g.add(post);
+        const hit = new THREE.Mesh(
+          new THREE.SphereGeometry(8, 10, 10),
+          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+        hit.position.set(dx, METER_POST_Y, METER_POST_DZ);
+        hit.userData = { meterPostId: comp.id + '.' + term };
+        g.add(hit);
+        meterHitMeshes.push(hit);
+      }
+      return g;
+    }
     // Linh kiện cắm lỗ: gốc nhóm ở lỗ neo, chân theo legOffsets.
     // Chân kim loại phải rơi đúng lỗ: khoảng cách Z theo hàng dùng rowZ
     // (linh kiện xoay mà chân qua ranh giới đoạn thì 2 chân cách 5.08mm,
@@ -2084,12 +2120,11 @@ void main() {
     g.position.set(anchor.x, BOARD_TOP, anchor.z);
     g.rotation.y = -((comp.rot || 0) * Math.PI) / 2;
     const offs = legOffsets(comp.type, comp.rot || 0);
-    // Đồng hồ (đo và hiện sóng): hộp đáy y=8 (cao hơn các linh kiện khác)
-    // nên chân phải dài 9mm mới chồng 1mm vào thân; các loại khác chân
-    // 7mm là đủ (xem legMesh). Chân chui vào trong thân là bình thường,
-    // không chọc xuyên qua đỉnh linh kiện nào (thân thấp nhất là điện
-    // trở, đỉnh y=7.65, mà chân điện trở ở x=0/x=10.16 nằm ngoài thân).
-    const legH = comp.type === 'multimeter' ? 9 : 7;
+    // Chân kim loại dài 7mm là đủ cho mọi linh kiện cắm lỗ (chui 1mm vào
+    // thân; thân thấp nhất là điện trở, đỉnh y=7.65, mà chân điện trở ở
+    // x=0/x=10.16 nằm ngoài thân nên không chọc xuyên đỉnh). Đồng hồ đo
+    // và hiện sóng là linh kiện ngoài bàn, không vào nhánh này.
+    const legH = 7;
     for (const o of offs) g.add(legMesh(o.dc * PITCH, rowZ(anchorR + o.dr, compRows) - rowZ(anchorR, compRows), legH));
     if (comp.type === 'led') {
       const color = comp.props?.color || '#DC2626';
@@ -2169,38 +2204,6 @@ void main() {
       hole.position.set(1.27, 13.1, 0);
       g.add(hole);
       buzzerMats.set(comp.id, mat);
-    } else if (comp.type === 'multimeter') {
-      // Đồng hồ số: hộp navy 20×6×12, đáy y=8, đỉnh y=14. Chân kim loại
-      // dài 9mm (xem vòng legOffsets phía trên) chui 1mm vào đáy hộp nên
-      // nhìn ngang không hở. Màn hình nằm ngửa trên nóc, 2 chấm màu ở mặt
-      // trước đánh dấu cực (đỏ = chân P, tối = chân N). Màu chữ màn hình
-      // theo chế độ đo: cyan khi đo áp (V), vàng hổ phách khi đo dòng (A).
-      // Chân kim loại đã thêm ở vòng legOffsets phía trên (2 chân cách
-      // nhau 4 cột, dùng rowZ).
-      const body = new THREE.Mesh(new THREE.BoxGeometry(20, 6, 12), stdMat(0x1E3A5F, { roughness: 0.5 }));
-      body.position.set(5.08, 11, 0);
-      body.castShadow = true;
-      g.add(body);
-      const cv = document.createElement('canvas');
-      cv.width = 256; cv.height = 144;
-      const tex = new THREE.CanvasTexture(cv);
-      const screen = new THREE.Mesh(
-        new THREE.PlaneGeometry(16, 9),
-        new THREE.MeshBasicMaterial({ map: tex }));
-      screen.rotation.x = -Math.PI / 2;
-      screen.position.set(5.08, 14.15, 0);
-      g.add(screen);
-      const t = { canvas: cv, ctx: cv.getContext('2d'), tex, last: '', mode: meterMode(comp) };
-      meterTexs.set(comp.id, t);
-      drawMeterTexture(t, '—');
-      const dotR = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.5, 12), stdMat(0xDC2626));
-      dotR.rotation.x = Math.PI / 2;
-      dotR.position.set(1.27, 11, 6.15);
-      g.add(dotR);
-      const dotB = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.5, 12), stdMat(0x0F172A));
-      dotB.rotation.x = Math.PI / 2;
-      dotB.position.set(8.89, 11, 6.15);
-      g.add(dotB);
     } else if (comp.type === 'capacitor') {
       // Tụ gốm: đĩa tròn đứng trên cạnh giữa 2 chân (như bánh xe nhỏ),
       // màu nâu vàng gốm. Chân đã vẽ ở vòng legOffsets phía trên.
@@ -2228,7 +2231,7 @@ void main() {
       // từ chính offs của chân (cùng khung local với vòng legOffsets
       // phía trên) nên thân luôn ôm đúng 2 hàng chân ở mọi góc xoay;
       // chân cao 7mm, đáy thân ở y=6 nên chân vẫn lộ 6mm dưới thân
-      // (như đồng hồ đo chui 1mm vào thân).
+      // (chân chui 1mm vào đáy thân như mọi linh kiện cắm lỗ khác).
       const zOf = (dr) => rowZ(anchorR + dr, compRows) - rowZ(anchorR, compRows);
       const posOf = (o) => ({ x: o.dc * PITCH, z: zOf(o.dr) });
       const xs = offs.map((o) => o.dc * PITCH), zs = offs.map((o) => zOf(o.dr));
@@ -2558,6 +2561,9 @@ void main() {
       // Cọc hiện sóng (OSC1.CH1/CH2/GND) lấy vị trí từ thân máy trên bàn.
       const sp = parseScopePost(e);
       if (sp) return scopePostPos(state, e);
+      // Cọc đồng hồ đo (MM0.P/MM0.N) lấy vị trí từ thân máy trên bàn.
+      const mp = parseMeterPost(e);
+      if (mp) return meterPostPos(state, e);
       // Cọc màn hình Serial (SER0.TX/RX/GND) lấy vị trí từ thân máy trên bàn.
       const sr = parseSerialPost(e);
       if (sr) return serialPostPos(state, e);
@@ -2574,6 +2580,7 @@ void main() {
     psuHitMeshes.length = 0;
     scopeHitMeshes.length = 0;
     serialHitMeshes.length = 0;
+    meterHitMeshes.length = 0;
     ledMats.clear(); lcdTexs.clear(); meterTexs.clear(); scopeTexs.clear(); serialTexs.clear(); keypadKeyMeshes.clear(); motorFans.clear(); buzzerMats.clear(); btnTops.clear(); segMats.clear();
     for (const comp of state.components) {
       const g = buildComponentMesh(comp);
@@ -2636,6 +2643,23 @@ void main() {
         tx: (tx === 0 && tz === 0) ? SERIAL_DEFAULT_TX : tx,
         tz: (tx === 0 && tz === 0) ? SERIAL_DEFAULT_TZ : tz,
         fixed: false, props: defaultProps('serial'),
+      };
+      state.components.push(comp);
+      save(); rebuildAll(); syncToCpu();
+      select({ kind: 'comp', id });
+      setStatus('Đã đặt ' + compLabel(comp) + ' lên bàn.');
+      return id;
+    }
+    if (type === 'multimeter') {
+      // Đồng hồ đo ngoài bàn: đặt bằng tx/tz như nguồn/hiện sóng, xóa
+      // được (không fixed). Không truyền tọa độ (tx=tz=0) thì về vị trí
+      // mặc định cạnh phải hiện sóng (tx=230, tz=-150).
+      const id = nextComponentId(state, 'multimeter');
+      const comp = {
+        id, type: 'multimeter',
+        tx: (tx === 0 && tz === 0) ? METER_DEFAULT_TX : tx,
+        tz: (tx === 0 && tz === 0) ? METER_DEFAULT_TZ : tz,
+        fixed: false, props: defaultProps('multimeter'),
       };
       state.components.push(comp);
       save(); rebuildAll(); syncToCpu();
@@ -2775,6 +2799,17 @@ void main() {
     const u = hits[0].object.userData;
     return u && u.serialPostId ? u.serialPostId : null;
   }
+  // Cọc đồng hồ đo (P/N): điểm thả hợp lệ cho đầu dây, mirror
+  // pickScopePost.
+  function pickMeterPost(e) {
+    const ndc = pointerNdc(e);
+    if (!ndc.inside || !meterHitMeshes.length) return null;
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(meterHitMeshes, false);
+    if (!hits.length) return null;
+    const u = hits[0].object.userData;
+    return u && u.meterPostId ? u.meterPostId : null;
+  }
   // Phím của bàn phím 4x4: bấm vào 1 phím vuông trên panel thì trả
   // {keypadId, row, col, key} (để nhấn giữ phím, như nút bấm). Raycast
   // vào mesh phím của mọi bàn phím đang có trên bàn.
@@ -2839,7 +2874,7 @@ void main() {
   }
   function showHighlightForComp(id) {
     const comp = state.components.find((c) => c.id === id);
-    if (!comp || comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial' || !sceneReady) { hideHighlight(); return; }
+    if (!comp || comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial' || comp.type === 'multimeter' || !sceneReady) { hideHighlight(); return; }
     showHighlight(comp.anchor, comp.type, comp.rot || 0, true);
     highlightBox.material.color.set(0x059669);
   }
@@ -2883,15 +2918,17 @@ void main() {
     if (!drag || drag.mode !== 'palette') return;
     moveGhost(e);
     if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 4) drag.moved = true;
-    if (drag.type === 'psu' || drag.type === 'oscilloscope' || drag.type === 'serial') {
+    if (drag.type === 'psu' || drag.type === 'oscilloscope' || drag.type === 'serial' || drag.type === 'multimeter') {
       const pt = pickTablePoint(e);
       if (!pt) { drag.valid = false; hideHighlight(); return; }
       drag.tx = pt.x; drag.tz = pt.z;
       const blocked = Math.abs(pt.x) < 145 && Math.abs(pt.z) < 64;
       drag.valid = !blocked;
       // Ô sáng theo cỡ thân máy: nguồn 60×40 -> 124×84, hiện sóng 100×50
-      // -> 112×62, màn hình Serial 100×50 -> 112×62 (cùng cỡ hiện sóng).
+      // -> 112×62, màn hình Serial 100×50 -> 112×62 (cùng cỡ hiện sóng),
+      // đồng hồ đo 64×40 -> 76×52.
       if (drag.type === 'psu') showTableHighlight(pt.x, pt.z, !blocked);
+      else if (drag.type === 'multimeter') showTableHighlight(pt.x, pt.z, !blocked, 76, 52);
       else showTableHighlight(pt.x, pt.z, !blocked, 112, 62);
       return;
     }
@@ -2914,9 +2951,9 @@ void main() {
       setPlacementMode(d.type);
       return;
     }
-    if (d.type === 'psu' || d.type === 'oscilloscope' || d.type === 'serial') {
+    if (d.type === 'psu' || d.type === 'oscilloscope' || d.type === 'serial' || d.type === 'multimeter') {
       if (d.valid) placeComponent(d.type, null, 0, d.tx, d.tz);
-      else setStatus('Không đặt được ' + (d.type === 'psu' ? 'nguồn' : d.type === 'oscilloscope' ? 'hiện sóng' : 'màn hình Serial') + ' ở đây (đè lên breadboard).');
+      else setStatus('Không đặt được ' + (d.type === 'psu' ? 'nguồn' : d.type === 'oscilloscope' ? 'hiện sóng' : d.type === 'serial' ? 'màn hình Serial' : 'đồng hồ đo') + ' ở đây (đè lên breadboard).');
       return;
     }
     if (d.valid && d.anchor) placeComponent(d.type, d.anchor, d.rot);
@@ -2954,7 +2991,7 @@ void main() {
       // drag 'orbit' để xoay; việc chọn đầu dây dời sang pointerup, chỉ
       // khi nhả chuột mà KHÔNG kéo (bấm đơn) mới chọn (xem pointerup
       // nhánh orbit). Kéo xoay/zoom thì không chọn gì cả.
-      const hole = pickHole(e) || pickPsuPost(e) || pickScopePost(e) || pickSerialPost(e);
+      const hole = pickHole(e) || pickPsuPost(e) || pickScopePost(e) || pickSerialPost(e) || pickMeterPost(e);
       drag = { mode: 'orbit', pendingWireHole: hole || null, startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
       renderer.domElement.setPointerCapture(e.pointerId);
       wrap.classList.add('rotating');
@@ -2962,12 +2999,12 @@ void main() {
       return;
     }
     if (placementMode) {
-      if (placementMode === 'psu' || placementMode === 'oscilloscope' || placementMode === 'serial') {
+      if (placementMode === 'psu' || placementMode === 'oscilloscope' || placementMode === 'serial' || placementMode === 'multimeter') {
         const pt = pickTablePoint(e);
         if (pt && !(Math.abs(pt.x) < 145 && Math.abs(pt.z) < 64)) {
           const id = placeComponent(placementMode, null, 0, pt.x, pt.z);
           if (id) setPlacementMode(null); // đặt 1 lần thì thoát chế độ đặt
-        } else setStatus('Không đặt được ' + (placementMode === 'psu' ? 'nguồn' : placementMode === 'oscilloscope' ? 'hiện sóng' : 'màn hình Serial') + ' ở đây (đè lên breadboard).');
+        } else setStatus('Không đặt được ' + (placementMode === 'psu' ? 'nguồn' : placementMode === 'oscilloscope' ? 'hiện sóng' : placementMode === 'serial' ? 'màn hình Serial' : 'đồng hồ đo') + ' ở đây (đè lên breadboard).');
         return;
       }
       const hole = pickHole(e);
@@ -3013,7 +3050,7 @@ void main() {
       // chuyển không như ý khi bấm chọn linh kiện). Nhấn giữ đủ 2s thì
       // drag chuyển sang 'move'/'move-psu' và hiện khung sáng + trạng
       // thái báo đã giữ; nhả trước 2s chỉ là bấm chọn, linh kiện đứng yên.
-      const moveMode = (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial') ? 'move-psu' : 'move';
+      const moveMode = (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial' || comp.type === 'multimeter') ? 'move-psu' : 'move';
       drag = { mode: 'hold', id: comp.id, startX: e.clientX, startY: e.clientY, moveMode,
         origAnchor: comp.anchor, origRot: comp.rot || 0, rot: comp.rot || 0, anchor: comp.anchor, valid: true,
         origTx: comp.tx, origTz: comp.tz, moved: false, holdTimer: null };
@@ -3075,7 +3112,7 @@ void main() {
       // Đích thả: lỗ breadboard/rail, cọc nguồn (+/−), cọc hiện sóng hoặc
       // cọc màn hình Serial.
       const hole = pickHole(e);
-      const post = hole ? null : (pickPsuPost(e) || pickScopePost(e) || pickSerialPost(e));
+      const post = hole ? null : (pickPsuPost(e) || pickScopePost(e) || pickSerialPost(e) || pickMeterPost(e));
       const targetId = hole || post;
       drag.hoverHole = targetId;
       // Đường dây tạm từ đầu cố định tới chuột.

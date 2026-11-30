@@ -8,8 +8,8 @@ import {
   resolvePeripherals, ledStates, buzzerStates, sevenSegStates,
   applyButtonToCpu, applyPotToCpu, applyKeypadToCpu,
 } from './wiring.js?v=20261125bx';
-import { defaultBenchState, benchToNetlist, crystalFreq } from './bench-model.js?v=20261125ce';
-import { meterReadings, motorReadings, scopeVoltages, pushScopeSample, SCOPE_MAX_SAMPLES, solveCircuit, serialWiringMap } from './circuit-solver.js?v=20261125ce';
+import { defaultBenchState, benchToNetlist, crystalFreq } from './bench-model.js?v=20261125cj';
+import { meterReadings, motorReadings, scopeVoltages, pushScopeSample, SCOPE_MAX_SAMPLES, solveCircuit, serialWiringMap } from './circuit-solver.js?v=20261125cj';
 import { compileC } from './c-compiler.js?v=20261125cd';
 
 const cpu = createCPU();
