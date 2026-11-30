@@ -267,7 +267,13 @@ export function resolvePeripherals(netlist, pressedKeypad = null) {
     const otherLevel = hasTerm(otherTerm, 'VCC') ? 1 : hasTerm(otherTerm, 'GND') ? 0 : null;
     // Chân PIC ở đầu còn lại (nút nối 2 chân PIC với nhau): mức khi nhấn
     // là mức live của chân đó (xem applyButtonToCpu), không phải hằng số.
-    const otherPin = pinT1 ? pinT2 : pinT1;
+    // Chỉ lấy khi đầu kia KHÔNG phải GND/VCC (otherLevel null) và là 1
+    // chân PIC khác chân chính. Khi nút đang nhấn, T1–T2 cùng 1 net nên
+    // picPinInNet có thể trả cùng 1 chân cho cả 2 đầu (Lab 8 live 30/11:
+    // otherPin thành chính RB0 khiến nhấn không kéo RB0 về 0), hoặc trả
+    // 1 chân PIC khác đang chung net GND qua nút khác đang nhấn (BTN1
+    // thấy RB0 qua BTN0 đang nhấn) — đều không phải "chân PIC ở đầu kia".
+    const otherPin = (otherLevel === null && pinT1 && pinT2 && pinT1.id !== pinT2.id) ? pinT2 : null;
     // Mức khi thả ra: đầu kia là VCC (active-high) thì chân thả nổi về 0
     // (kéo xuống); GND (active-low, pull-up), chân PIC hay nổi thì về 1.
     const idleLevel = otherLevel === 1 ? 0 : 1;

@@ -4071,6 +4071,39 @@ D1: DECFSZ CNT,F
     line0().startsWith('TOC DO: 0%') && rpm === 0, `line0=${JSON.stringify(line0())} rpm=${rpm}`);
 }
 
+// (bg-e) Hồi quy nút bấm live (Lab 8 live 30/11: nhấn giữ 6 giây mà
+// PORTB giữ 0xFF, LCD không đổi): bench.js pressBenchButton gọi
+// syncToCpu TRƯỚC rồi mới b.pressButton — syncToCpu dựng mapping từ
+// netlist ĐANG NHẤN (T1–T2 nối nhau). Khi đó picPinInNet trả cùng 1
+// chân cho cả 2 đầu nên otherPin cũ (= chân của nút) khiến
+// applyButtonToCpu đọc mức live của chính chân đó (đang là 1) thay vì
+// mức đầu kia (GND=0). otherPin chỉ được khác chân chính.
+{
+  const { state } = buildLabState(getLab('dieu-khien-toc-do-dong-co'));
+  const mPressed = resolvePeripherals(benchToNetlist(state, ['BTN0']));
+  const b0 = mPressed.buttons.find((b) => b.id === 'BTN0');
+  const b1 = mPressed.buttons.find((b) => b.id === 'BTN1');
+  check('(bg-e) mapping từ netlist đang nhấn BTN0: otherPin BTN0 null (không phải chính RB0), otherLevel 0; BTN1 otherPin null',
+    b0 && b0.otherPin === null && b0.otherLevel === 0 && b0.pin && b0.pin.id === 'RB0'
+    && b1 && b1.otherPin === null && b1.otherLevel === 0,
+    JSON.stringify(mPressed.buttons));
+  const cpu = createCPU();
+  cpu.setPinInput(1, 0, 1); // RB0 idle pull-up = 1 như live
+  cpu.setPinInput(1, 1, 1); // RB1 idle pull-up = 1
+  check('(bg-e) applyButtonToCpu với mapping đang nhấn: nhấn BTN0 kéo RB0 về 0 (không đọc mức live của chính nó)',
+    applyButtonToCpu(cpu, mPressed, 'BTN0', true) && cpu.pinLevel(1, 0) === 0,
+    `RB0=${cpu.pinLevel(1, 0)}`);
+  check('(bg-e) nhả BTN0: RB0 về lại 1 (idleLevel)',
+    applyButtonToCpu(cpu, mPressed, 'BTN0', false) && cpu.pinLevel(1, 0) === 1,
+    `RB0=${cpu.pinLevel(1, 0)}`);
+  // Mapping chưa nhấn vẫn đúng như cũ (otherPin null vì đầu kia là GND).
+  const mIdle = resolvePeripherals(benchToNetlist(state));
+  const bi0 = mIdle.buttons.find((b) => b.id === 'BTN0');
+  check('(bg-e) mapping chưa nhấn: BTN0 pin RB0, otherLevel 0, otherPin null, idleLevel 1',
+    bi0 && bi0.pin && bi0.pin.id === 'RB0' && bi0.otherLevel === 0 && bi0.otherPin === null && bi0.idleLevel === 1,
+    JSON.stringify(bi0));
+}
+
 // Nhóm (z): gộp vôn kế + ampe kế thành 1 linh kiện "Đồng hồ đo"
 // (multimeter) — đổi chế độ V/A trong popup Inspector, migration
 // state cũ (voltmeter/ammeter) sang multimeter giữ nguyên id.
