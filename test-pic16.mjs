@@ -7999,6 +7999,14 @@ function runLab2Code(state, targetCycles = 200000) {
   check('(lp-n) bench.js: dây thấp hơn linh kiện (mid +4, up +2)',
     benchSrc2.includes('Math.max(a.y, b.y) + 4') && benchSrc2.includes('up(a, 2)')
     && benchSrc2.includes('up(b, 2)') && !benchSrc2.includes('Math.max(a.y, b.y) + 10'), '');
+  // (lp-o) isRunning phải khai báo NGOÀI nhánh comp (trước "if (hit &&
+  // hit.kind === 'comp')") để nhánh wire cũng đọc được — trước đây const
+  // isRunning nằm trong nhánh comp nên bấm dây thì ReferenceError, không
+  // ra highlight/Inspector gì cả (lỗi Điệp báo 30/11 10:36).
+  check('(lp-o) bench.js: isRunning khai báo trước nhánh comp (nhánh wire dùng được)',
+    benchSrc2.indexOf('const isRunning') !== -1
+    && benchSrc2.indexOf('const isRunning') < benchSrc2.indexOf("if (hit && hit.kind === 'comp')")
+    && benchSrc2.includes("if (!isRunning) select({ kind: 'wire', id: hit.id });"), '');
 }
 
 console.log(`\nKết quả: ${pass} pass, ${fail} fail`);

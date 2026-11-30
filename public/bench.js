@@ -2941,6 +2941,14 @@ void main() {
       return;
     }
     const hit = pickObject(e);
+    // Đang chạy code thì bấm (linh kiện/dây/board) chỉ để tác động, KHÔNG
+    // mở popup Inspector (Điệp 30/11). Tính isRunning ở ĐÂY (ngoài nhánh
+    // comp) để cả nhánh comp lẫn nhánh wire đều dùng được — trước đây
+    // const isRunning nằm trong nhánh comp nên nhánh wire đọc tới thì
+    // ReferenceError, bấm dây không ra gì cả (lỗi Điệp báo 30/11 10:36).
+    const bRun = bridge();
+    const runSt = bRun && typeof bRun.getRunStatus === 'function' ? bRun.getRunStatus() : null;
+    const isRunning = !!(runSt && runSt.state === 'running');
     if (hit && hit.kind === 'comp') {
       const comp = state.components.find((c) => c.id === hit.id);
       if (!comp) return;
@@ -2950,9 +2958,6 @@ void main() {
       // Đang chạy code thì bấm linh kiện chỉ để tác động (nhấn nút/phím),
       // KHÔNG mở popup Inspector (Điệp 30/11) — sinh viên bấm để tương
       // tác với mạch đang chạy, không phải để xem/sửa linh kiện.
-      const bRun = bridge();
-      const runSt = bRun && typeof bRun.getRunStatus === 'function' ? bRun.getRunStatus() : null;
-      const isRunning = !!(runSt && runSt.state === 'running');
       const kpKey = comp.type === 'keypad' ? pickKeypadKey(e) : null;
       if (kpKey) {
         if (!isRunning) select({ kind: 'comp', id: comp.id });
