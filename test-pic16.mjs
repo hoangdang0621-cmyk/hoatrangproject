@@ -7660,6 +7660,16 @@ function runLab2Code(state, targetCycles = 200000) {
   check('(lp-h) bench.js: vẽ LCD trống khi powered===false (key + điều kiện vẽ có powered)',
     benchSrc2.includes("lcd.powered === false") && benchSrc2.includes('inspLcdPower')
     && benchSrc2.includes('Chưa nối nguồn'), '');
+  // (lp-i) Nhấn giữ >2 giây mới kéo di chuyển linh kiện (tránh di chuyển
+  // không như ý khi bấm chọn): pointerdown tạo drag 'hold' + hẹn 2s
+  // chuyển sang 'move'/'move-psu'; pointermove bỏ qua khi 'hold';
+  // pointerup nhả trước 2s thì hủy hẹn, không di chuyển.
+  check('(lp-i) bench.js: giữ 2s mới kéo di chuyển (HOLD_TO_MOVE_MS=2000 + mode hold + setTimeout + pointermove/pointerup xử lý hold)',
+    benchSrc2.includes('HOLD_TO_MOVE_MS = 2000')
+    && benchSrc2.includes("mode: 'hold'") && benchSrc2.includes('setTimeout')
+    && benchSrc2.includes('drag.mode = drag.moveMode')
+    && benchSrc2.includes("if (drag.mode === 'hold') return;")
+    && benchSrc2.includes("if (d.mode === 'hold')") && benchSrc2.includes('clearTimeout(d.holdTimer)'), '');
 }
 
 console.log(`\nKết quả: ${pass} pass, ${fail} fail`);

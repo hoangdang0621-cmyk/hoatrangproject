@@ -63,7 +63,8 @@ function main() {
   let wireStart = null;         // lỗ bắt đầu của dây đang đi
   let placementMode = null;     // type đang chờ bấm lỗ để đặt (bấm khay, không kéo)
   let placementRot = 0;         // góc xoay khi đặt bằng bấm (0..3, R để xoay)
-  let drag = null;              // {mode:'palette'|'move'|'move-psu'|'orbit'|'wire-end', ...}
+  let drag = null;              // {mode:'palette'|'move'|'move-psu'|'orbit'|'wire-end'|'hold', ...}
+  const HOLD_TO_MOVE_MS = 2000; // nhấn giữ đủ 2 giây mới được kéo di chuyển linh kiện
   let pressedBtn = null;        // id nút đang nhấn giữ trên bàn
   let pressedKeypad = null;     // phím bàn phím đang nhấn giữ {id, row, col} hoặc null
   let wireAddrError = '';       // lỗi nhập địa chỉ lỗ trong Inspector dây
@@ -2951,11 +2952,25 @@ void main() {
         pressBenchButton(comp.id, true);
       }
       if (comp.type === 'pic') return; // chip cố định, chỉ chọn để xem
-      if (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial') {
-        drag = { mode: 'move-psu', id: comp.id, startX: e.clientX, startY: e.clientY, origTx: comp.tx, origTz: comp.tz, moved: false };
-      } else {
-        drag = { mode: 'move', id: comp.id, startX: e.clientX, startY: e.clientY, origAnchor: comp.anchor, origRot: comp.rot || 0, rot: comp.rot || 0, anchor: comp.anchor, valid: true, moved: false };
-      }
+      // Chỉ di chuyển khi nhấn và giữ đủ 2 giây rồi mới kéo (tránh di
+      // chuyển không như ý khi bấm chọn linh kiện). Nhấn giữ đủ 2s thì
+      // drag chuyển sang 'move'/'move-psu' và hiện khung sáng + trạng
+      // thái báo đã giữ; nhả trước 2s chỉ là bấm chọn, linh kiện đứng yên.
+      const moveMode = (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial') ? 'move-psu' : 'move';
+      drag = { mode: 'hold', id: comp.id, startX: e.clientX, startY: e.clientY, moveMode,
+        origAnchor: comp.anchor, origRot: comp.rot || 0, rot: comp.rot || 0, anchor: comp.anchor, valid: true,
+        origTx: comp.tx, origTz: comp.tz, moved: false, holdTimer: null };
+      drag.holdTimer = setTimeout(() => {
+        if (!drag || drag.mode !== 'hold' || drag.id !== comp.id) return;
+        drag.mode = drag.moveMode;
+        const c = state.components.find((x) => x.id === comp.id);
+        if (c) {
+          if (drag.mode === 'move') showHighlight(c.anchor, c.type, c.rot || 0, true);
+          else if (c.type === 'oscilloscope' || c.type === 'serial') showTableHighlight(c.tx, c.tz, true, 112, 62);
+          else showTableHighlight(c.tx, c.tz, true);
+        }
+        setStatus('Đã giữ 2 giây — kéo để di chuyển ' + compLabel(comp) + '.');
+      }, HOLD_TO_MOVE_MS);
       renderer.domElement.setPointerCapture(e.pointerId);
       e.preventDefault();
       return;
@@ -2990,6 +3005,7 @@ void main() {
       return;
     }
     if (!drag) return;
+    if (drag.mode === 'hold') return; // chưa đủ 2 giây giữ: linh kiện đứng yên, kéo chưa có tác dụng
     if (drag.mode === 'wire-end') {
       if (Math.abs(e.clientX - drag.startX) + Math.abs(e.clientY - drag.startY) > 4) drag.moved = true;
       const w = state.wires.find((x) => x.id === drag.wireId);
@@ -3084,6 +3100,10 @@ void main() {
     if (!drag) return;
     const d = drag;
     drag = null;
+    if (d.mode === 'hold') {
+      if (d.holdTimer) clearTimeout(d.holdTimer);
+      return; // nhả trước 2 giây: chỉ là bấm chọn (đã select ở pointerdown), không di chuyển
+    }
     if (d.mode === 'wire-end') {
       if (ghostLine) ghostLine.visible = false;
       startMarker.visible = false;
