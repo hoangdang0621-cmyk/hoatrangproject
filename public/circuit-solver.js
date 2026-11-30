@@ -646,9 +646,9 @@ export function solveCircuit(state, cpu, pressedIds = [], pressedKeypad = null) 
       // (psuVolts — nguồn sự thật duy nhất cho Vref). Lần giải thăm dò
       // cho cùng 1 số khi mạch bình thường, nhưng không đọc được khi 2
       // rail bị nối tắt (node rail+ trùng node mốc GND nên thăm dò = 0)
-      // — mạch nối tắt đó vẫn cho chiết áp lái wiper như cũ (test p0-b/c:
-      // chân GND của chiết áp a30 chung strip với chân VDD của PIC nên
-      // dây T-30 nối tắt 2 rail trong mô hình solver).
+      // — mạch nối tắt đó vẫn cho chiết áp lái wiper như cũ (nếu chân GND
+      // của chiết áp chung strip với chân VDD của PIC thì dây nối tắt
+      // 2 rail trong mô hình solver).
       const vV = nV === nets.railPlus ? psuV : nodeVoltage.get(nV);
       const vG = nodeVoltage.get(nG);
       if (typeof vV !== 'number' || typeof vG !== 'number') continue;

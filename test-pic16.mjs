@@ -616,8 +616,8 @@ function rewire(netlist, a, b, a2, b2) {
 
 // ===========================================================================
 // BENCH 3D: mô hình lỗ/strip breadboard + dịch sang netlist cho CPU
-// (PIC chân 1 ở b22, chân 20 ở b41, chân 21 ở h41, chân 40 ở h22;
-//  RB0 là chân 33 -> lỗ h29; RC2 là chân 17 -> lỗ b38)
+// (PIC chân 1 ở h22, chân 20 ở h41, chân 21 ở b41, chân 40 ở b22;
+//  RB0 là chân 33 -> lỗ b29; RC2 là chân 17 -> lỗ h38)
 // ===========================================================================
 // (b-a) Lưới lỗ/strip
 {
@@ -641,19 +641,19 @@ function rewire(netlist, a, b, a2, b2) {
   const legs = picLegs();
   check('(b-b) chip có 40 chân', legs.length === 40, `legs=${legs.length}`);
   const byPin = Object.fromEntries(legs.map((l) => [l.pin, l.hole]));
-  check('(b-b) chân 1 MCLR=b22, chân 20 RD1=b41', byPin[1] === 'b22' && byPin[20] === 'b41', `${byPin[1]}/${byPin[20]}`);
-  check('(b-b) chân 21 RD2=h41, chân 40 RB7=h22', byPin[21] === 'h41' && byPin[40] === 'h22', `${byPin[21]}/${byPin[40]}`);
-  check('(b-b) chân 33 RB0=h29, chân 17 RC2=b38', byPin[33] === 'h29' && byPin[17] === 'b38', `${byPin[33]}/${byPin[17]}`);
+  check('(b-b) chân 1 MCLR=h22, chân 20 RD1=h41', byPin[1] === 'h22' && byPin[20] === 'h41', `${byPin[1]}/${byPin[20]}`);
+  check('(b-b) chân 21 RD2=b41, chân 40 RB7=b22', byPin[21] === 'b41' && byPin[40] === 'b22', `${byPin[21]}/${byPin[40]}`);
+  check('(b-b) chân 33 RB0=b29, chân 17 RC2=h38', byPin[33] === 'b29' && byPin[17] === 'h38', `${byPin[33]}/${byPin[17]}`);
   const ids = legs.map((l) => l.term.slice(4));
   const ref = PIC_PINS.map((p) => p.id);
   check('(b-b) thứ tự chân khớp PIC_PINS trong wiring.js', JSON.stringify(ids) === JSON.stringify(ref), JSON.stringify(ids.slice(0, 5)));
 }
 
-// (b-c) LED trên bàn: anode vào strip RB0 (h29), cathode về rail GND
+// (b-c) LED trên bàn: anode vào strip RB0 (b29), cathode về rail GND
 {
   const st = defaultBenchState();
-  st.components.push({ id: 'LED0', type: 'led', anchor: 'h29', rot: 0, props: { color: '#DC2626' } });
-  st.wires.push({ id: 'W10', a: 'h30', b: 'T-5', color: '#0F172A' });
+  st.components.push({ id: 'LED0', type: 'led', anchor: 'b29', rot: 0, props: { color: '#DC2626' } });
+  st.wires.push({ id: 'W10', a: 'b30', b: 'T-5', color: '#0F172A' });
   const mapping = resolvePeripherals(benchToNetlist(st));
   check('(b-c) LED bàn: anode -> RB0, cathode -> GND, không kèm điện trở',
     mapping.leds[0].pin.id === 'RB0' && mapping.leds[0].gnd === true && mapping.leds[0].hasResistor === false,
@@ -665,8 +665,8 @@ function rewire(netlist, a, b, a2, b2) {
 // (b-d) LED trên bàn chạy thật theo code (blink RB0 -> LED0 sáng)
 {
   const st = defaultBenchState();
-  st.components.push({ id: 'LED0', type: 'led', anchor: 'h29', rot: 0, props: { color: '#DC2626' } });
-  st.wires.push({ id: 'W10', a: 'h30', b: 'T-5', color: '#0F172A' });
+  st.components.push({ id: 'LED0', type: 'led', anchor: 'b29', rot: 0, props: { color: '#DC2626' } });
+  st.wires.push({ id: 'W10', a: 'b30', b: 'T-5', color: '#0F172A' });
   const { cpu, mapping } = loadWiredExample('blink', benchToNetlist(st));
   runUntil(cpu, 100000);
   const on = ledStates(cpu, mapping).find((s) => s.id === 'LED0').on;
@@ -676,14 +676,14 @@ function rewire(netlist, a, b, a2, b2) {
   check('(b-d) LED bàn RB0: sau 300k chu kỳ LED0 tắt', !off, `LED0=${off}`);
 }
 
-// (b-e) Dây nối 2 strip: LED ở c10, dây c10 -> b38 (strip RC2) thì LED theo RC2
+// (b-e) Dây nối 2 strip: LED ở c10, dây c10 -> h38 (strip RC2) thì LED theo RC2
 {
   const st = defaultBenchState();
   st.components.push({ id: 'LED0', type: 'led', anchor: 'c10', rot: 0, props: { color: '#DC2626' } });
-  st.wires.push({ id: 'W10', a: 'c10', b: 'b38', color: '#2563EB' });
+  st.wires.push({ id: 'W10', a: 'c10', b: 'h38', color: '#2563EB' });
   st.wires.push({ id: 'W11', a: 'c11', b: 'T-5', color: '#0F172A' });
   const mapping = resolvePeripherals(benchToNetlist(st));
-  check('(b-e) dây c10-b38: LED anode -> RC2', mapping.leds[0].pin.id === 'RC2', JSON.stringify(mapping.leds[0].pin));
+  check('(b-e) dây c10-h38: LED anode -> RC2', mapping.leds[0].pin.id === 'RC2', JSON.stringify(mapping.leds[0].pin));
 }
 
 // (b-f) Điện trở nối tiếp LED thì hết cảnh báo thiếu điện trở
@@ -691,7 +691,7 @@ function rewire(netlist, a, b, a2, b2) {
   const st = defaultBenchState();
   st.components.push({ id: 'LED0', type: 'led', anchor: 'c10', rot: 0, props: { color: '#DC2626' } });
   st.components.push({ id: 'R0', type: 'resistor', anchor: 'c10', rot: 0, props: { value: 220 } });
-  st.wires.push({ id: 'W10', a: 'c14', b: 'b38', color: '#2563EB' });
+  st.wires.push({ id: 'W10', a: 'c14', b: 'h38', color: '#2563EB' });
   st.wires.push({ id: 'W11', a: 'c11', b: 'T-5', color: '#0F172A' });
   const nl = benchToNetlist(st);
   const mapping = resolvePeripherals(nl);
@@ -792,7 +792,7 @@ function rewire(netlist, a, b, a2, b2) {
     (() => {
       const w1 = r400.state.wires.find((w) => w.id === 'W1');
       const w6 = r400.state.wires.find((w) => w.id === 'W6');
-      return w1 && w1.a === 'b6' && w1.b === 'T+22' && w6 && w6.b === 'T+25';
+      return w1 && w1.a === 'h6' && w1.b === 'T+22' && w6 && w6.b === 'T+25';
     })(), JSON.stringify(r400.state.wires.filter((w) => ['W1', 'W6'].includes(w.id))));
   const r170 = pruneStateForSize(st, 170);
   check('(c-d) 830->170: hết dây nguồn mặc định (board mini không có rail) + dây W11 ngoài board',
@@ -822,24 +822,24 @@ function rewire(netlist, a, b, a2, b2) {
 {
   const st = defaultBenchState(830);
   st.components.push({ id: 'LED0', type: 'led', anchor: 'c10', rot: 0, props: { color: '#DC2626' } });
-  st.wires.push({ id: 'W10', a: 'c10', b: 'b38', color: '#2563EB' });
+  st.wires.push({ id: 'W10', a: 'c10', b: 'h38', color: '#2563EB' });
   st.wires.push({ id: 'W11', a: 'c11', b: 'T-5', color: '#0F172A' });
   let mapping = resolvePeripherals(benchToNetlist(st));
   check('(c-f) trước khi đổi: LED anode -> RC2', mapping.leds[0].pin.id === 'RC2', JSON.stringify(mapping.leds[0].pin));
-  const ok = retargetWireEnd(st, 'W10', 'b', 'h29');
+  const ok = retargetWireEnd(st, 'W10', 'b', 'b29');
   mapping = resolvePeripherals(benchToNetlist(st));
-  check('(c-f) đổi đầu dây sang h29: LED anode -> RB0',
+  check('(c-f) đổi đầu dây sang b29: LED anode -> RB0',
     ok.ok === true && mapping.leds[0].pin.id === 'RB0', JSON.stringify(mapping.leds[0].pin));
   const before = JSON.stringify(st.wires);
   check('(c-f) đổi sang lỗ trùng đầu kia thì lỗi, state không đổi',
     retargetWireEnd(st, 'W10', 'b', 'c10').ok === false && JSON.stringify(st.wires) === before, '');
   check('(c-f) đổi sang lỗ sai ("z99") thì lỗi, state không đổi',
     retargetWireEnd(st, 'W10', 'b', 'z99').ok === false && JSON.stringify(st.wires) === before, '');
-  st.wires.push({ id: 'W12', a: 'c10', b: 'h30', color: '#2563EB' });
+  st.wires.push({ id: 'W12', a: 'c10', b: 'b30', color: '#2563EB' });
   check('(c-f) đổi sang cặp lỗ đã có dây thì lỗi',
-    retargetWireEnd(st, 'W10', 'b', 'h30').ok === false, '');
+    retargetWireEnd(st, 'W10', 'b', 'b30').ok === false, '');
   check('(c-f) validateWireEnd không đổi state',
-    validateWireEnd(st, 'W10', 'b', 'b38').ok === true && st.wires.find((w) => w.id === 'W10').b === 'h29', '');
+    validateWireEnd(st, 'W10', 'b', 'h38').ok === true && st.wires.find((w) => w.id === 'W10').b === 'b29', '');
 }
 
 // (c-g) Đặt dính: bấm thẻ đang chọn thì thoát, bấm thẻ khác thì chuyển
@@ -913,11 +913,11 @@ function rewire(netlist, a, b, a2, b2) {
   check('(d-e) 830->{30 cột, có rail}: LED a10 giữ, LED a60 gỡ',
     r30.state.components.some((c) => c.id === 'LED0') && !r30.state.components.some((c) => c.id === 'LED1')
     && r30.removed.components.join(',') === 'LED1', JSON.stringify(r30.removed.components));
-  check('(d-e) 830->{30 cột, có rail}: dây W1 nối lại b6->T+22, W6 về T+30',
+  check('(d-e) 830->{30 cột, có rail}: dây W1 nối lại h6->T+22, W6 về T+30',
     (() => {
       const w1 = r30.state.wires.find((w) => w.id === 'W1');
       const w6 = r30.state.wires.find((w) => w.id === 'W6');
-      return w1 && w1.a === 'b6' && w1.b === 'T+22' && w6 && w6.b === 'T+30';
+      return w1 && w1.a === 'h6' && w1.b === 'T+22' && w6 && w6.b === 'T+30';
     })(), JSON.stringify(r30.state.wires.filter((w) => ['W1', 'W6'].includes(w.id))));
   const r30nr = pruneStateForSize(st, { cols: 30, rails: false });
   check('(d-e) 830->{30 cột, không rail}: hết dây nguồn W1-W7',
@@ -1063,25 +1063,25 @@ function rewire(netlist, a, b, a2, b2) {
     && JSON.stringify(picRows({ cols: 42, rows: 15, rails: true })) === JSON.stringify([4, 10])
     && JSON.stringify(picRows({ cols: 20, rows: 5, rails: false })) === JSON.stringify([1, 5])
     && JSON.stringify(picRows({ cols: 20, rows: 25, rails: false })) === JSON.stringify([9, 15]), '');
-  check('(e-d) chip 42 cột x 15 hàng: đủ 40 chân, chân 1 ở hàng e, chân 21 ở hàng k',
+  check('(e-d) chip 42 cột x 15 hàng: đủ 40 chân, chân 1 ở hàng k, chân 21 ở hàng e',
     (() => {
       const legs = picLegs({ cols: 42, rows: 15, rails: true });
-      return legs.length === 40 && legs.every((l) => !!l.hole) && legs[0].r === 4 && legs[0].hole === 'e12' && legs[20].r === 10 && legs[20].hole === 'k31';
+      return legs.length === 40 && legs.every((l) => !!l.hole) && legs[0].r === 10 && legs[0].hole === 'k12' && legs[20].r === 4 && legs[20].hole === 'e31';
     })(), '');
-  check('(e-d) chip 20 cột x 5 hàng: 20 chân cắm được (hàng b), 20 chân hàng 6 treo ngoài board',
+  check('(e-d) chip 20 cột x 5 hàng: 20 chân cắm được (hàng b, chân 21–40), 20 chân hàng f treo ngoài board',
     (() => {
       const legs = picLegs({ cols: 20, rows: 5, rails: false });
-      return legs.length === 40 && legs.slice(0, 20).every((l) => !!l.hole) && legs[0].hole === 'b1'
-        && legs.slice(20).every((l) => !l.hole);
+      return legs.length === 40 && legs.slice(0, 20).every((l) => !l.hole) && legs[39].hole === 'b1'
+        && legs.slice(20).every((l) => !!l.hole);
     })(), '');
-  check('(e-d) chip 20 cột x 25 hàng: đủ 40 chân, chân 1 ở j1, chân 40 ở p1',
+  check('(e-d) chip 20 cột x 25 hàng: đủ 40 chân, chân 1 ở p1, chân 40 ở j1',
     (() => {
       const legs = picLegs({ cols: 20, rows: 25, rails: false });
-      return legs.length === 40 && legs.every((l) => !!l.hole) && legs[0].hole === 'j1' && legs[39].hole === 'p1';
+      return legs.length === 40 && legs.every((l) => !!l.hole) && legs[0].hole === 'p1' && legs[39].hole === 'j1';
     })(), '');
-  check('(e-d) chip 99 cột x 25 hàng: picCol=40, chân 1 ở j40',
+  check('(e-d) chip 99 cột x 25 hàng: picCol=40, chân 1 ở p40',
     picCol({ cols: 99, rows: 25, rails: true }) === 40
-    && picLegs({ cols: 99, rows: 25, rails: true })[0].hole === 'j40', '');
+    && picLegs({ cols: 99, rows: 25, rails: true })[0].hole === 'p40', '');
 }
 
 // (e-e) Địa chỉ lỗ: nhãn hàng kiểu bảng tính + số cột
@@ -1120,13 +1120,13 @@ function rewire(netlist, a, b, a2, b2) {
   const st830 = defaultBenchState(830);
   st830.components.push({ id: 'LED0', type: 'led', anchor: 'a10', rot: 0, props: { color: '#DC2626' } });
   const r42x15 = pruneStateForSize(st830, { cols: 42, rows: 15, rails: true });
-  check('(e-f) 830 -> 42x15: LED a10 giữ, chip GIỮ neo b22 (không căn giữa lại e12), dây nguồn W1 giữ b22->T+22, W6 về T+40',
+  check('(e-f) 830 -> 42x15: LED a10 giữ, chip GIỮ neo b22 (không căn giữa lại e12), dây nguồn W1 giữ h22->T+22, W6 về T+40',
     r42x15.state.components.some((c) => c.id === 'LED0')
     && r42x15.state.components.find((c) => c.type === 'pic').anchor === 'b22'
     && (() => {
       const w1 = r42x15.state.wires.find((w) => w.id === 'W1');
       const w6 = r42x15.state.wires.find((w) => w.id === 'W6');
-      return w1 && w1.a === 'b22' && w1.b === 'T+22' && w6 && w6.b === 'T+40';
+      return w1 && w1.a === 'h22' && w1.b === 'T+22' && w6 && w6.b === 'T+40';
     })(), JSON.stringify(r42x15.state.wires.filter((w) => ['W1', 'W6'].includes(w.id))));
   const rSame = pruneStateForSize(st15, { cols: 42, rows: 15, rails: true });
   check('(e-f) đổi size 42x15 về chính nó: không gỡ gì, size giữ nguyên',
@@ -1149,7 +1149,7 @@ function rewire(netlist, a, b, a2, b2) {
   check('(s-b) mở board 10 -> 60 hàng: 3 dây lab giữ nguyên đầu, không dây nào bị gỡ',
     r60.removed.wires.length === 0
     && ['LAB1-W1', 'LAB1-W2', 'LAB1-W3'].every((id) => r60.state.wires.some((w) => w.id === id))
-    && r60.state.wires.find((w) => w.id === 'LAB1-W1').a === 'i29'
+    && r60.state.wires.find((w) => w.id === 'LAB1-W1').a === 'a29'
     && r60.state.wires.find((w) => w.id === 'LAB1-W1').b === 'j45'
     && r60.state.wires.find((w) => w.id === 'LAB1-W2').a === 'j49'
     && r60.state.wires.find((w) => w.id === 'LAB1-W2').b === 'j52'
@@ -1328,14 +1328,14 @@ function rewire(netlist, a, b, a2, b2) {
   let mapping = resolvePeripherals(benchToNetlist(st));
   check('(f-c) lỗ -> nguồn: LED anode về VCC sau khi đổi đầu sang PSU1.+',
     r1.ok === true && st.wires.find((w) => w.id === 'W10').b === 'PSU1.+' && mapping.leds[0].vccAnode === true, '');
-  check('(f-c) chiều nguồn -> lỗ: đổi đầu B từ PSU1.+ sang h29 thì được',
-    validateWireEnd(st, 'W10', 'b', 'h29').ok === true, '');
-  const r2 = retargetWireEnd(st, 'W10', 'b', 'h29');
+  check('(f-c) chiều nguồn -> lỗ: đổi đầu B từ PSU1.+ sang b29 thì được',
+    validateWireEnd(st, 'W10', 'b', 'b29').ok === true, '');
+  const r2 = retargetWireEnd(st, 'W10', 'b', 'b29');
   mapping = resolvePeripherals(benchToNetlist(st));
-  check('(f-c) nguồn -> lỗ: LED anode -> RB0 sau khi đổi đầu ra h29',
+  check('(f-c) nguồn -> lỗ: LED anode -> RB0 sau khi đổi đầu ra b29',
     r2.ok === true && mapping.leds[0].pin.id === 'RB0', JSON.stringify(mapping.leds[0].pin));
   check('(f-c) đổi sang PSU9.+ (không có nguồn này) thì lỗi, state không đổi',
-    validateWireEnd(st, 'W10', 'b', 'PSU9.+').ok === false && st.wires.find((w) => w.id === 'W10').b === 'h29', '');
+    validateWireEnd(st, 'W10', 'b', 'PSU9.+').ok === false && st.wires.find((w) => w.id === 'W10').b === 'b29', '');
   st.wires.push({ id: 'W11', a: 'PSU1.+', b: 'a20', color: '#DC2626' });
   check('(f-c) đổi đầu B sang PSU1.+ khi đầu A đã là PSU1.+ thì lỗi (2 đầu trùng nhau)',
     validateWireEnd(st, 'W11', 'b', 'PSU1.+').ok === false, '');
@@ -1452,10 +1452,10 @@ function rewire(netlist, a, b, a2, b2) {
   check('(g-c) picRows trên board 30 hàng: [11,17] — hàng l (đoạn 3) và hàng r (đoạn 4), 2 đoạn khác nhau',
     JSON.stringify(picRows({ cols: 42, rows: 30, rails: true })) === JSON.stringify([11, 17])
     && Math.floor(11 / 5) !== Math.floor(17 / 5), '');
-  check('(g-c) picRows trên board 100 hàng: [46,52], chân 1 ở au12, chân 40 ở ba12',
+  check('(g-c) picRows trên board 100 hàng: [46,52], chân 1 ở ba12, chân 40 ở au12',
     JSON.stringify(picRows({ cols: 42, rows: 100, rails: true })) === JSON.stringify([46, 52])
-    && picLegs({ cols: 42, rows: 100, rails: true })[0].hole === 'au12'
-    && picLegs({ cols: 42, rows: 100, rails: true })[39].hole === 'ba12', '');
+    && picLegs({ cols: 42, rows: 100, rails: true })[0].hole === 'ba12'
+    && picLegs({ cols: 42, rows: 100, rails: true })[39].hole === 'au12', '');
 }
 
 // (g-d) parseHole 1 định dạng duy nhất: nhãn hàng kiểu bảng tính + số cột
@@ -1544,7 +1544,7 @@ function rewire(netlist, a, b, a2, b2) {
     const st = defaultBenchState();
     st.components.push({ id: 'LED0', type: 'led', anchor: 'c10', rot: 0, props: { color: '#DC2626' } });
     st.wires.push({ id: 'W10', a: 'PSU1.+', b: 'c10', color: '#DC2626' });
-    st.wires.push({ id: 'W11', a: 'c11', b: 'h28', color: '#0F172A' });
+    st.wires.push({ id: 'W11', a: 'c11', b: 'b28', color: '#0F172A' });
     const { cpu: cpu2, mapping } = loadWiredExample('blink', benchToNetlist(st));
     runUntil(cpu2, 100000);
     const on = ledStates(cpu2, mapping).find((s) => s.id === 'LED0').on;
@@ -1632,7 +1632,7 @@ function rewire(netlist, a, b, a2, b2) {
     st.components.find((c) => c.type === 'psu').props = { volts: 0 };
     st.components.push({ id: 'LED0', type: 'led', anchor: 'c10', rot: 0, props: { color: '#DC2626' } });
     st.wires.push({ id: 'W10', a: 'PSU1.+', b: 'c10', color: '#DC2626' });
-    st.wires.push({ id: 'W11', a: 'c11', b: 'h28', color: '#0F172A' });
+    st.wires.push({ id: 'W11', a: 'c11', b: 'b28', color: '#0F172A' });
     const { cpu: cpu2, mapping } = loadWiredExample('blink', benchToNetlist(st));
     runUntil(cpu2, 100000);
     const on = ledStates(cpu2, mapping).find((s) => s.id === 'LED0').on;
@@ -1644,7 +1644,7 @@ function rewire(netlist, a, b, a2, b2) {
     const st = defaultBenchState();
     st.components.find((c) => c.type === 'psu').props = { volts: 0 };
     st.components.push({ id: 'LED0', type: 'led', anchor: 'c10', rot: 0, props: { color: '#DC2626' } });
-    st.wires.push({ id: 'W10', a: 'c10', b: 'h29', color: '#2563EB' }); // anode -> strip RB0
+    st.wires.push({ id: 'W10', a: 'c10', b: 'b29', color: '#2563EB' }); // anode -> strip RB0
     st.wires.push({ id: 'W11', a: 'c11', b: 'T-5', color: '#0F172A' });
     const { cpu: cpu3, mapping } = loadWiredExample('blink', benchToNetlist(st));
     let guard = 0;
@@ -1769,11 +1769,11 @@ function switchCircuit() {
   }
 }
 
-// (i-c) Nút bấm với chân PIC vẫn active-low + pull-up (T1 nối dây tới RB1 lỗ h28, T2 về GND)
+// (i-c) Nút bấm với chân PIC vẫn active-low + pull-up (T1 nối dây tới RB1 lỗ b28, T2 về GND)
 {
   const st = defaultBenchState();
   st.components.push({ id: 'BTN0', type: 'button', anchor: 'c10', rot: 0, props: {} });
-  st.wires.push({ id: 'W10', a: 'c10', b: 'h28', color: '#2563EB' });
+  st.wires.push({ id: 'W10', a: 'c10', b: 'b28', color: '#2563EB' });
   st.wires.push({ id: 'W11', a: 'c11', b: 'T-5', color: '#0F172A' });
   const cpu = createCPU();
   const mapping = resolvePeripherals(benchToNetlist(st));
@@ -2034,14 +2034,14 @@ const SLEEP_PROG = `    ORG 0
 }
 // (k-c) Chân (leg) trên board dài vẫn ở 2 hàng chân của chip, đủ 40 chân
 {
-  check('(k-c) board 30 hàng: chân 1 ở l12, chân 40 ở r12, đủ 40 chân đều có lỗ',
+  check('(k-c) board 30 hàng: chân 1 ở r12, chân 40 ở l12, đủ 40 chân đều có lỗ',
     (() => {
       const legs = picLegs({ cols: 42, rows: 30, rails: true });
-      return legs.length === 40 && legs.every((l) => !!l.hole) && legs[0].hole === 'l12' && legs[39].hole === 'r12';
+      return legs.length === 40 && legs.every((l) => !!l.hole) && legs[0].hole === 'r12' && legs[39].hole === 'l12';
     })(), '');
-  check('(k-c) board 100 hàng: chân 1 ở au12, chân 40 ở ba12',
-    picLegs({ cols: 42, rows: 100, rails: true })[0].hole === 'au12'
-    && picLegs({ cols: 42, rows: 100, rails: true })[39].hole === 'ba12', '');
+  check('(k-c) board 100 hàng: chân 1 ở ba12, chân 40 ở au12',
+    picLegs({ cols: 42, rows: 100, rails: true })[0].hole === 'ba12'
+    && picLegs({ cols: 42, rows: 100, rails: true })[39].hole === 'au12', '');
 }
 
 // ===========================================================================
@@ -2064,7 +2064,7 @@ const SLEEP_PROG = `    ORG 0
 {
   const st = defaultBenchState();
   st.components.push({ id: 'BUZ0', type: 'buzzer', anchor: 'c10', rot: 0, props: {} });
-  st.wires.push({ id: 'W10', a: 'c10', b: 'h29', color: '#2563EB' }); // P -> strip RB0
+  st.wires.push({ id: 'W10', a: 'c10', b: 'b29', color: '#2563EB' }); // P -> strip RB0
   st.wires.push({ id: 'W11', a: 'c11', b: 'T-5', color: '#0F172A' });
   const r = assemble(EXAMPLES.find((e) => e.id === 'blink').code);
   const cpu = createCPU();
@@ -2098,7 +2098,7 @@ const SLEEP_PROG = `    ORG 0
   {
     const st = defaultBenchState();
     st.components.push({ id: 'BUZ0', type: 'buzzer', anchor: 'c10', rot: 0, props: {} });
-    st.wires.push({ id: 'W10', a: 'c10', b: 'h29', color: '#2563EB' }); // P -> strip RB0
+    st.wires.push({ id: 'W10', a: 'c10', b: 'b29', color: '#2563EB' }); // P -> strip RB0
     const mapping = resolvePeripherals(benchToNetlist(st));
     cpu.setWiring(mapping);
     cpu.writeFile(0x03, 0x20); // bank1: RP0=1
@@ -2295,13 +2295,13 @@ const SLEEP_PROG = `    ORG 0
         && legs[1].term === 'VDD' && legs[1].hole === 'c9' && legs[2].term === 'RS' && legs[2].hole === 'c10'
         && legs[3].term === 'E' && legs[3].hole === 'c11' && legs[11].term === 'D7' && legs[11].hole === 'c19';
     })(), '');
-  check('(p-b) PIC trên board 42x15: đủ 40 chân, chân 1 MCLR->e12, chân 21 RD2->k31, chân 40 RB7->k12',
+  check('(p-b) PIC trên board 42x15: đủ 40 chân, chân 1 MCLR->k12, chân 21 RD2->e31, chân 40 RB7->e12',
     (() => {
       const legs = legsFor({ type: 'pic' }, { cols: 42, rows: 15, rails: true });
       return legs.length === 40 && legs.every((l) => l.term.startsWith('PIC.') && !!l.hole)
-        && legs[0].term === 'PIC.MCLR' && legs[0].hole === 'e12'
-        && legs[20].term === 'PIC.RD2' && legs[20].hole === 'k31'
-        && legs[39].term === 'PIC.RB7' && legs[39].hole === 'k12';
+        && legs[0].term === 'PIC.MCLR' && legs[0].hole === 'k12'
+        && legs[20].term === 'PIC.RD2' && legs[20].hole === 'e31'
+        && legs[39].term === 'PIC.RB7' && legs[39].hole === 'e12';
     })(), '');
   check('(p-b) PIC trên board Mini 170: đủ 40 chân, đúng 6 chân treo ngoài board có hole null (MCLR, RD0-RD3, RB7)',
     (() => {
@@ -2328,21 +2328,21 @@ const SLEEP_PROG = `    ORG 0
   check('(q-a) LABS có đúng 8 lab: Lab 1 Điều khiển LED (LABS[0]) + Lab 2 Điều khiển LED + LCD (LABS[1]) + Lab 3 Đếm 00–99 (LABS[2]) + Lab 4 ALU tính toán (LABS[3]) + Lab 5 Chạy từng lệnh (LABS[4]) + Lab 6 Nhập – Xử lý – Xuất (LABS[5]) + Lab 7 LCD 4-bit (LABS[6]) + Lab 8 Điều khiển tốc độ động cơ (LABS[7])',
     LABS.length === 8 && lab.id === 'led-blink' && lab.title === 'Điều khiển LED' && lab.size === 830
     && LABS[1].id === 'led-lcd' && LABS[2].id === 'count-2x7seg' && LABS[3].id === 'alu-tinh-toan' && LABS[4].id === 'chay-tung-lenh' && LABS[5].id === 'nhap-xu-ly-xuat' && LABS[6].id === 'lcd-4bit' && LABS[7].id === 'dieu-khien-toc-do-dong-co' && getLab('led-blink') === lab && getLab('khong-co') === null, JSON.stringify(LABS.map((l) => l.id)));
-  check('(q-a) Lab 1 có đúng 1 điện trở 220Ω (R0 @i45) + 1 LED đỏ (LED0 @i52) + thạch anh 4MHz (X0 @a34) + 2 tụ gốm 22pF (C0 @i10, C1 @i16)',
+  check('(q-a) Lab 1 có đúng 1 điện trở 220Ω (R0 @i45) + 1 LED đỏ (LED0 @i52) + thạch anh 4MHz (X0 @i34) + 2 tụ gốm 22pF (C0 @i10, C1 @i16)',
     lab.components.length === 5
     && lab.components[0].id === 'R0' && lab.components[0].type === 'resistor' && lab.components[0].anchor === 'i45' && lab.components[0].props.value === 220
     && lab.components[1].id === 'LED0' && lab.components[1].type === 'led' && lab.components[1].anchor === 'i52' && lab.components[1].props.color === '#DC2626'
-    && lab.components[2].id === 'X0' && lab.components[2].type === 'crystal' && lab.components[2].anchor === 'a34' && lab.components[2].props.freq === 4000000
+    && lab.components[2].id === 'X0' && lab.components[2].type === 'crystal' && lab.components[2].anchor === 'i34' && lab.components[2].props.freq === 4000000
     && lab.components[3].id === 'C0' && lab.components[3].type === 'capacitor' && lab.components[3].anchor === 'i10' && lab.components[3].props.value === 22
     && lab.components[4].id === 'C1' && lab.components[4].type === 'capacitor' && lab.components[4].anchor === 'i16' && lab.components[4].props.value === 22, JSON.stringify(lab.components));
   check('(q-a) Lab 1 có đúng 7 dây: 3 dây LED (RB0->điện trở, điện trở->anode LED, cathode LED->GND) + 4 dây dao động (2 tụ về OSC1/OSC2 + 2 tụ về GND)',
     lab.wires.length === 7
-    && lab.wires[0].a === 'i29' && lab.wires[0].b === 'j45'
+    && lab.wires[0].a === 'a29' && lab.wires[0].b === 'j45'
     && lab.wires[1].a === 'j49' && lab.wires[1].b === 'j52'
     && lab.wires[2].a === 'j53' && lab.wires[2].b === 'B-50'
-    && lab.wires[3].a === 'j14' && lab.wires[3].b === 'c34'
+    && lab.wires[3].a === 'j14' && lab.wires[3].b === 'g34'
     && lab.wires[4].a === 'j10' && lab.wires[4].b === 'B-10'
-    && lab.wires[5].a === 'j20' && lab.wires[5].b === 'c35'
+    && lab.wires[5].a === 'j20' && lab.wires[5].b === 'g35'
     && lab.wires[6].a === 'j16' && lab.wires[6].b === 'B-16', JSON.stringify(lab.wires));
 }
 // (q-b) buildLabState cho ra state hợp lệ: chip + nguồn + dây nguồn + R0 + LED0 + 3 dây lab
@@ -2663,14 +2663,16 @@ const SLEEP_PROG = `    ORG 0
       return meterReadings(state, cpu).voltmeters[0].volts === 0;
     })(), '');
   // (v-g) Đồng hồ đo chế độ A nối tiếp chỉ R 1kΩ với PSU 5V: I = 5/1000 = 5mA.
+  // Đồng hồ đặt ở cột 42 (ngoài vùng chân PIC 22–41): cột 30 bị dây nguồn
+  // mặc định W3 (VDD, b30->T+30) chiếm strip sau khi đảo chiều chân PIC.
   check('(v-g) đồng hồ đo chế độ A + R 1kΩ + PSU 5V (T+ -> R -> AM -> T-): đúng 5mA',
     (() => {
       const st = defaultBenchState(830);
       st.components.push({ id: 'R1', type: 'resistor', anchor: 'a20', rot: 0, props: { value: 1000 } });
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a30', rot: 0, props: { mode: 'A' } });
+      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a42', rot: 0, props: { mode: 'A' } });
       st.wires.push({ id: 'T-A1', a: 'b20', b: 'T+20', color: '#DC2626' });
-      st.wires.push({ id: 'T-A2', a: 'b24', b: 'b30', color: '#DC2626' });
-      st.wires.push({ id: 'T-A3', a: 'b34', b: 'T-34', color: '#0F172A' });
+      st.wires.push({ id: 'T-A2', a: 'b24', b: 'b42', color: '#DC2626' });
+      st.wires.push({ id: 'T-A3', a: 'b46', b: 'T-46', color: '#0F172A' });
       const a = meterReadings(st, createCPU()).ammeters[0].amps;
       return approx(a, 0.005, 0.0002);
     })(), '');
@@ -2689,10 +2691,10 @@ const SLEEP_PROG = `    ORG 0
       st.wires.push({ id: 'T-V8', a: 'b10', b: 'T+10', color: '#DC2626' });
       st.wires.push({ id: 'T-V9', a: 'b14', b: 'T-10', color: '#0F172A' });
       st.components.push({ id: 'R1', type: 'resistor', anchor: 'a20', rot: 0, props: { value: 1000 } });
-      st.components.push({ id: 'MM1', type: 'multimeter', anchor: 'a30', rot: 0, props: { mode: 'A' } });
+      st.components.push({ id: 'MM1', type: 'multimeter', anchor: 'a42', rot: 0, props: { mode: 'A' } });
       st.wires.push({ id: 'T-A4', a: 'b20', b: 'T+20', color: '#DC2626' });
-      st.wires.push({ id: 'T-A5', a: 'b24', b: 'b30', color: '#DC2626' });
-      st.wires.push({ id: 'T-A6', a: 'b34', b: 'T-34', color: '#0F172A' });
+      st.wires.push({ id: 'T-A5', a: 'b24', b: 'b42', color: '#DC2626' });
+      st.wires.push({ id: 'T-A6', a: 'b46', b: 'T-46', color: '#0F172A' });
       const r = meterReadings(st, createCPU());
       return r.voltmeters[0].volts === 12 && approx(r.ammeters[0].amps, 0.012, 0.0002);
     })(), '');
@@ -2709,7 +2711,7 @@ const SLEEP_PROG = `    ORG 0
     (() => {
       const st = defaultBenchState(830);
       st.components.push({ id: 'R1', type: 'resistor', anchor: 'a20', rot: 0, props: { value: 1000 } });
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a30', rot: 0, props: { mode: 'A' } });
+      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a42', rot: 0, props: { mode: 'A' } });
       const { ok, nodeVoltage, branchCurrent, nets } = solveCircuit(st, createCPU());
       return ok === true
         && nodeVoltage.get(nets.nodeOfTerm('R1', 'L1')) === null
@@ -3162,25 +3164,25 @@ WAIT_EE
     && lab.desc.includes('RS→RE0') && lab.desc.includes('D7→RD7') && lab.desc.includes('RB1')
     && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
     lab ? lab.id : 'thieu LABS[1]');
-  check('(y-a) Lab 2 có đúng 1 điện trở 220Ω (R1 @s45) + 1 LED xanh lá (LED1 @s52) + 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @f53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36)',
+  check('(y-a) Lab 2 có đúng 1 điện trở 220Ω (R1 @s45) + 1 LED xanh lá (LED1 @s52) + 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @n53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36)',
     lab.components.length === 6
     && lab.components[0].id === 'R1' && lab.components[0].type === 'resistor' && lab.components[0].anchor === 's45' && lab.components[0].props.value === 220
     && lab.components[1].id === 'LED1' && lab.components[1].type === 'led' && lab.components[1].anchor === 's52' && lab.components[1].props.color === '#059669'
     && lab.components[2].id === 'LCD1' && lab.components[2].type === 'lcd' && lab.components[2].anchor === 'a77'
-    && lab.components[3].id === 'X0' && lab.components[3].type === 'crystal' && lab.components[3].anchor === 'f53' && lab.components[3].props.freq === 4000000
+    && lab.components[3].id === 'X0' && lab.components[3].type === 'crystal' && lab.components[3].anchor === 'n53' && lab.components[3].props.freq === 4000000
     && lab.components[4].id === 'C0' && lab.components[4].type === 'capacitor' && lab.components[4].anchor === 'n30' && lab.components[4].props.value === 22
     && lab.components[5].id === 'C1' && lab.components[5].type === 'capacitor' && lab.components[5].anchor === 'n36' && lab.components[5].props.value === 22,
     JSON.stringify(lab.components));
   check('(y-a) Lab 2 có đúng 19 dây: 3 dây LED + 10 dây LCD (RS/E/D0–D7) + 2 dây nguồn LCD (VDD/VSS) + 4 dây dao động (2 tụ về OSC1/OSC2 + 2 tụ về GND)',
     lab.wires.length === 19
-    && lab.wires[0].a === 'n47' && lab.wires[0].b === 't45'
+    && lab.wires[0].a === 'f47' && lab.wires[0].b === 't45'
     && lab.wires[1].a === 't49' && lab.wires[1].b === 't52'
     && lab.wires[2].a === 't53' && lab.wires[2].b === 'B-53'
-    && lab.wires[3].a === 'b77' && lab.wires[3].b === 'f48'
-    && lab.wires[12].a === 'b86' && lab.wires[12].b === 'k51'
-    && lab.wires[13].a === 'o34' && lab.wires[13].b === 'h53'
+    && lab.wires[3].a === 'b77' && lab.wires[3].b === 'n48'
+    && lab.wires[12].a === 'b86' && lab.wires[12].b === 'i51'
+    && lab.wires[13].a === 'o34' && lab.wires[13].b === 'l53'
     && lab.wires[14].a === 'o30' && lab.wires[14].b === 'B-30'
-    && lab.wires[15].a === 'o40' && lab.wires[15].b === 'h54'
+    && lab.wires[15].a === 'o40' && lab.wires[15].b === 'l54'
     && lab.wires[16].a === 'o36' && lab.wires[16].b === 'B-36'
     && lab.wires[17].a === 'b76' && lab.wires[17].b === 'B+76'
     && lab.wires[18].a === 'b75' && lab.wires[18].b === 'B-75',
@@ -3401,11 +3403,11 @@ D1: DECFSZ CNT,F
     && lab.desc.includes('220Ω')
     && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
     lab ? lab.id : 'thieu LABS[2]');
-  check('(bb-a) Lab 3 có đúng 2 LED 7 thanh (SEG0 @a10, SEG1 @a16) + thạch anh 4MHz (X0 @f53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36) + 16 điện trở 220Ω (R0–R7, R10–R17)',
+  check('(bb-a) Lab 3 có đúng 2 LED 7 thanh (SEG0 @a10, SEG1 @a16) + thạch anh 4MHz (X0 @n53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36) + 16 điện trở 220Ω (R0–R7, R10–R17)',
     lab.components.length === 21
     && lab.components[0].id === 'SEG0' && lab.components[0].type === 'sevenseg' && lab.components[0].anchor === 'a10' && lab.components[0].props.common === 'cathode'
     && lab.components[1].id === 'SEG1' && lab.components[1].type === 'sevenseg' && lab.components[1].anchor === 'a16' && lab.components[1].props.common === 'cathode'
-    && lab.components[2].id === 'X0' && lab.components[2].type === 'crystal' && lab.components[2].anchor === 'f53' && lab.components[2].props.freq === 4000000
+    && lab.components[2].id === 'X0' && lab.components[2].type === 'crystal' && lab.components[2].anchor === 'n53' && lab.components[2].props.freq === 4000000
     && lab.components[3].id === 'C0' && lab.components[3].type === 'capacitor' && lab.components[3].anchor === 'n30' && lab.components[3].props.value === 22
     && lab.components[4].id === 'C1' && lab.components[4].type === 'capacitor' && lab.components[4].anchor === 'n36' && lab.components[4].props.value === 22
     && ['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R10', 'R11', 'R12', 'R13', 'R14', 'R15', 'R16', 'R17'].every((id, i) =>
@@ -3416,18 +3418,18 @@ D1: DECFSZ CNT,F
     JSON.stringify(lab.components.slice(5).map((c) => c.id + '@' + c.anchor)));
   check('(bb-a) Lab 3 có đúng 38 dây: mỗi đoạn 2 dây qua điện trở (16×2) + 2 COM + 4 dây dao động',
     lab.wires.length === 38
-    && lab.wires[0].a === 'f59' && lab.wires[0].b === 'i21'   // RD0 -> R0.L1 (strip h21/i21)
+    && lab.wires[0].a === 'n59' && lab.wires[0].b === 'i21'   // RD0 -> R0.L1 (strip h21/i21)
     && lab.wires[1].a === 'i25' && lab.wires[1].b === 'b10'   // R0.L2 -> SEG0.a
-    && lab.wires[14].a === 'k51' && lab.wires[14].b === 'i34' // RD7 -> R7.L1 (strip j34/i34)
+    && lab.wires[14].a === 'i51' && lab.wires[14].b === 'i34' // RD7 -> R7.L1 (strip j34/i34)
     && lab.wires[15].a === 'i38' && lab.wires[15].b === 'b14' // R7.L2 -> SEG0.dp
     && lab.wires[16].a === 'g13' && lab.wires[16].b === 'B-13'  // SEG0.COM -> GND
-    && lab.wires[17].a === 'k48' && lab.wires[17].b === 'q21' // RB0 -> R10.L1 (strip p21/q21)
-    && lab.wires[31].a === 'k41' && lab.wires[31].b === 's34' // RB7 -> R17.L1 (strip r34/s34)
+    && lab.wires[17].a === 'i48' && lab.wires[17].b === 'q21' // RB0 -> R10.L1 (strip p21/q21)
+    && lab.wires[31].a === 'i41' && lab.wires[31].b === 's34' // RB7 -> R17.L1 (strip r34/s34)
     && lab.wires[32].a === 's38' && lab.wires[32].b === 'b20' // R17.L2 -> SEG1.dp
     && lab.wires[33].a === 'g19' && lab.wires[33].b === 'B-19' // SEG1.COM -> GND
-    && lab.wires[34].a === 'o34' && lab.wires[34].b === 'h53' // C0 -> OSC1
+    && lab.wires[34].a === 'o34' && lab.wires[34].b === 'l53' // C0 -> OSC1
     && lab.wires[35].a === 'o30' && lab.wires[35].b === 'B-30' // C0 -> GND
-    && lab.wires[36].a === 'o40' && lab.wires[36].b === 'h54' // C1 -> OSC2
+    && lab.wires[36].a === 'o40' && lab.wires[36].b === 'l54' // C1 -> OSC2
     && lab.wires[37].a === 'o36' && lab.wires[37].b === 'B-36', // C1 -> GND
     JSON.stringify(lab.wires.map((w) => w.a + '->' + w.b)));
 }
@@ -3609,20 +3611,20 @@ D1: DECFSZ CNT,F
     && lab.desc.includes('RS→RE0') && lab.desc.includes('D7→RD7') && lab.desc.includes('thạch anh')
     && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
     lab ? lab.id : 'thieu LABS[3]');
-  check('(bc-a) Lab 4 có đúng 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @f53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36), không LED',
+  check('(bc-a) Lab 4 có đúng 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @n53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36), không LED',
     lab.components.length === 4
     && lab.components[0].id === 'LCD1' && lab.components[0].type === 'lcd' && lab.components[0].anchor === 'a77'
-    && lab.components[1].id === 'X0' && lab.components[1].type === 'crystal' && lab.components[1].anchor === 'f53' && lab.components[1].props.freq === 4000000
+    && lab.components[1].id === 'X0' && lab.components[1].type === 'crystal' && lab.components[1].anchor === 'n53' && lab.components[1].props.freq === 4000000
     && lab.components[2].id === 'C0' && lab.components[2].type === 'capacitor' && lab.components[2].anchor === 'n30' && lab.components[2].props.value === 22
     && lab.components[3].id === 'C1' && lab.components[3].type === 'capacitor' && lab.components[3].anchor === 'n36' && lab.components[3].props.value === 22,
     JSON.stringify(lab.components));
   check('(bc-a) Lab 4 có đúng 16 dây: 10 dây LCD (RS/E/D0–D7) + 2 dây nguồn LCD (VDD/VSS) + 4 dây dao động',
     lab.wires.length === 16
-    && lab.wires[0].a === 'b77' && lab.wires[0].b === 'f48'   // LCD.RS -> RE0
-    && lab.wires[9].a === 'b86' && lab.wires[9].b === 'k51'   // LCD.D7 -> RD7
-    && lab.wires[10].a === 'o34' && lab.wires[10].b === 'h53' // C0 -> OSC1
+    && lab.wires[0].a === 'b77' && lab.wires[0].b === 'n48'   // LCD.RS -> RE0
+    && lab.wires[9].a === 'b86' && lab.wires[9].b === 'i51'   // LCD.D7 -> RD7
+    && lab.wires[10].a === 'o34' && lab.wires[10].b === 'l53' // C0 -> OSC1
     && lab.wires[11].a === 'o30' && lab.wires[11].b === 'B-30' // C0 -> GND
-    && lab.wires[12].a === 'o40' && lab.wires[12].b === 'h54' // C1 -> OSC2
+    && lab.wires[12].a === 'o40' && lab.wires[12].b === 'l54' // C1 -> OSC2
     && lab.wires[13].a === 'o36' && lab.wires[13].b === 'B-36' // C1 -> GND
     && lab.wires[14].a === 'b76' && lab.wires[14].b === 'B+76' // LCD.VDD -> +5V
     && lab.wires[15].a === 'b75' && lab.wires[15].b === 'B-75', // LCD.VSS -> GND
@@ -3710,18 +3712,18 @@ D1: DECFSZ CNT,F
     && lab.desc.includes('RS→RE0') && lab.desc.includes('D7→RD7') && lab.desc.includes('thạch anh')
     && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
     lab ? lab.id : 'thieu LABS[4]');
-  check('(bd-a) Lab 5 có đúng 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @f53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36)',
+  check('(bd-a) Lab 5 có đúng 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @n53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36)',
     lab.components.length === 4
     && lab.components[0].id === 'LCD1' && lab.components[0].type === 'lcd' && lab.components[0].anchor === 'a77'
-    && lab.components[1].id === 'X0' && lab.components[1].type === 'crystal' && lab.components[1].anchor === 'f53' && lab.components[1].props.freq === 4000000
+    && lab.components[1].id === 'X0' && lab.components[1].type === 'crystal' && lab.components[1].anchor === 'n53' && lab.components[1].props.freq === 4000000
     && lab.components[2].id === 'C0' && lab.components[2].type === 'capacitor' && lab.components[2].anchor === 'n30' && lab.components[2].props.value === 22
     && lab.components[3].id === 'C1' && lab.components[3].type === 'capacitor' && lab.components[3].anchor === 'n36' && lab.components[3].props.value === 22,
     JSON.stringify(lab.components));
   check('(bd-a) Lab 5 có đúng 16 dây: 10 dây LCD (RS/E/D0–D7) + 2 dây nguồn LCD (VDD/VSS) + 4 dây dao động',
     lab.wires.length === 16
-    && lab.wires[0].a === 'b77' && lab.wires[0].b === 'f48'
-    && lab.wires[9].a === 'b86' && lab.wires[9].b === 'k51'
-    && lab.wires[10].a === 'o34' && lab.wires[10].b === 'h53'
+    && lab.wires[0].a === 'b77' && lab.wires[0].b === 'n48'
+    && lab.wires[9].a === 'b86' && lab.wires[9].b === 'i51'
+    && lab.wires[10].a === 'o34' && lab.wires[10].b === 'l53'
     && lab.wires[13].a === 'o36' && lab.wires[13].b === 'B-36'
     && lab.wires[14].a === 'b76' && lab.wires[14].b === 'B+76'
     && lab.wires[15].a === 'b75' && lab.wires[15].b === 'B-75',
@@ -3799,25 +3801,25 @@ D1: DECFSZ CNT,F
     && lab.desc.includes('RB0') && lab.desc.includes('RB1') && lab.desc.includes('RS→RE0') && lab.desc.includes('D7→RD7') && lab.desc.includes('thạch anh')
     && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
     lab ? lab.id : 'thieu LABS[5]');
-  check('(be-a) Lab 6 có đúng 1 điện trở 220Ω (R1 @s45) + 1 LED xanh lá (LED1 @s52) + 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @f53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36) + 1 nút nhấn (BTN0 @p60)',
+  check('(be-a) Lab 6 có đúng 1 điện trở 220Ω (R1 @s45) + 1 LED xanh lá (LED1 @s52) + 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @n53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36) + 1 nút nhấn (BTN0 @p60)',
     lab.components.length === 7
     && lab.components[0].id === 'R1' && lab.components[0].type === 'resistor' && lab.components[0].anchor === 's45' && lab.components[0].props.value === 220
     && lab.components[1].id === 'LED1' && lab.components[1].type === 'led' && lab.components[1].anchor === 's52' && lab.components[1].props.color === '#059669'
     && lab.components[2].id === 'LCD1' && lab.components[2].type === 'lcd' && lab.components[2].anchor === 'a77'
-    && lab.components[3].id === 'X0' && lab.components[3].type === 'crystal' && lab.components[3].anchor === 'f53' && lab.components[3].props.freq === 4000000
+    && lab.components[3].id === 'X0' && lab.components[3].type === 'crystal' && lab.components[3].anchor === 'n53' && lab.components[3].props.freq === 4000000
     && lab.components[4].id === 'C0' && lab.components[4].type === 'capacitor' && lab.components[4].anchor === 'n30' && lab.components[4].props.value === 22
     && lab.components[5].id === 'C1' && lab.components[5].type === 'capacitor' && lab.components[5].anchor === 'n36' && lab.components[5].props.value === 22
     && lab.components[6].id === 'BTN0' && lab.components[6].type === 'button' && lab.components[6].anchor === 'p60',
     JSON.stringify(lab.components));
   check('(be-a) Lab 6 có đúng 21 dây: 3 dây LED + 10 dây LCD + 2 dây nút + 2 dây nguồn LCD (VDD/VSS) + 4 dây dao động',
     lab.wires.length === 21
-    && lab.wires[0].a === 'n47' && lab.wires[0].b === 't45'   // RB1 -> R1
+    && lab.wires[0].a === 'f47' && lab.wires[0].b === 't45'   // RB1 -> R1
     && lab.wires[2].a === 't53' && lab.wires[2].b === 'B-53'  // LED cathode -> GND
-    && lab.wires[3].a === 'b77' && lab.wires[3].b === 'f48'   // LCD.RS -> RE0
-    && lab.wires[12].a === 'b86' && lab.wires[12].b === 'k51' // LCD.D7 -> RD7
-    && lab.wires[13].a === 'q60' && lab.wires[13].b === 'k48' // nút T1 -> RB0
+    && lab.wires[3].a === 'b77' && lab.wires[3].b === 'n48'   // LCD.RS -> RE0
+    && lab.wires[12].a === 'b86' && lab.wires[12].b === 'i51' // LCD.D7 -> RD7
+    && lab.wires[13].a === 'q60' && lab.wires[13].b === 'i48' // nút T1 -> RB0
     && lab.wires[14].a === 'q61' && lab.wires[14].b === 'B-61' // nút T2 -> GND
-    && lab.wires[15].a === 'o34' && lab.wires[15].b === 'h53' // C0 -> OSC1
+    && lab.wires[15].a === 'o34' && lab.wires[15].b === 'l53' // C0 -> OSC1
     && lab.wires[18].a === 'o36' && lab.wires[18].b === 'B-36' // C1 -> GND
     && lab.wires[19].a === 'b76' && lab.wires[19].b === 'B+76' // LCD.VDD -> +5V
     && lab.wires[20].a === 'b75' && lab.wires[20].b === 'B-75', // LCD.VSS -> GND
@@ -3917,22 +3919,22 @@ D1: DECFSZ CNT,F
     && lab.desc.includes('RS→RE0') && lab.desc.includes('D4→RD4') && lab.desc.includes('D7→RD7') && lab.desc.includes('D0–D3 không đấu') && lab.desc.includes('thạch anh')
     && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
     lab ? lab.id : 'thieu LABS[6]');
-  check('(bf-a) Lab 7 có đúng 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @f53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36)',
+  check('(bf-a) Lab 7 có đúng 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @n53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36)',
     lab.components.length === 4
     && lab.components[0].id === 'LCD1' && lab.components[0].type === 'lcd' && lab.components[0].anchor === 'a77'
-    && lab.components[1].id === 'X0' && lab.components[1].type === 'crystal' && lab.components[1].anchor === 'f53' && lab.components[1].props.freq === 4000000
+    && lab.components[1].id === 'X0' && lab.components[1].type === 'crystal' && lab.components[1].anchor === 'n53' && lab.components[1].props.freq === 4000000
     && lab.components[2].id === 'C0' && lab.components[2].type === 'capacitor' && lab.components[2].anchor === 'n30' && lab.components[2].props.value === 22
     && lab.components[3].id === 'C1' && lab.components[3].type === 'capacitor' && lab.components[3].anchor === 'n36' && lab.components[3].props.value === 22,
     JSON.stringify(lab.components));
   check('(bf-a) Lab 7 có đúng 12 dây: 6 dây LCD (RS/E/D4–D7, KHÔNG có D0–D3) + 2 dây nguồn LCD (VDD/VSS) + 4 dây dao động',
     lab.wires.length === 12
-    && lab.wires[0].a === 'b77' && lab.wires[0].b === 'f48'   // LCD.RS -> RE0
-    && lab.wires[1].a === 'b78' && lab.wires[1].b === 'f49'   // LCD.E -> RE1
-    && lab.wires[2].a === 'b83' && lab.wires[2].b === 'k54'   // LCD.D4 -> RD4
-    && lab.wires[3].a === 'b84' && lab.wires[3].b === 'k53'   // LCD.D5 -> RD5
-    && lab.wires[4].a === 'b85' && lab.wires[4].b === 'k52'   // LCD.D6 -> RD6
-    && lab.wires[5].a === 'b86' && lab.wires[5].b === 'k51'   // LCD.D7 -> RD7
-    && lab.wires[6].a === 'o34' && lab.wires[6].b === 'h53'   // C0 -> OSC1
+    && lab.wires[0].a === 'b77' && lab.wires[0].b === 'n48'   // LCD.RS -> RE0
+    && lab.wires[1].a === 'b78' && lab.wires[1].b === 'n49'   // LCD.E -> RE1
+    && lab.wires[2].a === 'b83' && lab.wires[2].b === 'i54'   // LCD.D4 -> RD4
+    && lab.wires[3].a === 'b84' && lab.wires[3].b === 'i53'   // LCD.D5 -> RD5
+    && lab.wires[4].a === 'b85' && lab.wires[4].b === 'i52'   // LCD.D6 -> RD6
+    && lab.wires[5].a === 'b86' && lab.wires[5].b === 'i51'   // LCD.D7 -> RD7
+    && lab.wires[6].a === 'o34' && lab.wires[6].b === 'l53'   // C0 -> OSC1
     && lab.wires[9].a === 'o36' && lab.wires[9].b === 'B-36' // C1 -> GND
     && lab.wires[10].a === 'b76' && lab.wires[10].b === 'B+76' // LCD.VDD -> +5V
     && lab.wires[11].a === 'b75' && lab.wires[11].b === 'B-75', // LCD.VSS -> GND
@@ -4011,29 +4013,29 @@ D1: DECFSZ CNT,F
     && lab.desc.includes('RC2') && lab.desc.includes('RB0') && lab.desc.includes('RB1') && lab.desc.includes('RS→RE0') && lab.desc.includes('D7→RD7') && lab.desc.includes('thạch anh')
     && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
     lab ? lab.id : 'thieu LABS[7]');
-  check('(bg-a) Lab 8 có đúng 2 nút (BTN0 @s45, BTN1 @s52) + 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @f53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36) + 1 động cơ DC 100Ω (M0 @s70, ĐỨNG CUỐI danh sách)',
+  check('(bg-a) Lab 8 có đúng 2 nút (BTN0 @s45, BTN1 @s52) + 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @n53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36) + 1 động cơ DC 100Ω (M0 @s70, ĐỨNG CUỐI danh sách)',
     lab.components.length === 7
     && lab.components[0].id === 'BTN0' && lab.components[0].type === 'button' && lab.components[0].anchor === 's45'
     && lab.components[1].id === 'BTN1' && lab.components[1].type === 'button' && lab.components[1].anchor === 's52'
     && lab.components[2].id === 'LCD1' && lab.components[2].type === 'lcd' && lab.components[2].anchor === 'a77'
-    && lab.components[3].id === 'X0' && lab.components[3].type === 'crystal' && lab.components[3].anchor === 'f53' && lab.components[3].props.freq === 4000000
+    && lab.components[3].id === 'X0' && lab.components[3].type === 'crystal' && lab.components[3].anchor === 'n53' && lab.components[3].props.freq === 4000000
     && lab.components[4].id === 'C0' && lab.components[4].type === 'capacitor' && lab.components[4].anchor === 'n30' && lab.components[4].props.value === 22
     && lab.components[5].id === 'C1' && lab.components[5].type === 'capacitor' && lab.components[5].anchor === 'n36' && lab.components[5].props.value === 22
     && lab.components[6].id === 'M0' && lab.components[6].type === 'motor' && lab.components[6].anchor === 's70' && lab.components[6].props.value === 100,
     JSON.stringify(lab.components));
   check('(bg-a) Lab 8 có đúng 22 dây: 10 dây LCD + 2 dây nguồn LCD (VDD/VSS) + 4 dây dao động + 2 dây động cơ + 2 dây nút TĂNG + 2 dây nút GIẢM',
     lab.wires.length === 22
-    && lab.wires[0].a === 'b77' && lab.wires[0].b === 'f48'   // LCD.RS -> RE0
-    && lab.wires[9].a === 'b86' && lab.wires[9].b === 'k51'   // LCD.D7 -> RD7
+    && lab.wires[0].a === 'b77' && lab.wires[0].b === 'n48'   // LCD.RS -> RE0
+    && lab.wires[9].a === 'b86' && lab.wires[9].b === 'i51'   // LCD.D7 -> RD7
     && lab.wires[10].a === 'b76' && lab.wires[10].b === 'B+76' // LCD.VDD -> +5V
     && lab.wires[11].a === 'b75' && lab.wires[11].b === 'B-75' // LCD.VSS -> GND
-    && lab.wires[12].a === 'o34' && lab.wires[12].b === 'h53' // C0 -> OSC1
+    && lab.wires[12].a === 'o34' && lab.wires[12].b === 'l53' // C0 -> OSC1
     && lab.wires[15].a === 'o36' && lab.wires[15].b === 'B-36' // C1 -> GND
-    && lab.wires[16].a === 't70' && lab.wires[16].b === 'h57' // động cơ + -> RC2/CCP1
+    && lab.wires[16].a === 't70' && lab.wires[16].b === 'l57' // động cơ + -> RC2/CCP1
     && lab.wires[17].a === 't71' && lab.wires[17].b === 'B-71' // động cơ - -> GND
-    && lab.wires[18].a === 't45' && lab.wires[18].b === 'k48' // nút TĂNG T1 -> RB0
+    && lab.wires[18].a === 't45' && lab.wires[18].b === 'i48' // nút TĂNG T1 -> RB0
     && lab.wires[19].a === 't46' && lab.wires[19].b === 'B-46' // nút TĂNG T2 -> GND
-    && lab.wires[20].a === 't52' && lab.wires[20].b === 'k47' // nút GIẢM T1 -> RB1
+    && lab.wires[20].a === 't52' && lab.wires[20].b === 'i47' // nút GIẢM T1 -> RB1
     && lab.wires[21].a === 't53' && lab.wires[21].b === 'B-53', // nút GIẢM T2 -> GND
     JSON.stringify(lab.wires.map((w) => w.a + '->' + w.b)));
 }
@@ -4204,13 +4206,15 @@ D1: DECFSZ CNT,F
 {
   const approx = (v, target, tol) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v - target) <= tol;
   // Mạch dùng chung: PSU 5V -> R 1kΩ -> đồng hồ đo -> T- (nối tiếp).
+  // Đồng hồ ở cột 42 (ngoài vùng chân PIC 22–41): cột 30 bị dây nguồn
+  // mặc định W3 (VDD, b30->T+30) chiếm strip sau khi đảo chiều chân PIC.
   const seriesState = (mode) => {
     const st = defaultBenchState(830);
     st.components.push({ id: 'R1', type: 'resistor', anchor: 'a20', rot: 0, props: { value: 1000 } });
-    st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a30', rot: 0, props: { mode } });
+    st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a42', rot: 0, props: { mode } });
     st.wires.push({ id: 'T-Z1', a: 'b20', b: 'T+20', color: '#DC2626' });
-    st.wires.push({ id: 'T-Z2', a: 'b24', b: 'b30', color: '#DC2626' });
-    st.wires.push({ id: 'T-Z3', a: 'b34', b: 'T-34', color: '#0F172A' });
+    st.wires.push({ id: 'T-Z2', a: 'b24', b: 'b42', color: '#DC2626' });
+    st.wires.push({ id: 'T-Z3', a: 'b46', b: 'T-46', color: '#0F172A' });
     return st;
   };
   // (z-a) Cùng 1 mạch nối tiếp R 1kΩ: mode V đọc 5V (hở mạch nên không
@@ -4266,12 +4270,12 @@ D1: DECFSZ CNT,F
       const raw = defaultBenchState(830);
       raw.components.push({ id: 'VM0', type: 'voltmeter', anchor: 'a10', rot: 0, props: {} });
       raw.components.push({ id: 'R1', type: 'resistor', anchor: 'a20', rot: 0, props: { value: 1000 } });
-      raw.components.push({ id: 'AM0', type: 'ammeter', anchor: 'a30', rot: 0, props: {} });
+      raw.components.push({ id: 'AM0', type: 'ammeter', anchor: 'a42', rot: 0, props: {} });
       raw.wires.push({ id: 'T-Z4', a: 'b10', b: 'T+10', color: '#DC2626' });
       raw.wires.push({ id: 'T-Z5', a: 'b14', b: 'T-10', color: '#0F172A' });
       raw.wires.push({ id: 'T-Z6', a: 'b20', b: 'T+20', color: '#DC2626' });
-      raw.wires.push({ id: 'T-Z7', a: 'b24', b: 'b30', color: '#DC2626' });
-      raw.wires.push({ id: 'T-Z8', a: 'b34', b: 'T-34', color: '#0F172A' });
+      raw.wires.push({ id: 'T-Z7', a: 'b24', b: 'b42', color: '#DC2626' });
+      raw.wires.push({ id: 'T-Z8', a: 'b46', b: 'T-46', color: '#0F172A' });
       const s = sanitizeState(raw);
       const r = meterReadings(s, createCPU());
       return r.voltmeters.length === 1 && r.voltmeters[0].id === 'VM0' && r.voltmeters[0].volts === 5
@@ -5338,13 +5342,13 @@ void main(){
 // CH1/CH2/GND ('OSC0.CH1'...), không còn chân cắm lỗ.
 {
   // Bàn Lab 1 + scope ngoài bàn: CH1 -> RB0, CH2 -> RB1, GND -> rail -.
-  // Dây nối thẳng strip của chân PIC (f29 = strip RB0, f28 = strip RB1)
+  // Dây nối thẳng strip của chân PIC (d29 = strip RB0, d28 = strip RB1)
   // vào cọc scope; GND nối rail B-50 vào cọc GND.
   const lab1WithScope = () => {
     const { state } = buildLabState(LABS[0]);
     state.components.push({ id: 'OSC0', type: 'oscilloscope', tx: 130, tz: -150, fixed: false, props: {} });
-    state.wires.push({ id: 'T-S1', a: 'f29', b: 'OSC0.CH1', color: '#DC2626' });
-    state.wires.push({ id: 'T-S2', a: 'f28', b: 'OSC0.CH2', color: '#DC2626' });
+    state.wires.push({ id: 'T-S1', a: 'd29', b: 'OSC0.CH1', color: '#DC2626' });
+    state.wires.push({ id: 'T-S2', a: 'd28', b: 'OSC0.CH2', color: '#DC2626' });
     state.wires.push({ id: 'T-S3', a: 'B-50', b: 'OSC0.GND', color: '#0F172A' });
     return state;
   };
@@ -5483,8 +5487,8 @@ void main(){
     (() => {
       const raw = defaultBenchState(830);
       raw.components.push({ id: 'OSC0', type: 'oscilloscope', anchor: 'a50', rot: 0, props: {} });
-      raw.wires.push({ id: 'T-S1', a: 'b50', b: 'f29', color: '#DC2626' });
-      raw.wires.push({ id: 'T-S2', a: 'b52', b: 'f28', color: '#DC2626' });
+      raw.wires.push({ id: 'T-S1', a: 'b50', b: 'd29', color: '#DC2626' });
+      raw.wires.push({ id: 'T-S2', a: 'b52', b: 'd28', color: '#DC2626' });
       raw.wires.push({ id: 'T-S3', a: 'b54', b: 'B-50', color: '#0F172A' });
       const st = sanitizeState(raw);
       const sc = st.components.find((c) => c.id === 'OSC0');
@@ -5492,7 +5496,7 @@ void main(){
       const wEnds = new Set(st.wires.flatMap((w) => [w.a, w.b]));
       if (!wEnds.has('OSC0.CH1') || !wEnds.has('OSC0.CH2') || !wEnds.has('OSC0.GND')) return false;
       if (st.wires.some((w) => ['b50', 'b52', 'b54'].includes(w.a) || ['b50', 'b52', 'b54'].includes(w.b))) return false;
-      if (!st.wires.some((w) => w.a === 'OSC0.CH1' && w.b === 'f29')) return false;
+      if (!st.wires.some((w) => w.a === 'OSC0.CH1' && w.b === 'd29')) return false;
       const cpu = createCPU();
       cpu.setWiring(resolvePeripherals(benchToNetlist(st)));
       cpu.writeFile(0x03, 0x20); cpu.writeFile(0x06, 0x00); // TRISB=0 (bank 1)
@@ -5715,10 +5719,10 @@ function sevenSegTestState(common) {
   st.components.push({ id: 'SEG0', type: 'sevenseg', anchor: 'a10', rot: 0, props: { common } });
   const segWire = [
     // [đoạn, lỗ kề strip đoạn, lỗ kề strip chân PIC, chân PIC]
-    ['a', 'b10', 'i29', 'RB0'], ['b', 'b11', 'i28', 'RB1'],
-    ['c', 'b12', 'i27', 'RB2'], ['d', 'b13', 'i26', 'RB3'],
-    ['e', 'g10', 'i25', 'RB4'], ['f', 'g11', 'i24', 'RB5'],
-    ['g', 'g12', 'i23', 'RB6'],
+    ['a', 'b10', 'a29', 'RB0'], ['b', 'b11', 'a28', 'RB1'],
+    ['c', 'b12', 'a27', 'RB2'], ['d', 'b13', 'a26', 'RB3'],
+    ['e', 'g10', 'a25', 'RB4'], ['f', 'g11', 'a24', 'RB5'],
+    ['g', 'g12', 'a23', 'RB6'],
   ];
   let n = 1;
   for (const [seg, ha, hb] of segWire) {
@@ -5824,9 +5828,9 @@ function cpuWithPortB(state, portB) {
   st2.components.push({ id: 'C0', type: 'capacitor', anchor: 'i10', rot: 0, props: { value: 22 } });
   st2.components.push({ id: 'LED0', type: 'led', anchor: 'i52', rot: 0, props: { color: '#DC2626' } });
   st2.components.push({ id: 'R0', type: 'resistor', anchor: 'i45', rot: 0, props: { value: 220 } });
-  st2.wires.push({ id: 'T1', a: 'j14', b: 'i29', color: '#2563EB' }); // tụ (strip i14) -> RB0 (strip h29)
+  st2.wires.push({ id: 'T1', a: 'j14', b: 'a29', color: '#2563EB' }); // tụ (strip i14) -> RB0 (strip b29)
   st2.wires.push({ id: 'T2', a: 'j10', b: 'B-10', color: '#0F172A' }); // tụ (strip i10) -> GND
-  st2.wires.push({ id: 'T3', a: 'i29', b: 'j45', color: '#DC2626' }); // RB0 -> điện trở
+  st2.wires.push({ id: 'T3', a: 'a29', b: 'j45', color: '#DC2626' }); // RB0 -> điện trở
   st2.wires.push({ id: 'T4', a: 'j49', b: 'j52', color: '#DC2626' }); // điện trở -> anode LED
   st2.wires.push({ id: 'T5', a: 'j53', b: 'B-50', color: '#0F172A' }); // cathode LED -> GND
   const warns2 = checkWiring(benchToNetlist(st2), null);
@@ -5958,19 +5962,19 @@ function cpuWithPortB(state, portB) {
 //   chạy qua CPU onTx/receiveChar, dây/cọc chỉ để mạch đầy đủ.
 {
   const approx = (v, target, tol) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v - target) <= tol;
-  // Bàn phím KP0 neo a10, nối hàng R0–R3 -> RB0–RB3 (h29/h28/h27/h26),
-  // cột C0–C3 -> RD0–RD3 (b40/b41/h41/h40).
+  // Bàn phím KP0 neo a10, nối hàng R0–R3 -> RB0–RB3 (b29/b28/b27/b26),
+  // cột C0–C3 -> RD0–RD3 (h40/h41/b41/b40).
   const keypadState = () => {
     const st = defaultBenchState(830);
     st.components.push({ id: 'KP0', type: 'keypad', anchor: 'a10', rot: 0, props: {} });
-    st.wires.push({ id: 'T-R0', a: 'a10', b: 'h29', color: '#DC2626' });
-    st.wires.push({ id: 'T-R1', a: 'a11', b: 'h28', color: '#DC2626' });
-    st.wires.push({ id: 'T-R2', a: 'a12', b: 'h27', color: '#DC2626' });
-    st.wires.push({ id: 'T-R3', a: 'a13', b: 'h26', color: '#DC2626' });
-    st.wires.push({ id: 'T-C0', a: 'f10', b: 'b40', color: '#2563EB' });
-    st.wires.push({ id: 'T-C1', a: 'f11', b: 'b41', color: '#2563EB' });
-    st.wires.push({ id: 'T-C2', a: 'f12', b: 'h41', color: '#2563EB' });
-    st.wires.push({ id: 'T-C3', a: 'f13', b: 'h40', color: '#2563EB' });
+    st.wires.push({ id: 'T-R0', a: 'a10', b: 'b29', color: '#DC2626' });
+    st.wires.push({ id: 'T-R1', a: 'a11', b: 'b28', color: '#DC2626' });
+    st.wires.push({ id: 'T-R2', a: 'a12', b: 'b27', color: '#DC2626' });
+    st.wires.push({ id: 'T-R3', a: 'a13', b: 'b26', color: '#DC2626' });
+    st.wires.push({ id: 'T-C0', a: 'f10', b: 'h40', color: '#2563EB' });
+    st.wires.push({ id: 'T-C1', a: 'f11', b: 'h41', color: '#2563EB' });
+    st.wires.push({ id: 'T-C2', a: 'f12', b: 'b41', color: '#2563EB' });
+    st.wires.push({ id: 'T-C3', a: 'f13', b: 'b40', color: '#2563EB' });
     return st;
   };
   // (be-a) Keypad: chân, đặt được, id/nhãn, bảng phím.
@@ -6061,7 +6065,7 @@ function cpuWithPortB(state, portB) {
     (() => {
       const st = defaultBenchState(830);
       st.components.push({ id: 'M0', type: 'motor', anchor: 'a10', rot: 0, props: { value: 100 } });
-      st.wires.push({ id: 'T-M1', a: 'a10', b: 'h29', color: '#DC2626' });
+      st.wires.push({ id: 'T-M1', a: 'a10', b: 'b29', color: '#DC2626' });
       st.wires.push({ id: 'T-M2', a: 'a11', b: 'B-11', color: '#0F172A' });
       const cpu = createCPU();
       const setRB0 = (high) => {
@@ -6083,7 +6087,7 @@ function cpuWithPortB(state, portB) {
     (() => {
       const st = defaultBenchState(830);
       st.components.push({ id: 'M0', type: 'motor', anchor: 'a10', rot: 0, props: { value: 100 } });
-      st.wires.push({ id: 'T-M1', a: 'a10', b: 'b38', color: '#DC2626' }); // RC2 (CCP1, pin 17)
+      st.wires.push({ id: 'T-M1', a: 'a10', b: 'h38', color: '#DC2626' }); // RC2 (CCP1, pin 17)
       st.wires.push({ id: 'T-M2', a: 'a11', b: 'B-11', color: '#0F172A' });
       const cpu = createCPU();
       cpu.loadProgram(assemble(`
@@ -6233,15 +6237,15 @@ void main() {
     st.wires.push({ id: 'T-P2', a: 'b12', b: 'T-10', color: '#0F172A' });
     return st;
   };
-  // Chiết áp -> R 220Ω -> LED -> GND, ampe kế nối tiếp (W=b11, R=a20/a24, LED=c30/c31, MM=a40/a44).
+  // Chiết áp -> R 220Ω -> LED -> GND, ampe kế nối tiếp (W=b11, R=a20/a24, LED=c42/c43, MM=a40/a44). LED dời sang cột 42 (ngoài vùng chân PIC 22–41): chân LED ở cột 30/31 chung strip với VDD/VSS (W3/W5) sau khi đảo chiều chân PIC.
   const potLedState = (pct) => {
     const st = potState(pct);
     st.components.push({ id: 'R0', type: 'resistor', anchor: 'a20', rot: 0, props: { value: 220 } });
-    st.components.push({ id: 'LED0', type: 'led', anchor: 'c30', rot: 0, props: { color: '#DC2626' } });
+    st.components.push({ id: 'LED0', type: 'led', anchor: 'c42', rot: 0, props: { color: '#DC2626' } });
     st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a40', rot: 0, props: { mode: 'A' } });
     st.wires.push({ id: 'T-A1', a: 'b11', b: 'b20', color: '#2563EB' });
-    st.wires.push({ id: 'T-A2', a: 'b24', b: 'b30', color: '#2563EB' });
-    st.wires.push({ id: 'T-A3', a: 'b31', b: 'b40', color: '#2563EB' });
+    st.wires.push({ id: 'T-A2', a: 'b24', b: 'b42', color: '#2563EB' });
+    st.wires.push({ id: 'T-A3', a: 'b43', b: 'b40', color: '#2563EB' });
     st.wires.push({ id: 'T-A4', a: 'b44', b: 'T-40', color: '#0F172A' });
     return st;
   };
@@ -6264,63 +6268,63 @@ void main() {
       return ledOnOf(st, cpu).find((s) => s.id === 'LED0').on === false
         && meterReadings(st, cpu).ammeters[0].amps === 0;
     })(), '');
-  // (p0-b) Đoạn a 7 thanh nối wiper 100%, COM -> GND: chỉ đoạn a SÁNG, dòng ≈ 0.3A.
+  // (p0-b) Đoạn a 7 thanh nối wiper 100%, COM -> GND: chỉ đoạn a SÁNG, dòng ≈ 0.3A. Chiết áp dời sang cột 42 (ngoài vùng chân PIC 22–41): wiper ở cột 31 chung strip với VSS (W5) sau khi đảo chiều chân PIC.
   check('(p0-b) đoạn a 7 thanh nối wiper 100%, COM->GND: chỉ a SÁNG, dòng ≈ 0.3A',
     (() => {
       const st = defaultBenchState(830);
-      st.components.push({ id: 'POT0', type: 'pot', anchor: 'a30', rot: 0, props: { pct: 100 } });
+      st.components.push({ id: 'POT0', type: 'pot', anchor: 'a42', rot: 0, props: { pct: 100 } });
       st.components.push({ id: 'SEG0', type: 'sevenseg', anchor: 'a10', rot: 0, props: { common: 'cathode' } });
-      st.wires.push({ id: 'T-B1', a: 'b30', b: 'T+30', color: '#DC2626' });
-      st.wires.push({ id: 'T-B2', a: 'b32', b: 'T-30', color: '#0F172A' });
-      st.wires.push({ id: 'T-B3', a: 'b31', b: 'b10', color: '#2563EB' });
+      st.wires.push({ id: 'T-B1', a: 'b42', b: 'T+42', color: '#DC2626' });
+      st.wires.push({ id: 'T-B2', a: 'b44', b: 'T-44', color: '#0F172A' });
+      st.wires.push({ id: 'T-B3', a: 'b43', b: 'b10', color: '#2563EB' });
       st.wires.push({ id: 'T-B4', a: 'g13', b: 'B-13', color: '#0F172A' });
       const cpu = createCPU();
       const seg = segOnOf(st, cpu).find((s) => s.id === 'SEG0');
       return seg && seg.on.a === true && ['b', 'c', 'd', 'e', 'f', 'g', 'dp'].every((t) => seg.on[t] === false)
         && approx(solveCircuit(st, cpu).branchCurrent.get('SEG0.a'), 0.3, 0.02);
     })(), '');
-  // (p0-c) Còi P -> wiper 100%, N -> GND: còi KÊU, dòng ≈ 22.7mA (5V/220Ω).
+  // (p0-c) Còi P -> wiper 100%, N -> GND: còi KÊU, dòng ≈ 22.7mA (5V/220Ω). Chiết áp dời sang cột 42 (ngoài vùng chân PIC 22–41): wiper ở cột 31 chung strip với VSS (W5) sau khi đảo chiều chân PIC.
   check('(p0-c) còi P->wiper 100%, N->GND: còi KÊU, dòng ≈ 22.7mA',
     (() => {
       const st = defaultBenchState(830);
-      st.components.push({ id: 'POT0', type: 'pot', anchor: 'a30', rot: 0, props: { pct: 100 } });
+      st.components.push({ id: 'POT0', type: 'pot', anchor: 'a42', rot: 0, props: { pct: 100 } });
       st.components.push({ id: 'BUZ0', type: 'buzzer', anchor: 'c10', rot: 0, props: {} });
-      st.wires.push({ id: 'T-C1', a: 'b30', b: 'T+30', color: '#DC2626' });
-      st.wires.push({ id: 'T-C2', a: 'b32', b: 'T-30', color: '#0F172A' });
-      st.wires.push({ id: 'T-C3', a: 'b31', b: 'b10', color: '#2563EB' });
+      st.wires.push({ id: 'T-C1', a: 'b42', b: 'T+42', color: '#DC2626' });
+      st.wires.push({ id: 'T-C2', a: 'b44', b: 'T-44', color: '#0F172A' });
+      st.wires.push({ id: 'T-C3', a: 'b43', b: 'b10', color: '#2563EB' });
       st.wires.push({ id: 'T-C4', a: 'b11', b: 'T-10', color: '#0F172A' });
       const cpu = createCPU();
       return buzOnOf(st, cpu).find((s) => s.id === 'BUZ0').on === true
         && approx(solveCircuit(st, cpu).branchCurrent.get('BUZ0'), 5 / 220, 0.001);
     })(), '');
-  // (p0-d) PSU+ -> MM(A) -> còi -> GND + vôn kế ngang còi: ≈ 22.7mA (không phải 0), ≈ 5V.
+  // (p0-d) PSU+ -> MM(A) -> còi -> GND + vôn kế ngang còi: ≈ 22.7mA (không phải 0), ≈ 5V. Đồng hồ V dời sang cột 42 (ngoài vùng chân PIC 22–41): chân P ở cột 30 chung strip với VDD (W3) sau khi đảo chiều chân PIC.
   check('(p0-d) PSU+ -> MM(A) -> còi -> GND: ampe kế ≈ 22.7mA, vôn kế ngang còi ≈ 5V',
     (() => {
       const st = defaultBenchState(830);
       st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a20', rot: 0, props: { mode: 'A' } });
       st.components.push({ id: 'BUZ0', type: 'buzzer', anchor: 'c10', rot: 0, props: {} });
-      st.components.push({ id: 'MM1', type: 'multimeter', anchor: 'a30', rot: 0, props: { mode: 'V' } });
+      st.components.push({ id: 'MM1', type: 'multimeter', anchor: 'a42', rot: 0, props: { mode: 'V' } });
       st.wires.push({ id: 'T-D1', a: 'b20', b: 'T+20', color: '#DC2626' });
       st.wires.push({ id: 'T-D2', a: 'b24', b: 'b10', color: '#2563EB' });
       st.wires.push({ id: 'T-D3', a: 'b11', b: 'T-10', color: '#0F172A' });
-      st.wires.push({ id: 'T-D4', a: 'b30', b: 'b10', color: '#2563EB' });
-      st.wires.push({ id: 'T-D5', a: 'b34', b: 'b11', color: '#2563EB' });
+      st.wires.push({ id: 'T-D4', a: 'b42', b: 'b10', color: '#2563EB' });
+      st.wires.push({ id: 'T-D5', a: 'b46', b: 'b11', color: '#2563EB' });
       const r = meterReadings(st, createCPU());
       return approx(r.ammeters.find((m) => m.id === 'MM0').amps, 5 / 220, 0.001)
         && approx(r.voltmeters.find((m) => m.id === 'MM1').volts, 5, 0.05);
     })(), '');
-  // (p0-e) PSU+ -> còi -> R 220Ω -> GND: điểm giữa ≈ 2.5V (cầu phân áp 220/220), dòng ≈ 11.36mA.
+  // (p0-e) PSU+ -> còi -> R 220Ω -> GND: điểm giữa ≈ 2.5V (cầu phân áp 220/220), dòng ≈ 11.36mA. Đồng hồ V dời sang cột 42 (ngoài vùng chân PIC 22–41): chân P ở cột 30 chung strip với VDD (W3) sau khi đảo chiều chân PIC.
   check('(p0-e) PSU+ -> còi -> R220 -> GND: điểm giữa ≈ 2.5V, dòng qua còi ≈ 11.36mA',
     (() => {
       const st = defaultBenchState(830);
       st.components.push({ id: 'BUZ0', type: 'buzzer', anchor: 'c10', rot: 0, props: {} });
       st.components.push({ id: 'R0', type: 'resistor', anchor: 'a20', rot: 0, props: { value: 220 } });
-      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a30', rot: 0, props: { mode: 'V' } });
+      st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a42', rot: 0, props: { mode: 'V' } });
       st.wires.push({ id: 'T-E1', a: 'b10', b: 'T+10', color: '#DC2626' });
       st.wires.push({ id: 'T-E2', a: 'b11', b: 'b20', color: '#2563EB' });
       st.wires.push({ id: 'T-E3', a: 'b24', b: 'T-20', color: '#0F172A' });
-      st.wires.push({ id: 'T-E4', a: 'b30', b: 'b11', color: '#2563EB' });
-      st.wires.push({ id: 'T-E5', a: 'b34', b: 'T-30', color: '#0F172A' });
+      st.wires.push({ id: 'T-E4', a: 'b42', b: 'b11', color: '#2563EB' });
+      st.wires.push({ id: 'T-E5', a: 'b46', b: 'T-46', color: '#0F172A' });
       const cpu = createCPU();
       return approx(meterReadings(st, cpu).voltmeters[0].volts, 2.5, 0.05)
         && approx(solveCircuit(st, cpu).branchCurrent.get('BUZ0'), 5 / 440, 0.0005);
@@ -6354,13 +6358,13 @@ function setTrisLatch(cpu, port, trisVal, latchVal) {
 const PIN_HOLE = new Map(picLegs(830).map((l) => [l.pin, l.hole]));
 const RA0_HOLE = PIN_HOLE.get(2), RB0_HOLE = PIN_HOLE.get(33);
 const RB1_HOLE = PIN_HOLE.get(34), RB2_HOLE = PIN_HOLE.get(35);
-function dividerState(r1, r2) { // cầu phân áp R1 (VCC->mid) + R2 (mid->GND), mid -> RA0
+function dividerState(r1, r2) { // cầu phân áp R1 (VCC->mid) + R2 (mid->GND), mid -> RA0. Divider dời sang cột 42/50 (ngoài vùng chân PIC 22–41): R2 ở cột 30 chung strip với VDD (W3) sau khi đảo chiều chân PIC.
   const st = defaultBenchState(830);
-  st.components.push({ id: 'R1', type: 'resistor', anchor: 'a20', rot: 0, props: { value: r1 } });
-  st.components.push({ id: 'R2', type: 'resistor', anchor: 'a30', rot: 0, props: { value: r2 } });
+  st.components.push({ id: 'R1', type: 'resistor', anchor: 'a42', rot: 0, props: { value: r1 } });
+  st.components.push({ id: 'R2', type: 'resistor', anchor: 'a50', rot: 0, props: { value: r2 } });
   let n = 100;
   const w = (a, b) => st.wires.push({ id: 'W' + (n++), a, b });
-  w('b20', 'T+20'); w('b24', 'b30'); w('b34', 'T-34'); w(RA0_HOLE, 'b24');
+  w('b42', 'T+42'); w('b46', 'b50'); w('b54', 'T-50'); w(RA0_HOLE, 'b46');
   return st;
 }
 function wireState(a, b) {
@@ -6536,22 +6540,22 @@ function wireState(a, b) {
 // (p1-7b) Board 830: thạch anh trên strip OSC -> có xung; lệch strip -> null
 {
   const on = defaultBenchState(830);
-  on.components.push({ id: 'X0', type: 'crystal', anchor: 'a34', rot: 0, props: { freq: 4000000 } });
+  on.components.push({ id: 'X0', type: 'crystal', anchor: 'i34', rot: 0, props: { freq: 4000000 } });
   const off = defaultBenchState(830);
   off.components.push({ id: 'X0', type: 'crystal', anchor: 'a10', rot: 0, props: { freq: 4000000 } });
   const off20 = defaultBenchState(830);
   off20.components.push({ id: 'X0', type: 'crystal', anchor: 'a10', rot: 0, props: { freq: 20000000 } });
-  check('(p1-7b) crystalFreq 830: a34 (strip OSC) -> 4000000; a10 (lệch strip) -> null (cả 4MHz lẫn 20MHz)',
+  check('(p1-7b) crystalFreq 830: i34 (strip OSC) -> 4000000; a10 (lệch strip) -> null (cả 4MHz lẫn 20MHz)',
     crystalFreq(on) === 4000000 && crystalFreq(off) === null && crystalFreq(off20) === null,
     `on=${crystalFreq(on)} off=${crystalFreq(off)} off20=${crystalFreq(off20)}`);
 }
-// (p1-7c) Board 100x20: thạch anh f53 (strip OSC g53/g54) -> có xung; f60 -> null
+// (p1-7c) Board 100x20: thạch anh n53 (strip OSC m53/m54) -> có xung; f60 -> null
 {
   const on = defaultBenchState({ cols: 100, rows: 20, rails: true });
-  on.components.push({ id: 'X0', type: 'crystal', anchor: 'f53', rot: 0, props: { freq: 4000000 } });
+  on.components.push({ id: 'X0', type: 'crystal', anchor: 'n53', rot: 0, props: { freq: 4000000 } });
   const off = defaultBenchState({ cols: 100, rows: 20, rails: true });
   off.components.push({ id: 'X0', type: 'crystal', anchor: 'f60', rot: 0, props: { freq: 8000000 } });
-  check('(p1-7c) crystalFreq 100x20: f53 (strip OSC) -> 4000000; f60 (lệch cột) -> null',
+  check('(p1-7c) crystalFreq 100x20: n53 (strip OSC) -> 4000000; f60 (lệch cột) -> null',
     crystalFreq(on) === 4000000 && crystalFreq(off) === null,
     `on=${crystalFreq(on)} off=${crystalFreq(off)}`);
 }
@@ -6569,10 +6573,10 @@ function wireState(a, b) {
 // xung; xoay 90° (rot 1, 2 chân cùng 1 strip) thì không.
 {
   const swap = defaultBenchState(830);
-  swap.components.push({ id: 'X0', type: 'crystal', anchor: 'a35', rot: 2, props: { freq: 4000000 } });
+  swap.components.push({ id: 'X0', type: 'crystal', anchor: 'i35', rot: 2, props: { freq: 4000000 } });
   const vert = defaultBenchState(830);
-  vert.components.push({ id: 'X0', type: 'crystal', anchor: 'a34', rot: 1, props: { freq: 4000000 } });
-  check('(p1-7e) crystalFreq: a35 rot2 (chân đổi nhau) -> 4000000; a34 rot1 (2 chân cùng strip) -> null',
+  vert.components.push({ id: 'X0', type: 'crystal', anchor: 'i34', rot: 1, props: { freq: 4000000 } });
+  check('(p1-7e) crystalFreq: i35 rot2 (chân đổi nhau) -> 4000000; i34 rot1 (2 chân cùng strip) -> null',
     crystalFreq(swap) === 4000000 && crystalFreq(vert) === null,
     `swap=${crystalFreq(swap)} vert=${crystalFreq(vert)}`);
 }
@@ -6608,7 +6612,7 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
 // Nhóm (p1-8)
 {
   const approx8 = (v, t, tol) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v - t) <= tol;
-  // Mạch: RB0 (lỗ h29, chân 33) -> LED0.A (a42) -> GND, vôn kế MM0 ngang LED.
+  // Mạch: RB0 (lỗ b29, chân 33) -> LED0.A (a42) -> GND, vôn kế MM0 ngang LED.
   // Board 830: 63 cột, rail chỉ tới cột 50 (T±51 không hợp lệ!).
   const ledState8 = () => {
     const st = defaultBenchState(830);
@@ -6616,7 +6620,7 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
     st.components.push({ id: 'MM0', type: 'multimeter', anchor: 'a45', rot: 0, props: { mode: 'V' } });
     let n = 300;
     const w = (a, b) => st.wires.push({ id: 'W' + (n++), a, b });
-    w('i29', 'b42'); // RB0 (strip h29) -> LED.A (strip a42)
+    w('b29', 'b42'); // RB0 (strip b29) -> LED.A (strip a42)
     w('b43', 'T-43'); // LED.K -> GND
     w('b45', 'b42'); // MM.P -> LED.A
     w('b49', 'b43'); // MM.N -> LED.K
@@ -6712,7 +6716,7 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
       // W1 nối sẵn MCLR về T+ nên phải bỏ W1 trước khi kéo MCLR về GND
       // (không thì nối tắt 2 rail).
       st.wires = st.wires.filter((w) => w.id !== 'W1');
-      st.wires.push({ id: 'W-MCLR', a: 'c22', b: 'T-22' }); // MCLR (b22) -> GND
+      st.wires.push({ id: 'W-MCLR', a: 'h22', b: 'T-22' }); // MCLR (h22) -> GND
       syncBench8(cpu, st);
       if (solveCircuit(st, cpu).mclrLow !== true) return false;
       const c1 = cpu.cycles;
@@ -6742,7 +6746,7 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
       if (!checkWiring(benchToNetlist(st12V)).some((w) => w.id === 'pic-nopower')) return false;
       const stMclr = ledState8();
       stMclr.wires = stMclr.wires.filter((w) => w.id !== 'W1');
-      stMclr.wires.push({ id: 'W-MCLR', a: 'c22', b: 'T-22' });
+      stMclr.wires.push({ id: 'W-MCLR', a: 'h22', b: 'T-22' });
       return checkWiring(benchToNetlist(stMclr)).some((w) => w.id === 'pic-mclr');
     })(), '');
 }
@@ -6754,8 +6758,8 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
   check('(p1-7) gỡ thạch anh giữa chừng: cycles dừng ngay, gắn lại thì chạy tiếp',
     (() => {
       const st = defaultBenchState(830);
-      st.components.push({ id: 'X0', type: 'crystal', anchor: 'a34', rot: 0, props: { freq: 4000000 } });
-      if (crystalFreq(st) !== 4000000) return false; // thạch anh nối đúng strip OSC1/OSC2 (b34/b35)
+      st.components.push({ id: 'X0', type: 'crystal', anchor: 'i34', rot: 0, props: { freq: 4000000 } });
+      if (crystalFreq(st) !== 4000000) return false; // thạch anh nối đúng strip OSC1/OSC2 (h34/h35)
       const cpu = createCPU();
       const runner = new ProgramRunner(cpu);
       if (!runner.loadAsm('LOOP\n GOTO LOOP').ok) return false;
@@ -6774,7 +6778,7 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
       cpu.step(); // step() trực tiếp cũng đóng băng khi clockHz=0
       if (cpu.cycles !== c1) return false;
       // Gắn lại thạch anh -> chạy tiếp.
-      st.components.push({ id: 'X0', type: 'crystal', anchor: 'a34', rot: 0, props: { freq: 4000000 } });
+      st.components.push({ id: 'X0', type: 'crystal', anchor: 'i34', rot: 0, props: { freq: 4000000 } });
       cpu.clockHz = crystalFreq(st);
       runner.tick(cyclesForElapsedMs(50, cpu.clockHz));
       return cpu.cycles > c1;
@@ -6842,7 +6846,7 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
   check('(p1-9) C0->RB0: cols[0]=RB0, rows[0] vẫn null khi nhấn',
     (() => {
       const st = ledCircuit9();
-      st.wires.push({ id: 'W-RB0', a: 'g52', b: 'i29' }); // KP.C0 -> RB0 (h29)
+      st.wires.push({ id: 'W-RB0', a: 'g52', b: 'b29' }); // KP.C0 -> RB0 (b29)
       const unpressed = resolvePeripherals(benchToNetlist(st));
       const pressed = resolvePeripherals(benchToNetlist(st), KP9);
       const kpU = unpressed.keypads.find((k) => k.id === 'KP0');
@@ -6906,7 +6910,7 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
 // benchToNetlist, resolvePeripherals, buzzerStates, solveCircuit — tất cả
 // đã import sẵn ở đầu test-pic16.mjs.
 // Quy ước lỗ/strip như các nhóm (l)/(i): còi ở c10 (P=c10, N=c11),
-// strip RB0 = h29, strip RB1 = h28, lỗ GND rail T-5, cọc nguồn PSU1.+.
+// strip RB0 = b29, strip RB1 = b28, lỗ GND rail T-5, cọc nguồn PSU1.+.
 
 // ===========================================================================
 // (p1-10) CÒI LOW-SIDE: P→VCC/N→RB0 và P→RB1/N→RB0 (issue 10)
@@ -6922,7 +6926,7 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
   const st = defaultBenchState();
   st.components.push({ id: 'BUZ0', type: 'buzzer', anchor: 'c10', rot: 0, props: {} });
   st.wires.push({ id: 'W10', a: 'PSU1.+', b: 'c10', color: '#DC2626' });
-  st.wires.push({ id: 'W11', a: 'c11', b: 'h29', color: '#2563EB' });
+  st.wires.push({ id: 'W11', a: 'c11', b: 'b29', color: '#2563EB' });
   const mapping = resolvePeripherals(benchToNetlist(st));
   check('(p1-10a) còi P→VCC/N→RB0: mapping ghi nPin=RB0, vccP=true, gnd=false',
     mapping.buzzers[0].nPin && mapping.buzzers[0].nPin.id === 'RB0'
@@ -6934,7 +6938,7 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
   const st = defaultBenchState();
   st.components.push({ id: 'BUZ0', type: 'buzzer', anchor: 'c10', rot: 0, props: {} });
   st.wires.push({ id: 'W10', a: 'PSU1.+', b: 'c10', color: '#DC2626' });
-  st.wires.push({ id: 'W11', a: 'c11', b: 'h29', color: '#2563EB' });
+  st.wires.push({ id: 'W11', a: 'c11', b: 'b29', color: '#2563EB' });
   const mapping = resolvePeripherals(benchToNetlist(st));
   const cpu = createCPU();
   cpu.setWiring(mapping);
@@ -6952,8 +6956,8 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
 {
   const st = defaultBenchState();
   st.components.push({ id: 'BUZ0', type: 'buzzer', anchor: 'c10', rot: 0, props: {} });
-  st.wires.push({ id: 'W10', a: 'c10', b: 'h28', color: '#2563EB' }); // P -> RB1
-  st.wires.push({ id: 'W11', a: 'c11', b: 'h29', color: '#2563EB' }); // N -> RB0
+  st.wires.push({ id: 'W10', a: 'c10', b: 'b28', color: '#2563EB' }); // P -> RB1
+  st.wires.push({ id: 'W11', a: 'c11', b: 'b29', color: '#2563EB' }); // N -> RB0
   const mapping = resolvePeripherals(benchToNetlist(st));
   const cpu = createCPU();
   cpu.setWiring(mapping);
@@ -6971,7 +6975,7 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
 {
   const st = defaultBenchState();
   st.components.push({ id: 'BUZ0', type: 'buzzer', anchor: 'c10', rot: 0, props: {} });
-  st.wires.push({ id: 'W10', a: 'c10', b: 'h28', color: '#2563EB' }); // P -> RB1
+  st.wires.push({ id: 'W10', a: 'c10', b: 'b28', color: '#2563EB' }); // P -> RB1
   st.wires.push({ id: 'W11', a: 'c11', b: 'T-5', color: '#0F172A' }); // N -> GND
   const mapping = resolvePeripherals(benchToNetlist(st));
   const cpu = createCPU();
@@ -6991,7 +6995,7 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
   const st = defaultBenchState();
   st.components.push({ id: 'BUZ0', type: 'buzzer', anchor: 'c10', rot: 0, props: {} });
   st.wires.push({ id: 'W10', a: 'PSU1.+', b: 'c10', color: '#DC2626' });
-  st.wires.push({ id: 'W11', a: 'c11', b: 'h29', color: '#2563EB' });
+  st.wires.push({ id: 'W11', a: 'c11', b: 'b29', color: '#2563EB' });
   const cpu = createCPU();
   cpu.writeFile(0x03, 0x20); // bank1: RP0=1
   cpu.writeFile(0x06, 0x00); // TRISB = 0 (ngõ ra)
@@ -7014,7 +7018,7 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
 // benchToNetlist, resolvePeripherals, applyButtonToCpu — tất cả đã import
 // sẵn ở đầu test-pic16.mjs.
 // Quy ước lỗ/strip như nhóm (i-c): nút ở c10 (T1=c10, T2=c11),
-// strip RB0 = h29, strip RB1 = h28, lỗ GND rail T-5, cọc nguồn PSU1.+.
+// strip RB0 = b29, strip RB1 = b28, lỗ GND rail T-5, cọc nguồn PSU1.+.
 
 // ===========================================================================
 // (p1-11) NÚT ACTIVE-HIGH + NÚT GIỮA 2 CHÂN PIC (issue 11)
@@ -7029,7 +7033,7 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
 {
   const st = defaultBenchState();
   st.components.push({ id: 'BTN0', type: 'button', anchor: 'c10', rot: 0, props: {} });
-  st.wires.push({ id: 'W10', a: 'c10', b: 'h29', color: '#2563EB' }); // T1 -> RB0
+  st.wires.push({ id: 'W10', a: 'c10', b: 'b29', color: '#2563EB' }); // T1 -> RB0
   st.wires.push({ id: 'W11', a: 'PSU1.+', b: 'c11', color: '#DC2626' }); // T2 -> VCC
   const mapping = resolvePeripherals(benchToNetlist(st));
   check('(p1-11a) nút RB0–VCC: mapping pin=RB0, otherLevel=1, idleLevel=0',
@@ -7041,7 +7045,7 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
 {
   const st = defaultBenchState();
   st.components.push({ id: 'BTN0', type: 'button', anchor: 'c10', rot: 0, props: {} });
-  st.wires.push({ id: 'W10', a: 'c10', b: 'h29', color: '#2563EB' }); // T1 -> RB0
+  st.wires.push({ id: 'W10', a: 'c10', b: 'b29', color: '#2563EB' }); // T1 -> RB0
   st.wires.push({ id: 'W11', a: 'PSU1.+', b: 'c11', color: '#DC2626' }); // T2 -> VCC
   const mapping = resolvePeripherals(benchToNetlist(st));
   const cpu = createCPU();
@@ -7061,8 +7065,8 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
 {
   const st = defaultBenchState();
   st.components.push({ id: 'BTN0', type: 'button', anchor: 'c10', rot: 0, props: {} });
-  st.wires.push({ id: 'W10', a: 'c10', b: 'h29', color: '#2563EB' }); // T1 -> RB0
-  st.wires.push({ id: 'W11', a: 'c11', b: 'h28', color: '#2563EB' }); // T2 -> RB1
+  st.wires.push({ id: 'W10', a: 'c10', b: 'b29', color: '#2563EB' }); // T1 -> RB0
+  st.wires.push({ id: 'W11', a: 'c11', b: 'b28', color: '#2563EB' }); // T2 -> RB1
   const mapping = resolvePeripherals(benchToNetlist(st));
   check('(p1-11c) nút RB0–RB1: mapping pin=RB0, otherPin=RB1, idleLevel=1',
     mapping.buttons[0].pin && mapping.buttons[0].pin.id === 'RB0'
@@ -7101,7 +7105,7 @@ check('(p1-7g) configFoscMode: 0x3ffc LP, 0x3ffd XT, 0x3ffe HS, 0x3fff RC',
 {
   const st = defaultBenchState();
   st.components.push({ id: 'BTN0', type: 'button', anchor: 'c10', rot: 0, props: {} });
-  st.wires.push({ id: 'W10', a: 'c10', b: 'h28', color: '#2563EB' }); // T1 -> RB1
+  st.wires.push({ id: 'W10', a: 'c10', b: 'b28', color: '#2563EB' }); // T1 -> RB1
   st.wires.push({ id: 'W11', a: 'c11', b: 'T-5', color: '#0F172A' }); // T2 -> GND
   const mapping = resolvePeripherals(benchToNetlist(st));
   const cpu = createCPU();
@@ -7336,8 +7340,8 @@ SEND_BYTE
   check('(p2-6) serialWiringMap: nối đủ TX->RC6/RX->RC7/GND->GND thì {tx,rx,gnd} đều true',
     (() => {
       const m = serialMapOf(serialState([
-        { id: 'W-TX', a: 'SER0.TX', b: 'h37', color: '#2563EB' },
-        { id: 'W-RX', a: 'SER0.RX', b: 'h36', color: '#2563EB' },
+        { id: 'W-TX', a: 'SER0.TX', b: 'b37', color: '#2563EB' },
+        { id: 'W-RX', a: 'SER0.RX', b: 'b36', color: '#2563EB' },
         { id: 'W-GND', a: 'SER0.GND', b: 'B-37', color: '#0F172A' },
       ]));
       return m && m.tx === true && m.rx === true && m.gnd === true;
@@ -7345,12 +7349,12 @@ SEND_BYTE
   check('(p2-6) serialWiringMap: không nối dây nào thì {tx,rx,gnd} đều false; chỉ TX thì tx=true, rx/gnd=false',
     (() => {
       const m0 = serialMapOf(serialState([]));
-      const m1 = serialMapOf(serialState([{ id: 'W-TX', a: 'SER0.TX', b: 'h37', color: '#2563EB' }]));
+      const m1 = serialMapOf(serialState([{ id: 'W-TX', a: 'SER0.TX', b: 'b37', color: '#2563EB' }]));
       return m0 && !m0.tx && !m0.rx && !m0.gnd && m1 && m1.tx === true && m1.rx === false && m1.gnd === false;
     })(), '');
   check('(p2-6) serialWiringMap: TX nối sai chân (RB0 thay vì RC6) thì tx=false',
     (() => {
-      const m = serialMapOf(serialState([{ id: 'W-TX', a: 'SER0.TX', b: 'h29', color: '#2563EB' }]));
+      const m = serialMapOf(serialState([{ id: 'W-TX', a: 'SER0.TX', b: 'b29', color: '#2563EB' }]));
       return m && m.tx === false;
     })(), '');
   check('(p2-6) serialWiringMap: 2 màn hình, chỉ màn đấu đúng nhận (SER0 nối đủ, SER1 không nối)',
@@ -7358,8 +7362,8 @@ SEND_BYTE
       const st = defaultBenchState(830);
       st.components.push({ id: 'SER0', type: 'serial', tx: -130, tz: -150, rot: 0, props: {} });
       st.components.push({ id: 'SER1', type: 'serial', tx: 130, tz: -150, rot: 0, props: {} });
-      st.wires.push({ id: 'W-TX', a: 'SER0.TX', b: 'h37', color: '#2563EB' });
-      st.wires.push({ id: 'W-RX', a: 'SER0.RX', b: 'h36', color: '#2563EB' });
+      st.wires.push({ id: 'W-TX', a: 'SER0.TX', b: 'b37', color: '#2563EB' });
+      st.wires.push({ id: 'W-RX', a: 'SER0.RX', b: 'b36', color: '#2563EB' });
       st.wires.push({ id: 'W-GND', a: 'SER0.GND', b: 'B-37', color: '#0F172A' });
       const map = serialWiringMap(solveCircuit(st, createCPU()), st);
       const m0 = map.get('SER0'), m1 = map.get('SER1');
@@ -7504,10 +7508,10 @@ SEND_BYTE
     const st = defaultBenchState(S);
     st.components.push({ id: 'LCD1', type: 'lcd', anchor: 'a77', rot: 0, props: {} });
     st.wires.push({ id: 'L-RS', a: 'a77', b: wireRS, color: '#DC2626' });
-    st.wires.push({ id: 'L-E', a: 'a78', b: 'g49', color: '#2563EB' });
+    st.wires.push({ id: 'L-E', a: 'a78', b: 'm49', color: '#2563EB' });
     st.wires.push({ id: 'L-VDD', a: 'a76', b: 'B+76', color: '#DC2626' }); // VDD -> +5V
     st.wires.push({ id: 'L-VSS', a: 'a75', b: 'B-75', color: '#0F172A' }); // VSS -> GND
-    const dPins = ['g59', 'g60', 'm60', 'm59', 'm54', 'm53', 'm52', 'm51'];
+    const dPins = ['m59', 'm60', 'g60', 'g59', 'g54', 'g53', 'g52', 'g51'];
     const dHoles = ['a79', 'a80', 'a81', 'a82', 'a83', 'a84', 'a85', 'a86'];
     dHoles.forEach((h, i) => {
       if (i === 7 && !wireD7) return;
@@ -7580,11 +7584,11 @@ SEND_BYTE
   check('(p2-17) crystalFreqOf: thạch anh đúng strip OSC trả tần số; sai chỗ trả null; 2 thạch anh chỉ cái đúng chỗ có tần số',
     (() => {
       const s1 = defaultBenchState(830);
-      s1.components.push({ id: 'X0', type: 'crystal', anchor: 'a34', rot: 0, props: { freq: 4000000 } });
+      s1.components.push({ id: 'X0', type: 'crystal', anchor: 'i34', rot: 0, props: { freq: 4000000 } });
       const s2 = defaultBenchState(830);
       s2.components.push({ id: 'X0', type: 'crystal', anchor: 'a10', rot: 0, props: { freq: 8000000 } });
       const s3 = defaultBenchState(830);
-      s3.components.push({ id: 'X0', type: 'crystal', anchor: 'a34', rot: 0, props: { freq: 4000000 } });
+      s3.components.push({ id: 'X0', type: 'crystal', anchor: 'i34', rot: 0, props: { freq: 4000000 } });
       s3.components.push({ id: 'X1', type: 'crystal', anchor: 'a10', rot: 0, props: { freq: 20000000 } });
       return crystalFreqOf(s1, 'X0') === 4000000 && crystalFreqOf(s2, 'X0') === null
         && crystalFreqOf(s3, 'X0') === 4000000 && crystalFreqOf(s3, 'X1') === null;
@@ -7596,7 +7600,7 @@ SEND_BYTE
   check('(p2-18) RB0 output 0 nối tắt tới rail +5V: sourceConflicts có 1 mục PSU1 5V vs PIC.RB0 0V',
     (() => {
       const st = defaultBenchState(830);
-      st.wires.push({ id: 'W-SHORT', a: 'h29', b: 'PSU1.+', color: '#DC2626' });
+      st.wires.push({ id: 'W-SHORT', a: 'b29', b: 'PSU1.+', color: '#DC2626' });
       const mapping = resolvePeripherals(benchToNetlist(st));
       const cpu = createCPU();
       cpu.setWiring(mapping);
@@ -7610,7 +7614,7 @@ SEND_BYTE
   check('(p2-18) 2 chân PIC output khác mức cùng net (RB0=1, RB1=0 nối nhau): conflict ghi 5V vs 0V (không ghi -5V)',
     (() => {
       const st = defaultBenchState(830);
-      st.wires.push({ id: 'W-PP', a: 'h29', b: 'h28', color: '#DC2626' });
+      st.wires.push({ id: 'W-PP', a: 'b29', b: 'b28', color: '#DC2626' });
       const mapping = resolvePeripherals(benchToNetlist(st));
       const cpu = createCPU();
       cpu.setWiring(mapping);

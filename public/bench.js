@@ -20,7 +20,7 @@ import {
   stripKey, buildBenchNets,
 } from './bench-model.js?v=20261125ce';
 import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261125bx';
-import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125bx';
+import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125ce';
 import { LABS, getLab, buildLabState } from './labs.js?v=20261125ce';
 
 const $ = (id) => document.getElementById(id);
