@@ -1847,14 +1847,14 @@ void main() {
     return leg;
   }
   function makePicTopTexture(depth) {
-    // Mặt trên chip PIC: tên chân (MCLR/RA0/RD0...) viết NGANG sát 2 hàng
-    // chân, dễ đọc như sơ đồ datasheet (Điệp 30/11). Bỏ hẳn số 1-40.
+    // Mặt trên chip PIC: tên chân (MCLR/RA0/RD0...) viết DỌC sát 2 hàng
+    // chân (Điệp 30/11). Chữ dọc chạy từ mép chip vào giữa thân, đọc như
+    // chữ dọc trên mạch in. Bỏ hẳn số 1-40.
     // Canvas 2048x832 ~ tỉ lệ thân chip 52.5 x depth mm.
     // Canvas trên (y nhỏ) = hàng XA (pin 21-40), dưới (y lớn) = hàng GẦN (pin 1-20).
     // Hàng chân luôn cách mép thân đúng 1.5mm (thân = khoảng 2 hàng + 3mm).
-    // Chữ 40px trên canvas 2048 (tương đương 20px ở canvas 1024): tên dài
-    // nhất 4 ký tự (MCLR/OSC1) ~96px, vừa đúng bước chân 2.54mm (~99px)
-    // nên các tên kề nhau không đè nhau. Canvas 2x cho chữ nét khi zoom.
+    // Chữ dọc 40px: tên dài nhất 4 ký tự (MCLR/OSC1) ~96px, vừa khoảng
+    // từ hàng chân tới mép chip (60px mỗi bên) nên không tràn khỏi thân.
     const c = document.createElement('canvas');
     c.width = 2048; c.height = 832;
     const ctx = c.getContext('2d');
@@ -1866,11 +1866,21 @@ void main() {
     const nearY = 832 - farY;
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '700 40px "Fira Code", monospace';
+    // Hàng gần (pin 1-20): xoay -90°, chữ đọc từ mép (dưới) vào giữa (trên).
     for (let p = 1; p <= 20; p++) {
-      ctx.fillText(PIC_PIN_IDS_LEFT[p - 1], px((p - 10.5) * 2.54), nearY);
+      ctx.save();
+      ctx.translate(px((p - 10.5) * 2.54), nearY);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText(PIC_PIN_IDS_LEFT[p - 1], 0, 0);
+      ctx.restore();
     }
+    // Hàng xa (pin 21-40): xoay +90°, chữ đọc từ mép (trên) vào giữa (dưới).
     for (let p = 21; p <= 40; p++) {
-      ctx.fillText(PIC_PIN_IDS_RIGHT[p - 21], px((30.5 - p) * 2.54), farY);
+      ctx.save();
+      ctx.translate(px((30.5 - p) * 2.54), farY);
+      ctx.rotate(Math.PI / 2);
+      ctx.fillText(PIC_PIN_IDS_RIGHT[p - 21], 0, 0);
+      ctx.restore();
     }
     ctx.font = '700 168px "Fira Code", monospace';
     ctx.fillText('PIC16F877A', 1024, 356);
@@ -1919,7 +1929,7 @@ void main() {
       body.position.set(cx, BOARD_TOP + 3.95, chipZ);
       body.castShadow = true;
       g.add(body);
-      // Mặt trên chip: tên + ký hiệu chân (MCLR/RA0/RD0...) viết ngang sát 2 hàng chân (Điệp 30/11).
+      // Mặt trên chip: tên + ký hiệu chân (MCLR/RA0/RD0...) viết dọc sát 2 hàng chân (Điệp 30/11).
       const top = new THREE.Mesh(
         new THREE.PlaneGeometry(52.5, depth),
         new THREE.MeshBasicMaterial({ map: makePicTopTexture(depth), transparent: true }));
