@@ -3388,64 +3388,82 @@ D1: DECFSZ CNT,F
 
 // Nhóm (bb): Lab 3 "Đếm 00–99 trên 2 LED 7 thanh" — 2 LED 7 thanh cạnh
 // nhau (hàng chục PORTD, hàng đơn vị PORTB, chung cathode về GND) +
-// thạch anh 4MHz + 2 tụ gốm 22pF (bắt buộc để chip có xung).
-// (bb-a) Lab 3 đủ dữ liệu: 2 LED 7 thanh + thạch anh + 2 tụ + 22 dây
+// thạch anh 4MHz + 2 tụ gốm 22pF (bắt buộc để chip có xung) + 16 điện
+// trở hạn dòng 220Ω (mỗi đoạn 1 cái, nối tiếp giữa chân PIC và chân
+// đoạn — đúng như mạch thật, không còn note disclaimer).
+// (bb-a) Lab 3 đủ dữ liệu: 2 LED 7 thanh + thạch anh + 2 tụ + 16 điện trở 220Ω + 38 dây
 {
   const lab = LABS[2];
   check('(bb-a) Lab 3: Đếm 00–99 trên 2 LED 7 thanh, board 100×20 có rail',
     lab && lab.id === 'count-2x7seg' && lab.title === 'Đếm 00–99 trên 2 LED 7 thanh'
     && lab.size && lab.size.cols === 100 && lab.size.rows === 20 && lab.size.rails === true
     && lab.desc.includes('RD0–RD7') && lab.desc.includes('RB0–RB7') && lab.desc.includes('thạch anh')
+    && lab.desc.includes('220Ω')
     && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
     lab ? lab.id : 'thieu LABS[2]');
-  check('(bb-a) Lab 3 có đúng 2 LED 7 thanh (SEG0 @a10, SEG1 @a16) + thạch anh 4MHz (X0 @f53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36)',
-    lab.components.length === 5
+  check('(bb-a) Lab 3 có đúng 2 LED 7 thanh (SEG0 @a10, SEG1 @a16) + thạch anh 4MHz (X0 @f53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36) + 16 điện trở 220Ω (R0–R7, R10–R17)',
+    lab.components.length === 21
     && lab.components[0].id === 'SEG0' && lab.components[0].type === 'sevenseg' && lab.components[0].anchor === 'a10' && lab.components[0].props.common === 'cathode'
     && lab.components[1].id === 'SEG1' && lab.components[1].type === 'sevenseg' && lab.components[1].anchor === 'a16' && lab.components[1].props.common === 'cathode'
     && lab.components[2].id === 'X0' && lab.components[2].type === 'crystal' && lab.components[2].anchor === 'f53' && lab.components[2].props.freq === 4000000
     && lab.components[3].id === 'C0' && lab.components[3].type === 'capacitor' && lab.components[3].anchor === 'n30' && lab.components[3].props.value === 22
-    && lab.components[4].id === 'C1' && lab.components[4].type === 'capacitor' && lab.components[4].anchor === 'n36' && lab.components[4].props.value === 22,
+    && lab.components[4].id === 'C1' && lab.components[4].type === 'capacitor' && lab.components[4].anchor === 'n36' && lab.components[4].props.value === 22
+    && ['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R10', 'R11', 'R12', 'R13', 'R14', 'R15', 'R16', 'R17'].every((id, i) =>
+      lab.components[5 + i].id === id && lab.components[5 + i].type === 'resistor' && lab.components[5 + i].props.value === 220),
     JSON.stringify(lab.components));
-  check('(bb-a) Lab 3 có đúng 22 dây: 8 đoạn + COM của SEG0, 8 đoạn + COM của SEG1, 4 dây dao động',
-    lab.wires.length === 22
-    && lab.wires[0].a === 'b10' && lab.wires[0].b === 'f59'   // SEG0.a -> RD0
-    && lab.wires[7].a === 'b14' && lab.wires[7].b === 'k51'   // SEG0.dp -> RD7
-    && lab.wires[8].a === 'g13' && lab.wires[8].b === 'B-13'  // SEG0.COM -> GND
-    && lab.wires[9].a === 'b16' && lab.wires[9].b === 'k48'   // SEG1.a -> RB0
-    && lab.wires[16].a === 'b20' && lab.wires[16].b === 'k41' // SEG1.dp -> RB7
-    && lab.wires[17].a === 'g19' && lab.wires[17].b === 'B-19' // SEG1.COM -> GND
-    && lab.wires[18].a === 'o34' && lab.wires[18].b === 'h53' // C0 -> OSC1
-    && lab.wires[19].a === 'o30' && lab.wires[19].b === 'B-30' // C0 -> GND
-    && lab.wires[20].a === 'o40' && lab.wires[20].b === 'h54' // C1 -> OSC2
-    && lab.wires[21].a === 'o36' && lab.wires[21].b === 'B-36', // C1 -> GND
+  check('(bb-a) Lab 3: 16 điện trở ở đúng neo (SEG0: h21/h26/h31/h36 + i23/i28/i33 + j34; SEG1: p21/p26/p31/p36 + q23/q28/q33 + r34)',
+    JSON.stringify(lab.components.slice(5).map((c) => c.id + '@' + c.anchor)) === JSON.stringify(['R0@h21', 'R1@h26', 'R2@h31', 'R3@h36', 'R4@i23', 'R5@i28', 'R6@i33', 'R7@j34', 'R10@p21', 'R11@p26', 'R12@p31', 'R13@p36', 'R14@q23', 'R15@q28', 'R16@q33', 'R17@r34']),
+    JSON.stringify(lab.components.slice(5).map((c) => c.id + '@' + c.anchor)));
+  check('(bb-a) Lab 3 có đúng 38 dây: mỗi đoạn 2 dây qua điện trở (16×2) + 2 COM + 4 dây dao động',
+    lab.wires.length === 38
+    && lab.wires[0].a === 'f59' && lab.wires[0].b === 'i21'   // RD0 -> R0.L1 (strip h21/i21)
+    && lab.wires[1].a === 'i25' && lab.wires[1].b === 'b10'   // R0.L2 -> SEG0.a
+    && lab.wires[14].a === 'k51' && lab.wires[14].b === 'i34' // RD7 -> R7.L1 (strip j34/i34)
+    && lab.wires[15].a === 'i38' && lab.wires[15].b === 'b14' // R7.L2 -> SEG0.dp
+    && lab.wires[16].a === 'g13' && lab.wires[16].b === 'B-13'  // SEG0.COM -> GND
+    && lab.wires[17].a === 'k48' && lab.wires[17].b === 'q21' // RB0 -> R10.L1 (strip p21/q21)
+    && lab.wires[31].a === 'k41' && lab.wires[31].b === 's34' // RB7 -> R17.L1 (strip r34/s34)
+    && lab.wires[32].a === 's38' && lab.wires[32].b === 'b20' // R17.L2 -> SEG1.dp
+    && lab.wires[33].a === 'g19' && lab.wires[33].b === 'B-19' // SEG1.COM -> GND
+    && lab.wires[34].a === 'o34' && lab.wires[34].b === 'h53' // C0 -> OSC1
+    && lab.wires[35].a === 'o30' && lab.wires[35].b === 'B-30' // C0 -> GND
+    && lab.wires[36].a === 'o40' && lab.wires[36].b === 'h54' // C1 -> OSC2
+    && lab.wires[37].a === 'o36' && lab.wires[37].b === 'B-36', // C1 -> GND
     JSON.stringify(lab.wires.map((w) => w.a + '->' + w.b)));
 }
 // (bb-b) buildLabState cho ra state hợp lệ + mỗi đầu dây cùng strip với chân nó nối
 {
   const r = buildLabState(LABS[2]);
-  check('(bb-b) buildLabState Lab 3 ok: PIC1 + PSU1 + SEG0 + SEG1 + X0 + C0 + C1, dây W1-W7 + 22 dây lab',
-    r.ok && r.state.components.map((c) => c.id).join(',') === 'PIC1,PSU1,SEG0,SEG1,X0,C0,C1'
-    && r.state.wires.map((w) => w.id).join(',') === 'W1,W2,W3,W4,W5,W6,W7,LAB3-W1,LAB3-W2,LAB3-W3,LAB3-W4,LAB3-W5,LAB3-W6,LAB3-W7,LAB3-W8,LAB3-W9,LAB3-W10,LAB3-W11,LAB3-W12,LAB3-W13,LAB3-W14,LAB3-W15,LAB3-W16,LAB3-W17,LAB3-W18,LAB3-W19,LAB3-W20,LAB3-W21,LAB3-W22',
+  check('(bb-b) buildLabState Lab 3 ok: PIC1 + PSU1 + SEG0 + SEG1 + X0 + C0 + C1 + 16 điện trở, dây W1-W7 + 38 dây lab',
+    r.ok && r.state.components.map((c) => c.id).join(',') === 'PIC1,PSU1,SEG0,SEG1,X0,C0,C1,R0,R1,R2,R3,R4,R5,R6,R7,R10,R11,R12,R13,R14,R15,R16,R17'
+    && r.state.wires.map((w) => w.id).join(',') === 'W1,W2,W3,W4,W5,W6,W7,LAB3-W1,LAB3-W2,LAB3-W3,LAB3-W4,LAB3-W5,LAB3-W6,LAB3-W7,LAB3-W8,LAB3-W9,LAB3-W10,LAB3-W11,LAB3-W12,LAB3-W13,LAB3-W14,LAB3-W15,LAB3-W16,LAB3-W17,LAB3-W18,LAB3-W19,LAB3-W20,LAB3-W21,LAB3-W22,LAB3-W23,LAB3-W24,LAB3-W25,LAB3-W26,LAB3-W27,LAB3-W28,LAB3-W29,LAB3-W30,LAB3-W31,LAB3-W32,LAB3-W33,LAB3-W34,LAB3-W35,LAB3-W36,LAB3-W37,LAB3-W38',
     r.ok ? JSON.stringify({ comps: r.state.components.map((c) => c.id), wires: r.state.wires.map((w) => w.id) }) : r.reason);
-  check('(bb-b) không đầu dây lab nào cắm trùng lỗ chân linh kiện (chip/SEG0/SEG1/X0/C0/C1)',
+  check('(bb-b) không đầu dây lab nào cắm trùng lỗ chân linh kiện (chip/SEG0/SEG1/X0/C0/C1/16 điện trở)',
     r.ok && (() => {
       const legHoles = new Set(r.state.components.flatMap((c) => legsFor(c, LABS[2].size).map((l) => l.hole).filter(Boolean)));
       return LABS[2].wires.every((w) => [w.a, w.b].every((e) => !parseHole(e, LABS[2].size) || !legHoles.has(e)));
     })(), '');
-  check('(bb-b) mỗi dây đoạn: đầu A cùng strip với chân 7 thanh, đầu B cùng strip với chân PIC tương ứng',
+  check('(bb-b) mỗi đoạn 2 dây qua điện trở: dây PIC->R cùng strip chân PIC + L1, dây R->đoạn cùng strip L2 + chân 7 thanh',
     r.ok && (() => {
       const segLegs = (id) => Object.fromEntries(legsFor({ type: 'sevenseg', anchor: id === 'SEG0' ? 'a10' : 'a16', rot: 0 }, LABS[2].size).map((l) => [l.term, l.hole]));
       const picLeg = Object.fromEntries(picLegsForAnchor({ r: 6, c: 41 }, LABS[2].size).map((l) => [l.term.slice(4), l.hole]));
+      const resLegs = (anchor) => Object.fromEntries(legsFor({ type: 'resistor', anchor, rot: 0 }, LABS[2].size).map((l) => [l.term, l.hole]));
       const terms = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'dp'];
       const pinsD = ['RD0', 'RD1', 'RD2', 'RD3', 'RD4', 'RD5', 'RD6', 'RD7'];
       const pinsB = ['RB0', 'RB1', 'RB2', 'RB3', 'RB4', 'RB5', 'RB6', 'RB7'];
       const legs0 = segLegs('SEG0'), legs1 = segLegs('SEG1');
-      return LABS[2].wires.slice(0, 8).every((w, i) =>
-        stripKey(w.a, LABS[2].size) === stripKey(legs0[terms[i]], LABS[2].size)
-        && stripKey(w.b, LABS[2].size) === stripKey(picLeg[pinsD[i]], LABS[2].size))
-        && LABS[2].wires.slice(9, 17).every((w, i) =>
-          stripKey(w.a, LABS[2].size) === stripKey(legs1[terms[i]], LABS[2].size)
-          && stripKey(w.b, LABS[2].size) === stripKey(picLeg[pinsB[i]], LABS[2].size));
+      const anchors0 = ['h21', 'h26', 'h31', 'h36', 'i23', 'i28', 'i33', 'j34'];
+      const anchors1 = ['p21', 'p26', 'p31', 'p36', 'q23', 'q28', 'q33', 'r34'];
+      const sk = (h) => stripKey(h, LABS[2].size);
+      const segOk = (wires, legs, pins, anchors) => wires.every((w, i) => {
+        const segIdx = Math.floor(i / 2);
+        const res = resLegs(anchors[segIdx]);
+        return i % 2 === 0
+          ? sk(w.a) === sk(picLeg[pins[segIdx]]) && sk(w.b) === sk(res.L1)
+          : sk(w.a) === sk(res.L2) && sk(w.b) === sk(legs[terms[segIdx]]);
+      });
+      return segOk(LABS[2].wires.slice(0, 16), legs0, pinsD, anchors0)
+        && segOk(LABS[2].wires.slice(17, 33), legs1, pinsB, anchors1);
     })(), '');
 }
 // (bb-c) Mạch hợp lệ qua netlist: SEG0 nối RD0–RD7, SEG1 nối RB0–RB7, COM về GND, 0 cảnh báo
@@ -3499,6 +3517,82 @@ D1: DECFSZ CNT,F
     cpu.readPort(3) === 0x06 && cpu.readPort(1) === 0x3F
     && sevenSegDigit(segs()[0].on) === '1' && sevenSegDigit(segs()[1].on) === '0',
     `PORTD=${cpu.readPort(3).toString(16)} PORTB=${cpu.readPort(1).toString(16)} SEG0=${sevenSegDigit(segs()[0].on)} SEG1=${sevenSegDigit(segs()[1].on)} cycles=${cpu.cycles}`);
+  runUntil(cpu, 21250000); // giữa khoảng 42
+  check('(bb-d) 42: PORTD=0x66 PORTB=0x5B, SEG0 hiện 4, SEG1 hiện 2',
+    cpu.readPort(3) === 0x66 && cpu.readPort(1) === 0x5B
+    && sevenSegDigit(segs()[0].on) === '4' && sevenSegDigit(segs()[1].on) === '2',
+    `PORTD=${cpu.readPort(3).toString(16)} PORTB=${cpu.readPort(1).toString(16)} SEG0=${sevenSegDigit(segs()[0].on)} SEG1=${sevenSegDigit(segs()[1].on)}`);
+  // Đường solver (circuit-solver): đoạn SÁNG THẬT qua điện trở 220Ω nối
+  // tiếp (diode 2V + 10Ω; 220Ω cho ~13mA, đủ ngưỡng 2V) — không chỉ mức logic.
+  const rd42 = sevenSegReadings(state, cpu, []);
+  check('(bb-d) 42 qua solver (sevenSegReadings): đoạn sáng đúng số 4/2 với điện trở 220Ω nối tiếp',
+    rd42.length === 2 && sevenSegDigit(rd42[0].on) === '4' && sevenSegDigit(rd42[1].on) === '2',
+    JSON.stringify(rd42.map((x) => x.on)));
+  runUntil(cpu, 49750000); // giữa khoảng 99
+  check('(bb-d) 99: PORTD=0x6F PORTB=0x6F, 2 LED đều hiện số 9',
+    cpu.readPort(3) === 0x6F && cpu.readPort(1) === 0x6F
+    && sevenSegDigit(segs()[0].on) === '9' && sevenSegDigit(segs()[1].on) === '9',
+    `PORTD=${cpu.readPort(3).toString(16)} PORTB=${cpu.readPort(1).toString(16)} SEG0=${sevenSegDigit(segs()[0].on)} SEG1=${sevenSegDigit(segs()[1].on)} cycles=${cpu.cycles}`);
+  const rd99 = sevenSegReadings(state, cpu, []);
+  check('(bb-d) 99 qua solver (sevenSegReadings): đoạn sáng đúng số 9/9 với điện trở 220Ω nối tiếp',
+    rd99.length === 2 && sevenSegDigit(rd99[0].on) === '9' && sevenSegDigit(rd99[1].on) === '9',
+    JSON.stringify(rd99.map((x) => x.on)));
+}
+// (bb-e) Lab 3 đúng như mạch thật: 16 điện trở 220Ω nối tiếp, mỗi đoạn
+// qua đúng 1 điện trở; không còn note "chỉ đúng trong mô phỏng".
+{
+  const lab = LABS[2];
+  check('(bb-e) Lab 3: đúng 16 điện trở 220Ω (R0–R7 cho SEG0, R10–R17 cho SEG1)',
+    lab.components.filter((c) => c.type === 'resistor').length === 16
+    && lab.components.filter((c) => c.type === 'resistor').every((c) => c.props && c.props.value === 220)
+    && JSON.stringify(lab.components.filter((c) => c.type === 'resistor').map((c) => c.id)) === JSON.stringify(['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R10', 'R11', 'R12', 'R13', 'R14', 'R15', 'R16', 'R17']),
+    JSON.stringify(lab.components.filter((c) => c.type === 'resistor').map((c) => c.id + '=' + (c.props && c.props.value))));
+  check('(bb-e) Lab 3: note "chỉ đúng trong mô phỏng" đã xóa (không còn field note, không còn chữ đó trong lab)',
+    !('note' in lab) && !lab.note && !JSON.stringify(lab).includes('chỉ đúng trong mô phỏng'),
+    `note=${JSON.stringify(lab.note)}`);
+  check('(bb-e) Lab 3: mỗi đoạn đi qua đúng 1 điện trở — net chân đoạn và chân PIC là cùng 1 net, chứa đúng 2 đầu của điện trở đó',
+    (() => {
+      const { state } = buildLabState(lab);
+      const { groups, termRoot, resistorRoots } = buildBenchNets(state);
+      const terms = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'dp'];
+      const pinsD = ['RD0', 'RD1', 'RD2', 'RD3', 'RD4', 'RD5', 'RD6', 'RD7'];
+      const pinsB = ['RB0', 'RB1', 'RB2', 'RB3', 'RB4', 'RB5', 'RB6', 'RB7'];
+      const resIds = [['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7'], ['R10', 'R11', 'R12', 'R13', 'R14', 'R15', 'R16', 'R17']];
+      return [['SEG0', pinsD, 0], ['SEG1', pinsB, 1]].every(([segId, pins, k]) => terms.every((t, i) => {
+        const rootSeg = termRoot.get(`${segId}.${t}`);
+        const rootPic = termRoot.get(`PIC.${pins[i]}`);
+        const g = rootSeg === undefined ? null : groups.get(rootSeg);
+        const resTerms = g ? g.terms.filter((x) => /^R\d+\.L[12]$/.test(x)) : [];
+        return rootSeg !== undefined && rootSeg === rootPic && resistorRoots.has(rootSeg)
+          && resTerms.length === 2 && resTerms.every((x) => x.startsWith(resIds[k][i] + '.'));
+      }));
+    })(), '');
+  check('(bb-e) Lab 3: không còn dây trực tiếp PIC→đoạn (mọi dây từ chân PIC đều tới strip điện trở, mọi dây tới chân đoạn đều từ strip điện trở)',
+    (() => {
+      const { state } = buildLabState(lab);
+      const segHoles = new Set();
+      for (const segId of ['SEG0', 'SEG1']) {
+        const comp = state.components.find((c) => c.id === segId);
+        for (const l of legsFor(comp, lab.size)) segHoles.add(l.hole);
+      }
+      const picHoles = new Set();
+      for (const l of legsFor(state.components.find((c) => c.id === 'PIC1'), lab.size)) picHoles.add(l.hole);
+      const sk = (h) => stripKey(h, lab.size);
+      const segStrips = new Set([...segHoles].map(sk));
+      const picStrips = new Set([...picHoles].map(sk));
+      return lab.wires.every((w) => {
+        const sa = parseHole(w.a, lab.size) ? sk(w.a) : null;
+        const sb = parseHole(w.b, lab.size) ? sk(w.b) : null;
+        if (!sa || !sb) return true; // dây tới rail, không phải dây đoạn
+        return !(picStrips.has(sa) && segStrips.has(sb)) && !(segStrips.has(sa) && picStrips.has(sb));
+      });
+    })(), '');
+  check('(bb-e) Lab 3: buildLabState ok, checkWiring 0 cảnh báo, desc nêu 16 điện trở 220Ω',
+    (() => {
+      const r = buildLabState(lab);
+      return r.ok && checkWiring(benchToNetlist(r.state), null).length === 0
+        && lab.desc.includes('16 điện trở') && lab.desc.includes('220Ω');
+    })(), '');
 }
 
 // Nhóm (bc): Lab 4 "ALU tính toán" (Ch.2 §2.3 + §2.6) — chạy đúng 5 ví
@@ -7539,13 +7633,15 @@ SEND_BYTE
   check('(p2-18) bench.js: renderChecks hiện xung đột qua bridge getSourceConflicts, app.js có bridge đó',
     benchSrc.includes('getSourceConflicts') && benchSrc.includes('Xung đột nguồn')
     && appSrc.includes('getSourceConflicts'), '');
-  // (p2-19) Ghi chú lab: Lab 2 đã GỠ note (LCD giờ cần nguồn thật, không còn
-  // disclaimer) — chỉ Lab 3 (7-seg không điện trở hạn dòng) còn note; desc vẫn tuân thủ quy tắc.
-  check('(p2-19) Lab 2 đã gỡ note LCD (mô phỏng đã đúng như thật); Lab 3 còn note 7-seg cần điện trở hạn dòng',
+  // (p2-19) Ghi chú lab: Lab 2 đã GỠ note (LCD giờ cần nguồn thật) và
+  // Lab 3 cũng đã GỠ note (7-seg giờ có điện trở hạn dòng thật) — không
+  // còn lab nào lấp liếm bằng disclaimer; desc vẫn tuân thủ quy tắc.
+  check('(p2-19) Lab 2 và Lab 3 đều đã gỡ note (mô phỏng đã đúng như thật, không còn "chỉ đúng trong mô phỏng")',
     (() => {
       const l2 = getLab('led-lcd'), l3 = getLab('count-2x7seg');
-      return !!l2 && !l2.note
-        && !!l3 && !!l3.note && l3.note.includes('chỉ đúng trong mô phỏng') && l3.note.includes('điện trở hạn dòng');
+      return !!l2 && !l2.note && !('note' in l2)
+        && !!l3 && !l3.note && !('note' in l3)
+        && !JSON.stringify(l3).includes('chỉ đúng trong mô phỏng');
     })(), '');
   check('(p2-19) desc mọi lab vẫn tuân thủ quy tắc (không chứa "100 cột"/"Board lớn"/"Trên bàn"); note không nằm trong desc',
     LABS.every((l) => !/100 cột|Board lớn|Trên bàn/.test(l.desc) && !(l.note && l.desc.includes(l.note))), '');
@@ -7822,14 +7918,14 @@ function runLab2Code(state, targetCycles = 200000) {
   check('(lp-d) gắn lại VDD: lcdPowered=true, HELLO hiện lại (DDRAM giữ, không cần nạp lại code)',
     cpuMid.lcdPowered === true && cpuMid.lcd.getLines()[0].startsWith('HELLO'),
     `lcdPowered=${cpuMid.lcdPowered} line0=${JSON.stringify(cpuMid.lcd.getLines()[0])}`);
-  // (lp-e) Lab 2 mở ra đã có đủ dây nguồn VDD/VSS; note cũ đã gỡ; note Lab 3 còn.
+  // (lp-e) Lab 2 mở ra đã có đủ dây nguồn VDD/VSS; note cũ đã gỡ; note Lab 3 cũng đã gỡ.
   const lab2 = getLab('led-lcd');
   const { state: st2 } = buildLabState(lab2);
   check('(lp-e) Lab 2: có sẵn dây VDD->B+76 và VSS->B-75',
     st2.wires.some((w) => w.b === 'B+76') && st2.wires.some((w) => w.b === 'B-75'),
     `wires=${JSON.stringify(st2.wires.filter((w) => w.b === 'B+76' || w.b === 'B-75').map((w) => w.id))}`);
-  check('(lp-e) Lab 2: note cũ (LCD không cần nguồn) đã gỡ; Lab 3 note điện trở vẫn còn',
-    !lab2.note && getLab('count-2x7seg').note && getLab('count-2x7seg').note.includes('điện trở'),
+  check('(lp-e) Lab 2: note cũ (LCD không cần nguồn) đã gỡ; Lab 3 note điện trở cũng đã gỡ (7-seg giờ có điện trở thật)',
+    !lab2.note && !getLab('count-2x7seg').note && !('note' in getLab('count-2x7seg')),
     `lab2.note=${JSON.stringify(lab2.note)} lab3.note=${JSON.stringify(getLab('count-2x7seg').note)}`);
   check('(lp-e) Lab 2 desc có đấu nối nguồn VDD/VSS',
     lab2.desc.includes('VDD→+5V') && lab2.desc.includes('VSS→GND'), '');
@@ -7871,6 +7967,19 @@ function runLab2Code(state, targetCycles = 200000) {
     && benchSrc2.includes('drag.mode = drag.moveMode')
     && benchSrc2.includes("if (drag.mode === 'hold') return;")
     && benchSrc2.includes("if (d.mode === 'hold')") && benchSrc2.includes('clearTimeout(d.holdTimer)'), '');
+  // (lp-j) Đang chạy code thì bấm linh kiện chỉ để tác động (nhấn nút/
+  // phím), KHÔNG mở popup Inspector (Điệp 30/11): onCanvasPointerDown
+  // kiểm tra getRunStatus().state === 'running' rồi mới select.
+  check('(lp-j) bench.js: đang chạy thì bấm linh kiện không mở Inspector (isRunning từ getRunStatus + select chỉ khi !isRunning)',
+    benchSrc2.includes("runSt.state === 'running'") && benchSrc2.includes('const isRunning')
+    && benchSrc2.includes('if (!isRunning) select({ kind: '), '');
+  // (lp-k) Nút "← Quay lại lý thuyết" chỉ hiện khi mở lab THÔNG QUA trang
+  // lý thuyết (?from=/ly-thuyet/...): openLab luôn ẩn nút trước; chỉ
+  // deep-link ?from= mới hiện lại sau đó (Điệp 30/11).
+  check('(lp-k) bench.js: openLab ẩn nút Quay lại lý thuyết (benchBackTheory hidden=true trong openLab)',
+    benchSrc2.includes("getElementById('benchBackTheory')")
+    && benchSrc2.includes('backEl.hidden = true')
+    && benchSrc2.includes("from.startsWith('/ly-thuyet/')"), '');
 }
 
 console.log(`\nKết quả: ${pass} pass, ${fail} fail`);

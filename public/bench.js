@@ -21,7 +21,7 @@ import {
 } from './bench-model.js?v=20261125bt';
 import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261125bx';
 import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125bx';
-import { LABS, getLab, buildLabState } from './labs.js?v=20261125bw';
+import { LABS, getLab, buildLabState } from './labs.js?v=20261125bx';
 
 const $ = (id) => document.getElementById(id);
 const benchView = $('benchView');
@@ -509,6 +509,14 @@ void main() {
   function openLab(labId) {
     const lab = getLab(labId);
     if (!lab) { setStatus('Không tìm thấy bài lab.'); return; }
+    // Nút "← Quay lại lý thuyết" chỉ hiện khi mở lab THÔNG QUA trang lý
+    // thuyết (deep-link ?from=/ly-thuyet/...). Mở lab từ tab Bài Lab thì
+    // nút này phải ẩn — trước đây openLab không ẩn nên mở lab từ lý thuyết
+    // rồi bấm sang lab khác thì nút vẫn còn (Điệp 30/11). Deep-link ?from=
+    // chạy openLab trước rồi mới hiện nút (xem cuối file), nên ẩn ở đây
+    // không ảnh hưởng đường đi từ lý thuyết.
+    const backEl = document.getElementById('benchBackTheory');
+    if (backEl) backEl.hidden = true;
     const r = buildLabState(lab);
     if (!r.ok) { setStatus('Không mở được lab: ' + r.reason); return; }
     const sizeChanged = !sameSize(state.size, r.state.size);
@@ -2938,16 +2946,22 @@ void main() {
       // Bấm vào 1 phím của bàn phím 4x4 thì nhấn giữ phím đó (như nút
       // bấm), không kéo di chuyển bàn phím. Nhả chuột thì phím nhả ra
       // (xem onCanvasPointerUp).
+      // Đang chạy code thì bấm linh kiện chỉ để tác động (nhấn nút/phím),
+      // KHÔNG mở popup Inspector (Điệp 30/11) — sinh viên bấm để tương
+      // tác với mạch đang chạy, không phải để xem/sửa linh kiện.
+      const bRun = bridge();
+      const runSt = bRun && typeof bRun.getRunStatus === 'function' ? bRun.getRunStatus() : null;
+      const isRunning = !!(runSt && runSt.state === 'running');
       const kpKey = comp.type === 'keypad' ? pickKeypadKey(e) : null;
       if (kpKey) {
-        select({ kind: 'comp', id: comp.id });
+        if (!isRunning) select({ kind: 'comp', id: comp.id });
         pressBenchKeypad(comp.id, { row: kpKey.row, col: kpKey.col });
         drag = { mode: 'keypad', id: comp.id, startX: e.clientX, startY: e.clientY };
         renderer.domElement.setPointerCapture(e.pointerId);
         e.preventDefault();
         return;
       }
-      select({ kind: 'comp', id: comp.id });
+      if (!isRunning) select({ kind: 'comp', id: comp.id });
       if (comp.type === 'button') {
         pressBenchButton(comp.id, true);
       }

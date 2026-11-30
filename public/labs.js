@@ -145,12 +145,7 @@ void main() {
   {
     id: 'count-2x7seg',
     title: 'Đếm 00–99 trên 2 LED 7 thanh',
-    desc: 'LED 7 thanh hàng chục (chung cathode) nối RD0–RD7: a→RD0, b→RD1, c→RD2, d→RD3, e→RD4, f→RD5, g→RD6, dp→RD7; LED 7 thanh hàng đơn vị nối RB0–RB7: a→RB0, b→RB1, c→RB2, d→RB3, e→RB4, f→RB5, g→RB6, dp→RB7; chân chung cả 2 về GND. Thạch anh 4MHz nối OSC1 (chân 13) – OSC2 (chân 14), mỗi chân thạch anh có 1 tụ gốm 22pF về GND.',
-    // Lưu ý ngoài desc: lab này dạy 7 thanh KHÔNG có điện trở hạn dòng —
-    // chỉ đúng trong mô phỏng (đoạn 7 thanh trong solver đã có điện trở
-    // 10Ω nội bộ); mạch thật phải thêm điện trở hạn dòng cho từng đoạn,
-    // không thì cháy đoạn/chân PIC (Issue 19a).
-    note: 'Lưu ý: chỉ đúng trong mô phỏng — mạch thật cần điện trở hạn dòng cho từng đoạn 7 thanh.',
+    desc: '2 LED 7 thanh (chung cathode) + 16 điện trở 220Ω (mỗi đoạn 1 cái, nối tiếp giữa chân PIC và chân đoạn): hàng chục nối RD0–RD7 (a→RD0, b→RD1, c→RD2, d→RD3, e→RD4, f→RD5, g→RD6, dp→RD7), hàng đơn vị nối RB0–RB7 (a→RB0, b→RB1, c→RB2, d→RB3, e→RB4, f→RB5, g→RB6, dp→RB7); chân chung cả 2 về GND. Thạch anh 4MHz nối OSC1 (chân 13) – OSC2 (chân 14), mỗi chân thạch anh có 1 tụ gốm 22pF về GND.',
     code: `#include <xc.h>
 #define _XTAL_FREQ 4000000
 
@@ -177,8 +172,12 @@ void main() {
       // 2 LED 7 thanh cạnh nhau, góc trên trái (cột 10–14 và 16–20,
       // hàng a/f): hàng chục bên trái (SEG0, PORTD), hàng đơn vị bên
       // phải (SEG1, PORTB) — đọc trái sang phải là chục rồi đơn vị.
-      // Mỗi đoạn là 1 nhánh LED trong solver (2V + 10Ω) nên không cần
-      // điện trở ngoài. Chân chung cathode về GND (qua dây).
+      // Mỗi đoạn nối tiếp 1 điện trở 220Ω về chân PIC (đúng mạch thật:
+      // dòng đoạn ≈ (5−2)/(220+10) ≈ 13mA, không cháy đoạn/chân PIC).
+      // Điện trở R0–R7 cho 8 đoạn SEG0 (a,b,c,d,e,f,g,dp), R10–R17 cho
+      // 8 đoạn SEG1 (số 1 ở đầu = SEG1/hàng đơn vị). Đặt ở vùng trống
+      // giữa bàn (cột 21–40): SEG0 hàng h/k, SEG1 hàng p/s; mỗi điện
+      // trở 2 chân L1/L2 cùng hàng, cách 4 cột (rot=0).
       { id: 'SEG0', type: 'sevenseg', anchor: 'a10', rot: 0, props: { common: 'cathode' } },
       { id: 'SEG1', type: 'sevenseg', anchor: 'a16', rot: 0, props: { common: 'cathode' } },
       // Mạch dao động thạch anh (y hệt Lab 2: cùng board 100×20, cùng
@@ -189,6 +188,29 @@ void main() {
       { id: 'X0', type: 'crystal', anchor: 'f53', rot: 0, props: { freq: 4000000 } },
       { id: 'C0', type: 'capacitor', anchor: 'n30', rot: 0, props: { value: 22 } },
       { id: 'C1', type: 'capacitor', anchor: 'n36', rot: 0, props: { value: 22 } },
+      // 16 điện trở hạn dòng 220Ω (mỗi đoạn 7 thanh 1 cái).
+      // Bố trí: SEG0 ở đoạn strip S1 (hàng h/i/j), SEG1 ở đoạn S3
+      // (hàng p/q/r) — mỗi đoạn dùng 8 cột riêng, không chung strip
+      // với nhau hay với dây GND tụ (S2c30/S2c36) để khỏi chập.
+      // Dây cắm vào lỗ kề cùng strip với chân điện trở (không cắm
+      // trùng lỗ chân), theo đúng tiền lệ Lab 1 (R0: dây vào j45/j49
+      // kề chân i45/i49).
+      { id: 'R0', type: 'resistor', anchor: 'h21', rot: 0, props: { value: 220 } },
+      { id: 'R1', type: 'resistor', anchor: 'h26', rot: 0, props: { value: 220 } },
+      { id: 'R2', type: 'resistor', anchor: 'h31', rot: 0, props: { value: 220 } },
+      { id: 'R3', type: 'resistor', anchor: 'h36', rot: 0, props: { value: 220 } },
+      { id: 'R4', type: 'resistor', anchor: 'i23', rot: 0, props: { value: 220 } },
+      { id: 'R5', type: 'resistor', anchor: 'i28', rot: 0, props: { value: 220 } },
+      { id: 'R6', type: 'resistor', anchor: 'i33', rot: 0, props: { value: 220 } },
+      { id: 'R7', type: 'resistor', anchor: 'j34', rot: 0, props: { value: 220 } },
+      { id: 'R10', type: 'resistor', anchor: 'p21', rot: 0, props: { value: 220 } },
+      { id: 'R11', type: 'resistor', anchor: 'p26', rot: 0, props: { value: 220 } },
+      { id: 'R12', type: 'resistor', anchor: 'p31', rot: 0, props: { value: 220 } },
+      { id: 'R13', type: 'resistor', anchor: 'p36', rot: 0, props: { value: 220 } },
+      { id: 'R14', type: 'resistor', anchor: 'q23', rot: 0, props: { value: 220 } },
+      { id: 'R15', type: 'resistor', anchor: 'q28', rot: 0, props: { value: 220 } },
+      { id: 'R16', type: 'resistor', anchor: 'q33', rot: 0, props: { value: 220 } },
+      { id: 'R17', type: 'resistor', anchor: 'r34', rot: 0, props: { value: 220 } },
     ],
     // Quy tắc dây lab: cắm vào lỗ kề trong cùng đoạn strip (5 hàng), KHÔNG cắm trùng lỗ chân linh kiện.
     // Chân PIC (neo g41): RD0=g59, RD1=g60, RD2=m60, RD3=m59, RD4=m54,
@@ -200,32 +222,51 @@ void main() {
     // đầu dây phía PIC lấy lỗ kề hàng f (cho chân hàng g) hoặc hàng k
     // (cho chân hàng m) — theo đúng tiền lệ Lab 2 (dây LCD/OSC cũng
     // cắm lỗ dưới thân chip).
+    // Mỗi đoạn 7 thanh đi qua 1 điện trở 220Ω nối tiếp: chân PIC -> L1
+    // của điện trở, L2 của điện trở -> chân đoạn. Điện trở R0–R7 (SEG0)
+    // ở hàng h/k, R10–R17 (SEG1) ở hàng p/s; L1 ở lỗ neo, L2 cách 4 cột.
     wires: [
-      // SEG0 (hàng chục) -> PORTD
-      { id: 'LAB3-W1', a: 'b10', b: 'f59', color: '#2563EB' }, // SEG0.a (strip a10) -> RD0 (strip g59)
-      { id: 'LAB3-W2', a: 'b11', b: 'f60', color: '#2563EB' }, // SEG0.b (strip a11) -> RD1 (strip g60)
-      { id: 'LAB3-W3', a: 'b12', b: 'k60', color: '#2563EB' }, // SEG0.c (strip a12) -> RD2 (strip m60)
-      { id: 'LAB3-W4', a: 'b13', b: 'k59', color: '#2563EB' }, // SEG0.d (strip a13) -> RD3 (strip m59)
-      { id: 'LAB3-W5', a: 'g10', b: 'k54', color: '#2563EB' }, // SEG0.e (strip f10) -> RD4 (strip m54)
-      { id: 'LAB3-W6', a: 'g11', b: 'k53', color: '#2563EB' }, // SEG0.f (strip f11) -> RD5 (strip m53)
-      { id: 'LAB3-W7', a: 'g12', b: 'k52', color: '#2563EB' }, // SEG0.g (strip f12) -> RD6 (strip m52)
-      { id: 'LAB3-W8', a: 'b14', b: 'k51', color: '#2563EB' }, // SEG0.dp (strip a14) -> RD7 (strip m51)
-      { id: 'LAB3-W9', a: 'g13', b: 'B-13', color: '#0F172A' }, // SEG0.COM (strip f13) -> GND (rail -)
-      // SEG1 (hàng đơn vị) -> PORTB
-      { id: 'LAB3-W10', a: 'b16', b: 'k48', color: '#2563EB' }, // SEG1.a (strip a16) -> RB0 (strip m48)
-      { id: 'LAB3-W11', a: 'b17', b: 'k47', color: '#2563EB' }, // SEG1.b (strip a17) -> RB1 (strip m47)
-      { id: 'LAB3-W12', a: 'b18', b: 'k46', color: '#2563EB' }, // SEG1.c (strip a18) -> RB2 (strip m46)
-      { id: 'LAB3-W13', a: 'b19', b: 'k45', color: '#2563EB' }, // SEG1.d (strip a19) -> RB3 (strip m45)
-      { id: 'LAB3-W14', a: 'g16', b: 'k44', color: '#2563EB' }, // SEG1.e (strip f16) -> RB4 (strip m44)
-      { id: 'LAB3-W15', a: 'g17', b: 'k43', color: '#2563EB' }, // SEG1.f (strip f17) -> RB5 (strip m43)
-      { id: 'LAB3-W16', a: 'g18', b: 'k42', color: '#2563EB' }, // SEG1.g (strip f18) -> RB6 (strip m42)
-      { id: 'LAB3-W17', a: 'b20', b: 'k41', color: '#2563EB' }, // SEG1.dp (strip a20) -> RB7 (strip m41)
-      { id: 'LAB3-W18', a: 'g19', b: 'B-19', color: '#0F172A' }, // SEG1.COM (strip f19) -> GND (rail -)
+      // SEG0 (hàng chục) -> PORTD, mỗi đoạn qua 1 điện trở 220Ω
+      { id: 'LAB3-W1', a: 'f59', b: 'i21', color: '#2563EB' }, // RD0 -> R0.L1 (strip h21/i21)
+      { id: 'LAB3-W2', a: 'i25', b: 'b10', color: '#2563EB' }, // R0.L2 (strip h25/i25) -> SEG0.a
+      { id: 'LAB3-W3', a: 'f60', b: 'i26', color: '#2563EB' }, // RD1 -> R1.L1 (strip h26/i26)
+      { id: 'LAB3-W4', a: 'i30', b: 'b11', color: '#2563EB' }, // R1.L2 (strip h30/i30) -> SEG0.b
+      { id: 'LAB3-W5', a: 'k60', b: 'i31', color: '#2563EB' }, // RD2 -> R2.L1 (strip h31/i31)
+      { id: 'LAB3-W6', a: 'i35', b: 'b12', color: '#2563EB' }, // R2.L2 (strip h35/i35) -> SEG0.c
+      { id: 'LAB3-W7', a: 'k59', b: 'i36', color: '#2563EB' }, // RD3 -> R3.L1 (strip h36/i36)
+      { id: 'LAB3-W8', a: 'i40', b: 'b13', color: '#2563EB' }, // R3.L2 (strip h40/i40) -> SEG0.d
+      { id: 'LAB3-W9', a: 'k54', b: 'j23', color: '#2563EB' }, // RD4 -> R4.L1 (strip i23/j23)
+      { id: 'LAB3-W10', a: 'j27', b: 'g10', color: '#2563EB' }, // R4.L2 (strip i27/j27) -> SEG0.e
+      { id: 'LAB3-W11', a: 'k53', b: 'j28', color: '#2563EB' }, // RD5 -> R5.L1 (strip i28/j28)
+      { id: 'LAB3-W12', a: 'j32', b: 'g11', color: '#2563EB' }, // R5.L2 (strip i32/j32) -> SEG0.f
+      { id: 'LAB3-W13', a: 'k52', b: 'j33', color: '#2563EB' }, // RD6 -> R6.L1 (strip i33/j33)
+      { id: 'LAB3-W14', a: 'j37', b: 'g12', color: '#2563EB' }, // R6.L2 (strip i37/j37) -> SEG0.g
+      { id: 'LAB3-W15', a: 'k51', b: 'i34', color: '#2563EB' }, // RD7 -> R7.L1 (strip j34/i34)
+      { id: 'LAB3-W16', a: 'i38', b: 'b14', color: '#2563EB' }, // R7.L2 (strip j38/i38) -> SEG0.dp
+      { id: 'LAB3-W17', a: 'g13', b: 'B-13', color: '#0F172A' }, // SEG0.COM (strip f13) -> GND (rail -)
+      // SEG1 (hàng đơn vị) -> PORTB, mỗi đoạn qua 1 điện trở 220Ω
+      { id: 'LAB3-W18', a: 'k48', b: 'q21', color: '#2563EB' }, // RB0 -> R10.L1 (strip p21/q21)
+      { id: 'LAB3-W19', a: 'q25', b: 'b16', color: '#2563EB' }, // R10.L2 (strip p25/q25) -> SEG1.a
+      { id: 'LAB3-W20', a: 'k47', b: 'q26', color: '#2563EB' }, // RB1 -> R11.L1 (strip p26/q26)
+      { id: 'LAB3-W21', a: 'q30', b: 'b17', color: '#2563EB' }, // R11.L2 (strip p30/q30) -> SEG1.b
+      { id: 'LAB3-W22', a: 'k46', b: 'q31', color: '#2563EB' }, // RB2 -> R12.L1 (strip p31/q31)
+      { id: 'LAB3-W23', a: 'q35', b: 'b18', color: '#2563EB' }, // R12.L2 (strip p35/q35) -> SEG1.c
+      { id: 'LAB3-W24', a: 'k45', b: 'q36', color: '#2563EB' }, // RB3 -> R13.L1 (strip p36/q36)
+      { id: 'LAB3-W25', a: 'q40', b: 'b19', color: '#2563EB' }, // R13.L2 (strip p40/q40) -> SEG1.d
+      { id: 'LAB3-W26', a: 'k44', b: 'r23', color: '#2563EB' }, // RB4 -> R14.L1 (strip q23/r23)
+      { id: 'LAB3-W27', a: 'r27', b: 'g16', color: '#2563EB' }, // R14.L2 (strip q27/r27) -> SEG1.e
+      { id: 'LAB3-W28', a: 'k43', b: 'r28', color: '#2563EB' }, // RB5 -> R15.L1 (strip q28/r28)
+      { id: 'LAB3-W29', a: 'r32', b: 'g17', color: '#2563EB' }, // R15.L2 (strip q32/r32) -> SEG1.f
+      { id: 'LAB3-W30', a: 'k42', b: 'r33', color: '#2563EB' }, // RB6 -> R16.L1 (strip q33/r33)
+      { id: 'LAB3-W31', a: 'r37', b: 'g18', color: '#2563EB' }, // R16.L2 (strip q37/r37) -> SEG1.g
+      { id: 'LAB3-W32', a: 'k41', b: 's34', color: '#2563EB' }, // RB7 -> R17.L1 (strip r34/s34)
+      { id: 'LAB3-W33', a: 's38', b: 'b20', color: '#2563EB' }, // R17.L2 (strip r38/s38) -> SEG1.dp
+      { id: 'LAB3-W34', a: 'g19', b: 'B-19', color: '#0F172A' }, // SEG1.COM (strip f19) -> GND (rail -)
       // Mạch dao động (y hệt Lab 2)
-      { id: 'LAB3-W19', a: 'o34', b: 'h53', color: '#059669' }, // tụ C0 (strip n34) -> OSC1 (strip f53/g53, lỗ h53 dưới thân chip)
-      { id: 'LAB3-W20', a: 'o30', b: 'B-30', color: '#0F172A' }, // tụ C0 (strip n30) -> GND (rail -)
-      { id: 'LAB3-W21', a: 'o40', b: 'h54', color: '#059669' }, // tụ C1 (strip n40) -> OSC2 (strip f54/g54, lỗ h54 dưới thân chip)
-      { id: 'LAB3-W22', a: 'o36', b: 'B-36', color: '#0F172A' }, // tụ C1 (strip n36) -> GND (rail -)
+      { id: 'LAB3-W35', a: 'o34', b: 'h53', color: '#059669' }, // tụ C0 (strip n34) -> OSC1 (strip f53/g53, lỗ h53 dưới thân chip)
+      { id: 'LAB3-W36', a: 'o30', b: 'B-30', color: '#0F172A' }, // tụ C0 (strip n30) -> GND (rail -)
+      { id: 'LAB3-W37', a: 'o40', b: 'h54', color: '#059669' }, // tụ C1 (strip n40) -> OSC2 (strip f54/g54, lỗ h54 dưới thân chip)
+      { id: 'LAB3-W38', a: 'o36', b: 'B-36', color: '#0F172A' }, // tụ C1 (strip n36) -> GND (rail -)
     ],
   },
   {
