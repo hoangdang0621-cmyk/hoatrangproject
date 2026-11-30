@@ -2465,15 +2465,16 @@ void main() {
     if (!a || !b) return null;
     const isSel = selected && selected.kind === 'wire' && selected.id === wire.id;
     const up = (p, h) => new THREE.Vector3(p.x, p.y + h, p.z);
-    // Dây ôm sát mặt board: vòng cung thấp (điểm giữa chỉ +10mm, điểm kề
-    // đầu dây +5mm) thay cho vòng cao cũ (+42/+18). Đầu dây ở mặt board
-    // (y = BOARD_TOP = 8), thân chip cao 4.5mm (đỉnh ~12.5) nên dây cao
-    // ~10mm vẫn vượt qua chip mà không chạm; ống dây bán kính 0.5
-    // (giảm từ 0.75 cho mảnh hơn), ống bắt vô hình 3.2 giữ nguyên để
-    // kéo đầu dây vẫn làm việc.
-    const mid = new THREE.Vector3((a.x + b.x) / 2, Math.max(a.y, b.y) + 10, (a.z + b.z) / 2);
+    // Dây ôm sát mặt board: vòng cung rất thấp (điểm giữa chỉ +4mm,
+    // điểm kề đầu dây +2mm) để dây THẤP HƠN linh kiện — bấm vào linh
+    // kiện không bị trúng dây (Điệp 30/11: dây cao hơn linh kiện nên
+    // hay ấn nhầm). Đầu dây ở mặt board (y = BOARD_TOP = 8); thân chip
+    // cao 4.5mm (đỉnh ~12.5) nên dây đỉnh ~12mm vẫn lướt qua mép chip
+    // mà không chạm; ống dây bán kính 0.5 (giảm từ 0.75 cho mảnh hơn),
+    // ống bắt vô hình 3.2 giữ nguyên để kéo đầu dây vẫn làm việc.
+    const mid = new THREE.Vector3((a.x + b.x) / 2, Math.max(a.y, b.y) + 4, (a.z + b.z) / 2);
     const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(a.x, a.y, a.z), up(a, 5), mid, up(b, 5), new THREE.Vector3(b.x, b.y, b.z),
+      new THREE.Vector3(a.x, a.y, a.z), up(a, 2), mid, up(b, 2), new THREE.Vector3(b.x, b.y, b.z),
     ]);
     const baseColor = new THREE.Color(wire.color);
     const mat = new THREE.MeshStandardMaterial({
@@ -2990,7 +2991,9 @@ void main() {
       return;
     }
     if (hit && hit.kind === 'wire') {
-      select({ kind: 'wire', id: hit.id });
+      // Đang chạy code thì bấm dây cũng không mở popup Inspector (như
+      // linh kiện — Điệp 30/11): chỉ bấm để tương tác, không xem/sửa.
+      if (!isRunning) select({ kind: 'wire', id: hit.id });
       return;
     }
     // Chỗ trống: kéo để xoay 360°
@@ -3136,9 +3139,15 @@ void main() {
     if (d.mode === 'orbit') {
       if (!d.moved) {
         // Bấm (không kéo) lên thân board hoặc lỗ trống: mở popup Bo mạch;
-        // bấm ra ngoài board thì bỏ chọn như cũ.
-        if (pickBoardPoint(e)) select({ kind: 'board' });
-        else select(null);
+        // bấm ra ngoài board thì bỏ chọn như cũ. Đang chạy code thì KHÔNG
+        // mở popup Bo mạch (Điệp 30/11) — bấm board lúc chạy chỉ để xoay.
+        const bRun = bridge();
+        const runSt = bRun && typeof bRun.getRunStatus === 'function' ? bRun.getRunStatus() : null;
+        const isRunning = !!(runSt && runSt.state === 'running');
+        if (!isRunning) {
+          if (pickBoardPoint(e)) select({ kind: 'board' });
+          else select(null);
+        }
       }
       return;
     }

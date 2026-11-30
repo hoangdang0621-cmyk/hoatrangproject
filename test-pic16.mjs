@@ -7986,6 +7986,19 @@ function runLab2Code(state, targetCycles = 200000) {
   const stylesSrc = readFileSync(new URL('./public/styles.css', import.meta.url), 'utf8');
   check('(lp-l) styles.css: .bench-back[hidden] có display:none (hidden thắng CSS)',
     stylesSrc.includes('.bench-back[hidden]') && stylesSrc.includes('display: none'), '');
+  // (lp-m) Đang chạy code thì bấm DÂY và bấm BOARD cũng không mở popup
+  // Inspector (Điệp 30/11: chỉ linh kiện đã chặn, dây + board vẫn mở):
+  // nhánh wire select chỉ khi !isRunning; nhánh orbit/board select chỉ
+  // khi !isRunning.
+  check('(lp-m) bench.js: đang chạy thì bấm dây/board không mở Inspector (wire + orbit đều kiểm isRunning)',
+    benchSrc2.includes("if (!isRunning) select({ kind: 'wire', id: hit.id });")
+    && benchSrc2.includes("if (d.mode === 'orbit')")
+    && benchSrc2.includes('if (!isRunning) {') && benchSrc2.includes("select({ kind: 'board' })"), '');
+  // (lp-n) Dây dẫn thấp hơn linh kiện (Điệp 30/11: dây cao hơn linh kiện
+  // nên hay ấn nhầm): vòng cung dây đỉnh +4mm, kề đầu +2mm (cũ +10/+5).
+  check('(lp-n) bench.js: dây thấp hơn linh kiện (mid +4, up +2)',
+    benchSrc2.includes('Math.max(a.y, b.y) + 4') && benchSrc2.includes('up(a, 2)')
+    && benchSrc2.includes('up(b, 2)') && !benchSrc2.includes('Math.max(a.y, b.y) + 10'), '');
 }
 
 console.log(`\nKết quả: ${pass} pass, ${fail} fail`);
