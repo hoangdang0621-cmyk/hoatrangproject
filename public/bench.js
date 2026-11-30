@@ -2906,33 +2906,17 @@ void main() {
       }
     }
     if (wiringMode) {
+      // Nhấn GIỮ chuột chưa phải là chọn — đó chỉ là đang kéo xoay 360°
+      // (Điệp 30/11: trong board chỉ cần nhấn chuột chưa thả đã chọn rồi).
+      // Nên pointerdown CHỈ ghi lại lỗ đang nhấn (pendingWireHole) + đặt
+      // drag 'orbit' để xoay; việc chọn đầu dây dời sang pointerup, chỉ
+      // khi nhả chuột mà KHÔNG kéo (bấm đơn) mới chọn (xem pointerup
+      // nhánh orbit). Kéo xoay/zoom thì không chọn gì cả.
       const hole = pickHole(e) || pickPsuPost(e) || pickScopePost(e) || pickSerialPost(e);
-      if (!hole) {
-        // Bấm vào chỗ trống khi đang nối dây: CHƯA vội hủy điểm bắt đầu —
-        // người dùng có thể đang giữ chuột để xoay 360°/zoom tìm chỗ gắn
-        // đầu còn lại. Đặt drag 'orbit' để xoay như thường; chỉ hủy điểm
-        // bắt đầu khi nhả chuột mà KHÔNG kéo (bấm đơn vào chỗ trống) —
-        // xem onCanvasPointerUp nhánh orbit (Điệp 30/11).
-        drag = { mode: 'orbit', startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
-        renderer.domElement.setPointerCapture(e.pointerId);
-        wrap.classList.add('rotating');
-        e.preventDefault();
-        return;
-      }
-      if (!wireStart) {
-        wireStart = hole;
-        const p = endpointPos(hole);
-        if (p) { startMarker.position.set(p.x, p.y + 2, p.z); startMarker.visible = true; }
-        setStatus('Đã chọn điểm bắt đầu ' + holeName(hole) + ' — bấm điểm kết thúc.');
-      } else {
-        const a = wireStart;
-        wireStart = null;
-        startMarker.visible = false;
-        // Nối xong 1 dây thì thoát chế độ dây (one-shot như đặt linh kiện):
-        // muốn nối nữa thì bấm lại "Dây dẫn". Nối lỗi (trùng đầu/trùng dây)
-        // thì ở lại chế độ dây để chọn lại.
-        if (addWire(a, hole)) setWiringMode(false);
-      }
+      drag = { mode: 'orbit', pendingWireHole: hole || null, startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
+      renderer.domElement.setPointerCapture(e.pointerId);
+      wrap.classList.add('rotating');
+      e.preventDefault();
       return;
     }
     if (placementMode) {
@@ -3155,10 +3139,32 @@ void main() {
     if (d.mode === 'orbit') {
       if (!d.moved) {
         if (wiringMode) {
-          // Bấm đơn (không kéo) vào chỗ trống khi đang nối dây: hủy điểm
-          // bắt đầu đã chọn. Kéo xoay/zoom thì KHÔNG hủy (điểm bắt đầu
-          // giữ nguyên để tìm chỗ gắn đầu còn lại — Điệp 30/11).
-          wireStart = null; startMarker.visible = false;
+          if (d.pendingWireHole) {
+            // Bấm đơn (nhấn rồi nhả, không kéo) vào 1 lỗ/cọc khi đang nối
+            // dây: chọn lỗ đó làm đầu dây — đầu bắt đầu, hoặc đầu kết
+            // thúc để nối dây. Nhấn GIỮ rồi kéo xoay thì KHÔNG chọn (đó
+            // chỉ là đang kéo 360° — Điệp 30/11).
+            const hole = d.pendingWireHole;
+            if (!wireStart) {
+              wireStart = hole;
+              const p = endpointPos(hole);
+              if (p) { startMarker.position.set(p.x, p.y + 2, p.z); startMarker.visible = true; }
+              setStatus('Đã chọn điểm bắt đầu ' + holeName(hole) + ' — bấm điểm kết thúc.');
+            } else {
+              const a = wireStart;
+              wireStart = null;
+              startMarker.visible = false;
+              // Nối xong 1 dây thì thoát chế độ dây (one-shot như đặt linh kiện):
+              // muốn nối nữa thì bấm lại "Dây dẫn". Nối lỗi (trùng đầu/trùng dây)
+              // thì ở lại chế độ dây để chọn lại.
+              if (addWire(a, hole)) setWiringMode(false);
+            }
+          } else {
+            // Bấm đơn vào chỗ trống khi đang nối dây: hủy điểm bắt đầu đã chọn.
+            // Kéo xoay/zoom thì KHÔNG hủy (điểm bắt đầu giữ nguyên để tìm
+            // chỗ gắn đầu còn lại — Điệp 30/11).
+            wireStart = null; startMarker.visible = false;
+          }
         } else {
           // Bấm (không kéo) lên thân board hoặc lỗ trống: mở popup Bo mạch;
           // bấm ra ngoài board thì bỏ chọn như cũ. Đang chạy code thì KHÔNG

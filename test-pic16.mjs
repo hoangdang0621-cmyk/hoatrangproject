@@ -8017,6 +8017,14 @@ function runLab2Code(state, targetCycles = 200000) {
     && benchSrc2.includes("drag = { mode: 'orbit', startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };")
     && benchSrc2.includes('if (wiringMode) {')
     && benchSrc2.includes('wireStart = null; startMarker.visible = false;'), '');
+  // (lp-q) Nhấn GIỮ chuột chưa phải là chọn đầu dây — đó chỉ là đang kéo
+  // xoay 360° (Điệp 30/11): pointerdown nhánh wiringMode chỉ ghi lại lỗ
+  // đang nhấn (pendingWireHole) + đặt drag 'orbit', KHÔNG chọn ngay;
+  // pointerup nhánh orbit khi !moved mới chọn lỗ đó (đầu bắt đầu/kết thúc).
+  check('(lp-q) bench.js: chọn đầu dây dời sang pointerup (pendingWireHole + orbit; chỉ chọn khi !moved)',
+    benchSrc2.includes('pendingWireHole')
+    && benchSrc2.includes("drag = { mode: 'orbit', pendingWireHole:")
+    && benchSrc2.includes('if (d.pendingWireHole)'), '');
 }
 
 console.log(`\nKết quả: ${pass} pass, ${fail} fail`);
