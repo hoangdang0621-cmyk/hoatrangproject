@@ -395,9 +395,15 @@ export function meterMode(comp) {
 export const PIC_PIN_IDS_LEFT = ['MCLR', 'RA0', 'RA1', 'RA2', 'RA3', 'RA4', 'RA5', 'RE0', 'RE1', 'RE2', 'VDD', 'VSS', 'OSC1', 'OSC2', 'RC0', 'RC1', 'RC2', 'RC3', 'RD0', 'RD1'];
 export const PIC_PIN_IDS_RIGHT = ['RD2', 'RD3', 'RC4', 'RC5', 'RC6', 'RC7', 'RD4', 'RD5', 'RD6', 'RD7', 'VSS', 'VDD', 'RB0', 'RB1', 'RB2', 'RB3', 'RB4', 'RB5', 'RB6', 'RB7'];
 
-// Chân chip: [{term: 'PIC.RA0', hole: 'b23', pin: 2, r: 1, c: 23}] —
-// pin 1 ở (hàng chân trên, picCol), pin 20 ở (hàng chân trên, picCol+19),
-// pin 21 ở (hàng chân dưới, picCol+19), pin 40 ở (hàng chân dưới, picCol).
+// Chân chip: [{term: 'PIC.RA0', hole: 'm23', pin: 2, r: 7, c: 23}] —
+// pin 1 ở (hàng chân DƯỚI/gần, picCol), pin 20 ở (hàng chân dưới,
+// picCol+19), pin 21 ở (hàng chân TRÊN/xa, picCol+19), pin 40 ở (hàng
+// chân trên, picCol). ĐÂY LÀ CHIỀU ĐÚNG theo datasheet (xoay ngược chiều
+// kim đồng hồ, khấc ở đầu trái): cột trái datasheet (pin 1-20) nằm ở
+// hàng gần, cột phải (pin 21-40) nằm ở hàng xa. Bản cũ đặt ngược
+// (pin 1-20 ở hàng xa) nên chip bị lật gương: VPP ở phía phải của khấc
+// thay vì phía trái (Điệp 30/11). Đổi 2 hàng thì mọi lab phải đổi lỗ
+// nối chân PIC theo (cùng cột, đổi hàng).
 // Trên board Mini 170 thì 6 chân ngoài cùng có hole = null (treo ngoài
 // board, xem ghi chú ở BOARD_SIZES).
 // Chân chip theo LỖ NEO (anchor) của chip — không theo size board.
@@ -411,11 +417,13 @@ export function picLegsForAnchor(anchor, size = DEFAULT_SIZE) {
   if (!a) return [];
   const rT = a.r, rB = a.r + 6, c0 = a.c;
   const out = [];
+  // Pin 1-20 (cột trái datasheet) ở hàng GẦN (rB): pin 1 góc gần-trái.
   PIC_PIN_IDS_LEFT.forEach((id, i) => {
-    out.push({ term: 'PIC.' + id, hole: holeId(rT, c0 + i, size), pin: i + 1, r: rT, c: c0 + i });
+    out.push({ term: 'PIC.' + id, hole: holeId(rB, c0 + i, size), pin: i + 1, r: rB, c: c0 + i });
   });
+  // Pin 21-40 (cột phải datasheet) ở hàng XA (rT): pin 40 góc xa-trái.
   PIC_PIN_IDS_RIGHT.forEach((id, i) => {
-    out.push({ term: 'PIC.' + id, hole: holeId(rB, c0 + 19 - i, size), pin: 21 + i, r: rB, c: c0 + 19 - i });
+    out.push({ term: 'PIC.' + id, hole: holeId(rT, c0 + 19 - i, size), pin: 21 + i, r: rT, c: c0 + 19 - i });
   });
   return out;
 }
@@ -427,11 +435,12 @@ export function picLegs(size = DEFAULT_SIZE) {
   const pc = picCol(size);
   const [rT, rB] = picRows(size);
   const out = [];
+  // Pin 1-20 ở hàng GẦN (rB), pin 21-40 ở hàng XA (rT) — như picLegsForAnchor.
   PIC_PIN_IDS_LEFT.forEach((id, i) => {
-    out.push({ term: 'PIC.' + id, hole: holeId(rT, pc + i, size), pin: i + 1, r: rT, c: pc + i });
+    out.push({ term: 'PIC.' + id, hole: holeId(rB, pc + i, size), pin: i + 1, r: rB, c: pc + i });
   });
   PIC_PIN_IDS_RIGHT.forEach((id, i) => {
-    out.push({ term: 'PIC.' + id, hole: holeId(rB, pc + 19 - i, size), pin: 21 + i, r: rB, c: pc + 19 - i });
+    out.push({ term: 'PIC.' + id, hole: holeId(rT, pc + 19 - i, size), pin: 21 + i, r: rT, c: pc + 19 - i });
   });
   return out;
 }

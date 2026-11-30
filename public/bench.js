@@ -18,10 +18,10 @@ import {
   parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ,
   clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf,
   stripKey, buildBenchNets,
-} from './bench-model.js?v=20261125bt';
+} from './bench-model.js?v=20261125ce';
 import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261125bx';
 import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125bx';
-import { LABS, getLab, buildLabState } from './labs.js?v=20261125bx';
+import { LABS, getLab, buildLabState } from './labs.js?v=20261125ce';
 
 const $ = (id) => document.getElementById(id);
 const benchView = $('benchView');
@@ -1845,21 +1845,33 @@ void main() {
     leg.castShadow = true;
     return leg;
   }
-  function makeTextTexture(text, sub, fg = '#FFFFFF') {
+  function makePicTopTexture(depth) {
+    // Mặt trên chip PIC: tên + số chân 1-40 sát 2 hàng chân (Điệp 30/11).
+    // Canvas 1024x416 ~ tỉ lệ thân chip 52.5 x depth mm.
+    // Canvas trên (y nhỏ) = hàng XA (pin 21-40), dưới (y lớn) = hàng GẦN (pin 1-20).
+    // Hàng chân luôn cách mép thân đúng 1.5mm (thân = khoảng 2 hàng + 3mm).
     const c = document.createElement('canvas');
-    c.width = 512; c.height = 128;
+    c.width = 1024; c.height = 416;
     const ctx = c.getContext('2d');
-    ctx.clearRect(0, 0, 512, 128);
-    ctx.fillStyle = fg;
-    ctx.font = '700 52px "Fira Code", monospace';
+    ctx.clearRect(0, 0, 1024, 416);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, 256, sub ? 48 : 64);
-    if (sub) {
-      ctx.font = '400 32px "Fira Code", monospace';
-      ctx.fillStyle = '#94A3B8';
-      ctx.fillText(sub, 256, 96);
+    const px = (pinX) => (pinX + 26.25) / 52.5 * 1024;
+    const farY = (1.5 / depth) * 416;
+    const nearY = 416 - farY;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 40px "Fira Code", monospace';
+    for (let p = 1; p <= 20; p++) {
+      ctx.fillText(String(p), px((p - 10.5) * 2.54), nearY);
     }
+    for (let p = 21; p <= 40; p++) {
+      ctx.fillText(String(p), px((30.5 - p) * 2.54), farY);
+    }
+    ctx.font = '700 84px "Fira Code", monospace';
+    ctx.fillText('PIC16F877A', 512, 178);
+    ctx.font = '400 40px "Fira Code", monospace';
+    ctx.fillStyle = '#94A3B8';
+    ctx.fillText('DIP-40', 512, 258);
     const tex = new THREE.CanvasTexture(c);
     tex.anisotropy = 4;
     return tex;
@@ -1882,19 +1894,33 @@ void main() {
       // sâu thân tính từ 2 hàng chân neo, không dùng picRows theo size.
       const chipZ = (rowZ(rT, rows) + rowZ(rB, rows)) / 2;
       const cx = (c0 + 9.5 - (cols + 1) / 2) * PITCH;
-      const body = new THREE.Mesh(new THREE.BoxGeometry(52.5, 4.5, picBodyDepthForRows(rT, rB, rows)), stdMat(0x0F172A, { roughness: 0.4 }));
-      body.position.set(cx, BOARD_TOP + 6.2, chipZ);
+      const depth = picBodyDepthForRows(rT, rB, rows);
+      // Thân chip có khấc lõm bán nguyệt ở đầu trái (như chip thật, Điệp
+      // 30/11): Shape có cung lõm vào ở cạnh trái, extrude lên 4.5mm.
+      // KHÔNG còn chấm trắng đánh dấu chân 1 (chấm trắng không giống chip
+      // thật). Khấc nằm giữa 2 hàng chân, đúng đầu chân 1/40.
+      const shape = new THREE.Shape();
+      const hw = 52.5 / 2, hd = depth / 2, nr = 2.5;
+      shape.moveTo(-hw, -hd);
+      shape.lineTo(hw, -hd);
+      shape.lineTo(hw, hd);
+      shape.lineTo(-hw, hd);
+      shape.lineTo(-hw, nr);
+      shape.absarc(-hw, 0, nr, Math.PI / 2, -Math.PI / 2, true);
+      shape.lineTo(-hw, -hd);
+      const bodyGeo = new THREE.ExtrudeGeometry(shape, { depth: 4.5, bevelEnabled: false });
+      bodyGeo.rotateX(-Math.PI / 2);
+      const body = new THREE.Mesh(bodyGeo, stdMat(0x0F172A, { roughness: 0.4 }));
+      body.position.set(cx, BOARD_TOP + 3.95, chipZ);
       body.castShadow = true;
       g.add(body);
-      const label = new THREE.Mesh(
-        new THREE.PlaneGeometry(44, 11),
-        new THREE.MeshBasicMaterial({ map: makeTextTexture('PIC16F877A', 'DIP-40'), transparent: true }));
-      label.rotation.x = -Math.PI / 2;
-      label.position.set(cx, BOARD_TOP + 8.5, chipZ);
-      g.add(label);
-      const dot = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.5, 12), stdMat(0xF8FAFC));
-      dot.position.set(cx - 24.13, BOARD_TOP + 8.5, rowZ(rT, rows));
-      g.add(dot);
+      // Mặt trên chip: tên + số chân 1-40 sát 2 hàng chân (Điệp 30/11).
+      const top = new THREE.Mesh(
+        new THREE.PlaneGeometry(52.5, depth),
+        new THREE.MeshBasicMaterial({ map: makePicTopTexture(depth), transparent: true }));
+      top.rotation.x = -Math.PI / 2;
+      top.position.set(cx, BOARD_TOP + 8.5, chipZ);
+      g.add(top);
       const pinMat = stdMat(0xCBD5E1, { metalness: 0.7, roughness: 0.35 });
       const chipLegs = picLegsForAnchor(comp.anchor, state.size);
       for (const leg of (chipLegs.length ? chipLegs : picLegs(state.size))) {
