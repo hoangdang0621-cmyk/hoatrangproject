@@ -2325,9 +2325,9 @@ const SLEEP_PROG = `    ORG 0
 // (q-a) Chỉ có đúng Lab 1, đủ dữ liệu: 1 điện trở 220Ω + 1 LED + 3 dây
 {
   const lab = LABS[0];
-  check('(q-a) LABS có đúng 7 lab: Lab 1 Điều khiển LED (LABS[0]) + Lab 2 Điều khiển LED + LCD (LABS[1]) + Lab 3 Đếm 00–99 (LABS[2]) + Lab 4 ALU tính toán (LABS[3]) + Lab 5 Chạy từng lệnh (LABS[4]) + Lab 6 Nhập – Xử lý – Xuất (LABS[5]) + Lab 7 LCD 4-bit (LABS[6])',
-    LABS.length === 7 && lab.id === 'led-blink' && lab.title === 'Điều khiển LED' && lab.size === 830
-    && LABS[1].id === 'led-lcd' && LABS[2].id === 'count-2x7seg' && LABS[3].id === 'alu-tinh-toan' && LABS[4].id === 'chay-tung-lenh' && LABS[5].id === 'nhap-xu-ly-xuat' && LABS[6].id === 'lcd-4bit' && getLab('led-blink') === lab && getLab('khong-co') === null, JSON.stringify(LABS.map((l) => l.id)));
+  check('(q-a) LABS có đúng 8 lab: Lab 1 Điều khiển LED (LABS[0]) + Lab 2 Điều khiển LED + LCD (LABS[1]) + Lab 3 Đếm 00–99 (LABS[2]) + Lab 4 ALU tính toán (LABS[3]) + Lab 5 Chạy từng lệnh (LABS[4]) + Lab 6 Nhập – Xử lý – Xuất (LABS[5]) + Lab 7 LCD 4-bit (LABS[6]) + Lab 8 Điều khiển tốc độ động cơ (LABS[7])',
+    LABS.length === 8 && lab.id === 'led-blink' && lab.title === 'Điều khiển LED' && lab.size === 830
+    && LABS[1].id === 'led-lcd' && LABS[2].id === 'count-2x7seg' && LABS[3].id === 'alu-tinh-toan' && LABS[4].id === 'chay-tung-lenh' && LABS[5].id === 'nhap-xu-ly-xuat' && LABS[6].id === 'lcd-4bit' && LABS[7].id === 'dieu-khien-toc-do-dong-co' && getLab('led-blink') === lab && getLab('khong-co') === null, JSON.stringify(LABS.map((l) => l.id)));
   check('(q-a) Lab 1 có đúng 1 điện trở 220Ω (R0 @i45) + 1 LED đỏ (LED0 @i52) + thạch anh 4MHz (X0 @a34) + 2 tụ gốm 22pF (C0 @i10, C1 @i16)',
     lab.components.length === 5
     && lab.components[0].id === 'R0' && lab.components[0].type === 'resistor' && lab.components[0].anchor === 'i45' && lab.components[0].props.value === 220
@@ -3901,6 +3901,174 @@ D1: DECFSZ CNT,F
   runUntil(cpu, 100000);
   check('(bf-d) chương trình mẫu: LCD 4-bit hiện "HELLO" ở dòng 1',
     cpu.lcd.getLines()[0].startsWith('HELLO'), `line0=${JSON.stringify(cpu.lcd.getLines()[0])}`);
+}
+
+// Nhóm (bg): Lab 8 "Điều khiển tốc độ động cơ" — 2 nút bấm (TĂNG/GIẢM,
+// RB0/RB1 active-low) điều chỉnh duty PWM 10-bit ra CCP1/RC2, động cơ DC
+// quay theo tốc độ, LCD hiện "TOC DO: xx%". Duty bắt đầu 0%, mỗi lần
+// nhấn TĂNG +10% (tối đa 100%), nhấn GIẢM −10% (tối thiểu 0%); chống dội
+// bằng đợi nhả nút như Lab 6. PR2=255, Timer2 1:1, CCP1 mode PWM (1100).
+// (bg-a) Lab 8 đủ dữ liệu: động cơ + 2 nút + LCD 8-bit + thạch anh + 2 tụ + 22 dây
+{
+  const lab = LABS[7];
+  check('(bg-a) Lab 8: Điều khiển tốc độ động cơ, board 100×20 có rail',
+    lab && lab.id === 'dieu-khien-toc-do-dong-co' && lab.title === 'Điều khiển tốc độ động cơ'
+    && lab.size && lab.size.cols === 100 && lab.size.rows === 20 && lab.size.rails === true
+    && lab.desc.includes('RC2') && lab.desc.includes('RB0') && lab.desc.includes('RB1') && lab.desc.includes('RS→RE0') && lab.desc.includes('D7→RD7') && lab.desc.includes('thạch anh')
+    && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
+    lab ? lab.id : 'thieu LABS[7]');
+  check('(bg-a) Lab 8 có đúng 2 nút (BTN0 @s45, BTN1 @s52) + 1 LCD (LCD1 @a77) + thạch anh 4MHz (X0 @f53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36) + 1 động cơ DC 100Ω (M0 @s70, ĐỨNG CUỐI danh sách)',
+    lab.components.length === 7
+    && lab.components[0].id === 'BTN0' && lab.components[0].type === 'button' && lab.components[0].anchor === 's45'
+    && lab.components[1].id === 'BTN1' && lab.components[1].type === 'button' && lab.components[1].anchor === 's52'
+    && lab.components[2].id === 'LCD1' && lab.components[2].type === 'lcd' && lab.components[2].anchor === 'a77'
+    && lab.components[3].id === 'X0' && lab.components[3].type === 'crystal' && lab.components[3].anchor === 'f53' && lab.components[3].props.freq === 4000000
+    && lab.components[4].id === 'C0' && lab.components[4].type === 'capacitor' && lab.components[4].anchor === 'n30' && lab.components[4].props.value === 22
+    && lab.components[5].id === 'C1' && lab.components[5].type === 'capacitor' && lab.components[5].anchor === 'n36' && lab.components[5].props.value === 22
+    && lab.components[6].id === 'M0' && lab.components[6].type === 'motor' && lab.components[6].anchor === 's70' && lab.components[6].props.value === 100,
+    JSON.stringify(lab.components));
+  check('(bg-a) Lab 8 có đúng 22 dây: 10 dây LCD + 2 dây nguồn LCD (VDD/VSS) + 4 dây dao động + 2 dây động cơ + 2 dây nút TĂNG + 2 dây nút GIẢM',
+    lab.wires.length === 22
+    && lab.wires[0].a === 'b77' && lab.wires[0].b === 'f48'   // LCD.RS -> RE0
+    && lab.wires[9].a === 'b86' && lab.wires[9].b === 'k51'   // LCD.D7 -> RD7
+    && lab.wires[10].a === 'b76' && lab.wires[10].b === 'B+76' // LCD.VDD -> +5V
+    && lab.wires[11].a === 'b75' && lab.wires[11].b === 'B-75' // LCD.VSS -> GND
+    && lab.wires[12].a === 'o34' && lab.wires[12].b === 'h53' // C0 -> OSC1
+    && lab.wires[15].a === 'o36' && lab.wires[15].b === 'B-36' // C1 -> GND
+    && lab.wires[16].a === 't70' && lab.wires[16].b === 'h57' // động cơ + -> RC2/CCP1
+    && lab.wires[17].a === 't71' && lab.wires[17].b === 'B-71' // động cơ - -> GND
+    && lab.wires[18].a === 't45' && lab.wires[18].b === 'k48' // nút TĂNG T1 -> RB0
+    && lab.wires[19].a === 't46' && lab.wires[19].b === 'B-46' // nút TĂNG T2 -> GND
+    && lab.wires[20].a === 't52' && lab.wires[20].b === 'k47' // nút GIẢM T1 -> RB1
+    && lab.wires[21].a === 't53' && lab.wires[21].b === 'B-53', // nút GIẢM T2 -> GND
+    JSON.stringify(lab.wires.map((w) => w.a + '->' + w.b)));
+}
+// (bg-b) buildLabState cho ra state hợp lệ + mỗi đầu dây cùng strip với chân nó nối
+{
+  const r = buildLabState(LABS[7]);
+  check('(bg-b) buildLabState Lab 8 ok: PIC1 + PSU1 + BTN0 + BTN1 + LCD1 + X0 + C0 + C1 + M0, dây W1-W7 + 22 dây lab',
+    r.ok && r.state.components.map((c) => c.id).join(',') === 'PIC1,PSU1,BTN0,BTN1,LCD1,X0,C0,C1,M0'
+    && r.state.wires.map((w) => w.id).join(',') === 'W1,W2,W3,W4,W5,W6,W7,LAB8-W1,LAB8-W2,LAB8-W3,LAB8-W4,LAB8-W5,LAB8-W6,LAB8-W7,LAB8-W8,LAB8-W9,LAB8-W10,LAB8-W11,LAB8-W12,LAB8-W13,LAB8-W14,LAB8-W15,LAB8-W16,LAB8-W17,LAB8-W18,LAB8-W19,LAB8-W20,LAB8-W21,LAB8-W22',
+    r.ok ? JSON.stringify({ comps: r.state.components.map((c) => c.id), wires: r.state.wires.map((w) => w.id) }) : r.reason);
+  check('(bg-b) không đầu dây lab nào cắm trùng lỗ chân linh kiện (chip/BTN0/BTN1/LCD1/M0/X0/C0/C1)',
+    r.ok && (() => {
+      const legHoles = new Set(r.state.components.flatMap((c) => legsFor(c, LABS[7].size).map((l) => l.hole).filter(Boolean)));
+      return LABS[7].wires.every((w) => [w.a, w.b].every((e) => !parseHole(e, LABS[7].size) || !legHoles.has(e)));
+    })(), '');
+  check('(bg-b) dây động cơ + nút: đầu A cùng strip với chân linh kiện, đầu B cùng strip với chân PIC / GND',
+    r.ok && (() => {
+      const picLeg = Object.fromEntries(picLegsForAnchor({ r: 6, c: 41 }, LABS[7].size).map((l) => [l.term.slice(4), l.hole]));
+      const mLegs = Object.fromEntries(legsFor({ type: 'motor', anchor: 's70', rot: 0 }, LABS[7].size).map((l) => [l.term, l.hole]));
+      const b0Legs = Object.fromEntries(legsFor({ type: 'button', anchor: 's45', rot: 0 }, LABS[7].size).map((l) => [l.term, l.hole]));
+      const b1Legs = Object.fromEntries(legsFor({ type: 'button', anchor: 's52', rot: 0 }, LABS[7].size).map((l) => [l.term, l.hole]));
+      const w = LABS[7].wires;
+      return stripKey(w[16].a, LABS[7].size) === stripKey(mLegs['+'], LABS[7].size)
+        && stripKey(w[16].b, LABS[7].size) === stripKey(picLeg.RC2, LABS[7].size)
+        && stripKey(w[17].a, LABS[7].size) === stripKey(mLegs['-'], LABS[7].size)
+        && w[17].b === 'B-71'
+        && stripKey(w[18].a, LABS[7].size) === stripKey(b0Legs.T1, LABS[7].size)
+        && stripKey(w[18].b, LABS[7].size) === stripKey(picLeg.RB0, LABS[7].size)
+        && stripKey(w[19].a, LABS[7].size) === stripKey(b0Legs.T2, LABS[7].size)
+        && w[19].b === 'B-46'
+        && stripKey(w[20].a, LABS[7].size) === stripKey(b1Legs.T1, LABS[7].size)
+        && stripKey(w[20].b, LABS[7].size) === stripKey(picLeg.RB1, LABS[7].size)
+        && stripKey(w[21].a, LABS[7].size) === stripKey(b1Legs.T2, LABS[7].size)
+        && w[21].b === 'B-53';
+    })(), '');
+}
+// (bg-c) Mạch hợp lệ qua netlist: 2 nút active-low đúng chân, LCD 8-bit đủ dây, thạch anh 4MHz, 0 cảnh báo
+// LƯU Ý: M0 PHẢI đứng cuối components (xem chú thích trong labs.js) —
+// nếu M0.- đứng giữa chuỗi nối group GND thì buildNets bỏ qua dây 2 bên
+// nó (motor không có trong netlist CPU), nút T2/LCD.VSS tách khỏi GND
+// và otherLevel thành null, nhấn nút không kéo RB0/RB1 về 0.
+{
+  const { state } = buildLabState(LABS[7]);
+  const nl = benchToNetlist(state);
+  const mapping = resolvePeripherals(nl);
+  const btn0 = mapping.buttons.find((b) => b.id === 'BTN0');
+  const btn1 = mapping.buttons.find((b) => b.id === 'BTN1');
+  check('(bg-c) nút TĂNG nối đúng: chân RB0 (pin 33), đầu kia về GND (otherLevel 0), thả ra về 1 (idleLevel 1)',
+    btn0 && btn0.pin && btn0.pin.id === 'RB0' && btn0.pin.num === 33 && btn0.otherLevel === 0 && btn0.idleLevel === 1,
+    JSON.stringify(btn0));
+  check('(bg-c) nút GIẢM nối đúng: chân RB1 (pin 34), đầu kia về GND (otherLevel 0), thả ra về 1 (idleLevel 1)',
+    btn1 && btn1.pin && btn1.pin.id === 'RB1' && btn1.pin.num === 34 && btn1.otherLevel === 0 && btn1.idleLevel === 1,
+    JSON.stringify(btn1));
+  check('(bg-c) LCD đủ dây và đúng chân: RS=RE0, E=RE1, D0–D7=RD0–RD7, mode 8bit, VDD/VSS đủ nguồn',
+    mapping.lcd.complete === true && mapping.lcd.mode === '8bit'
+    && mapping.lcd.rs && mapping.lcd.rs.id === 'RE0' && mapping.lcd.e && mapping.lcd.e.id === 'RE1'
+    && JSON.stringify(mapping.lcd.d.map((p) => p && p.id)) === JSON.stringify(['RD0', 'RD1', 'RD2', 'RD3', 'RD4', 'RD5', 'RD6', 'RD7']),
+    JSON.stringify({ rs: mapping.lcd.rs && mapping.lcd.rs.id, e: mapping.lcd.e && mapping.lcd.e.id, d: mapping.lcd.d.map((p) => p && p.id), mode: mapping.lcd.mode, missing: mapping.lcd.missing }));
+  check('(bg-c) Lab 8 có thạch anh 4MHz (crystalFreq), checkWiring 0 cảnh báo',
+    crystalFreq(state) === 4000000 && checkWiring(nl, null).length === 0,
+    `crystalFreq=${crystalFreq(state)} warns=${JSON.stringify(checkWiring(nl, null).map((w) => w.message))}`);
+}
+// (bg-d) Chạy code mẫu C: nhấn TĂNG/GIẢM đổi duty PWM theo nấc 10%,
+// LCD hiện "TOC DO: xx%", động cơ quay theo tốc độ (RPM trung bình).
+// Kẹp duty 0–100%: nhấn quá 10 lần không vượt 100% / không dưới 0%.
+{
+  const { state } = buildLabState(LABS[7]);
+  const mapping = resolvePeripherals(benchToNetlist(state));
+  const c = compileC(LABS[7].code);
+  check('(bg-d) code Lab 8 biên dịch 0 lỗi (PWM CCP1: PR2=255, T2CON=0x04, CCP1CON mode 1100)',
+    c.ok && c.errors.length === 0 && c.xtalFreq === 4000000, JSON.stringify(c.errors || []));
+  check('(bg-d) code Lab 8 có đủ thanh ghi PWM: PR2=255, T2CON=0x04, CCP1CON=0x0C, CCPR1L=duty>>2, CCP1CON<5:4>=duty&3',
+    LABS[7].code.includes('PR2 = 255') && LABS[7].code.includes('T2CON = 0x04')
+    && LABS[7].code.includes('CCP1CON = 0x0C') && LABS[7].code.includes('CCPR1L = duty >> 2')
+    && LABS[7].code.includes("((duty & 3) << 4)"),
+    '');
+  const cpu = createCPU();
+  cpu.setWiring(mapping);
+  cpu.loadProgram(c.program);
+  const line0 = () => cpu.lcd.getLines()[0];
+  const press = (btn) => {
+    applyButtonToCpu(cpu, mapping, btn, true);
+    runUntil(cpu, cpu.cycles + 300000);
+    applyButtonToCpu(cpu, mapping, btn, false);
+    runUntil(cpu, cpu.cycles + 100000);
+  };
+  // RPM trung bình nhiều mẫu (PWM tức thời: lúc 0, lúc 250; lấy trung
+  // bình như test (be-h), chu kỳ PWM 256 dài hơn bước lấy mẫu 20).
+  const avgRpm = () => {
+    let sum = 0, n = 0;
+    for (let i = 0; i < 200; i++) {
+      for (let k = 0; k < 20; k++) cpu.step();
+      const rr = motorReadings(state, cpu);
+      if (rr.length && rr[0].rpm !== null) { sum += rr[0].rpm; n++; }
+    }
+    return n ? sum / n : 0;
+  };
+  runUntil(cpu, 200000);
+  let rpm = avgRpm();
+  check('(bg-d) ban đầu: LCD "TOC DO: 0%", động cơ đứng yên (RPM 0)',
+    line0().startsWith('TOC DO: 0%') && rpm === 0, `line0=${JSON.stringify(line0())} rpm=${rpm}`);
+  press('BTN0');
+  rpm = avgRpm();
+  check('(bg-d) nhấn TĂNG lần 1: LCD "TOC DO: 10%", RPM trung bình ~25 (10–40)',
+    line0().startsWith('TOC DO: 10%') && rpm > 10 && rpm < 40, `line0=${JSON.stringify(line0())} rpm=${rpm}`);
+  for (let i = 0; i < 4; i++) press('BTN0');
+  rpm = avgRpm();
+  check('(bg-d) nhấn TĂNG tổng 5 lần: LCD "TOC DO: 50%", RPM trung bình ~125 (95–155)',
+    line0().startsWith('TOC DO: 50%') && rpm > 95 && rpm < 155, `line0=${JSON.stringify(line0())} rpm=${rpm}`);
+  for (let i = 0; i < 5; i++) press('BTN0');
+  rpm = avgRpm();
+  check('(bg-d) nhấn TĂNG tổng 10 lần: LCD "TOC DO: 100%", RPM trung bình ~250 (220–280)',
+    line0().startsWith('TOC DO: 100%') && rpm > 220 && rpm < 280, `line0=${JSON.stringify(line0())} rpm=${rpm}`);
+  for (let i = 0; i < 5; i++) press('BTN0');
+  rpm = avgRpm();
+  check('(bg-d) nhấn TĂNG thêm 5 lần (kẹp 100%): LCD vẫn "TOC DO: 100%", RPM vẫn ~250',
+    line0().startsWith('TOC DO: 100%') && rpm > 220 && rpm < 280, `line0=${JSON.stringify(line0())} rpm=${rpm}`);
+  press('BTN1');
+  rpm = avgRpm();
+  check('(bg-d) nhấn GIẢM lần 1: LCD "TOC DO: 90%", RPM trung bình ~225 (195–255)',
+    line0().startsWith('TOC DO: 90%') && rpm > 195 && rpm < 255, `line0=${JSON.stringify(line0())} rpm=${rpm}`);
+  for (let i = 0; i < 9; i++) press('BTN1');
+  rpm = avgRpm();
+  check('(bg-d) nhấn GIẢM tổng 10 lần (về 0%): LCD "TOC DO: 0%", động cơ đứng yên (RPM 0)',
+    line0().startsWith('TOC DO: 0%') && rpm === 0, `line0=${JSON.stringify(line0())} rpm=${rpm}`);
+  for (let i = 0; i < 5; i++) press('BTN1');
+  rpm = avgRpm();
+  check('(bg-d) nhấn GIẢM thêm 5 lần (kẹp 0%): LCD vẫn "TOC DO: 0%", RPM vẫn 0',
+    line0().startsWith('TOC DO: 0%') && rpm === 0, `line0=${JSON.stringify(line0())} rpm=${rpm}`);
 }
 
 // Nhóm (z): gộp vôn kế + ampe kế thành 1 linh kiện "Đồng hồ đo"

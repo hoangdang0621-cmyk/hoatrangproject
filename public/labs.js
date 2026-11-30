@@ -647,6 +647,158 @@ void main() {
       { id: 'LAB7-W12', a: 'b75', b: 'B-75', color: '#0F172A' }, // LCD.VSS (strip a75) -> rail - (GND)
     ],
   },
+  {
+    id: 'dieu-khien-toc-do-dong-co',
+    title: 'Điều khiển tốc độ động cơ',
+    desc: 'Động cơ DC nối RC2/CCP1 (chân 17), đầu còn lại về GND. Nút TĂNG nối RB0 (chân 33), nút GIẢM nối RB1 (chân 34), đầu còn lại của mỗi nút về GND (nhấn = mức 0). LCD 16x2 chế độ 8-bit đấu sẵn: RS→RE0 (chân 8), E→RE1 (chân 9), D0→RD0 (chân 19), D1→RD1 (chân 20), D2→RD2 (chân 21), D3→RD3 (chân 22), D4→RD4 (chân 27), D5→RD5 (chân 28), D6→RD6 (chân 29), D7→RD7 (chân 30); VDD→+5V, VSS→GND. Thạch anh 4MHz nối OSC1 (chân 13) – OSC2 (chân 14), mỗi chân thạch anh có 1 tụ gốm 22pF về GND.',
+    code: `#include <xc.h>
+#define _XTAL_FREQ 4000000
+
+void LCD_WAIT() {
+  __delay_us(100);
+}
+
+void LCD_CMD(unsigned char c) {
+  RE0 = 0;
+  PORTD = c;
+  RE1 = 1;
+  RE1 = 0;
+  LCD_WAIT();
+}
+
+void LCD_DATA(unsigned char c) {
+  RE0 = 1;
+  PORTD = c;
+  RE1 = 1;
+  RE1 = 0;
+  LCD_WAIT();
+}
+
+void LCD_NUM(int n) {
+  if (n >= 100) {
+    LCD_DATA('0' + n / 100);
+    LCD_DATA('0' + (n / 10) % 10);
+    LCD_DATA('0' + n % 10);
+  } else if (n >= 10) {
+    LCD_DATA('0' + n / 10);
+    LCD_DATA('0' + n % 10);
+  } else {
+    LCD_DATA('0' + n);
+  }
+}
+
+void LCD_SHOW(int pct) {
+  LCD_CMD(0x01);
+  __delay_ms(2);
+  LCD_DATA('T');
+  LCD_DATA('O');
+  LCD_DATA('C');
+  LCD_DATA(' ');
+  LCD_DATA('D');
+  LCD_DATA('O');
+  LCD_DATA(':');
+  LCD_DATA(' ');
+  LCD_NUM(pct);
+  LCD_DATA('%');
+}
+
+void PWM_SET(int duty) {
+  CCPR1L = duty >> 2;
+  CCP1CON = 0x0C | ((duty & 3) << 4);
+}
+
+void main() {
+  int step = 0;
+  int duty = 0;
+  int pct = 0;
+  TRISB = 0xFF;
+  TRISC = 0;
+  TRISD = 0;
+  TRISE = 0;
+  PR2 = 255;
+  T2CON = 0x04;
+  CCP1CON = 0x0C;
+  CCPR1L = 0;
+  LCD_CMD(0x38);
+  LCD_CMD(0x0C);
+  LCD_CMD(0x01);
+  LCD_CMD(0x06);
+  LCD_SHOW(0);
+  while (1) {
+    if (RB0 == 0) {
+      if (step < 10) step = step + 1;
+      duty = step * 103;
+      if (duty > 1023) duty = 1023;
+      pct = step * 10;
+      PWM_SET(duty);
+      LCD_SHOW(pct);
+      while (RB0 == 0) {
+      }
+      __delay_ms(20);
+    }
+    if (RB1 == 0) {
+      if (step > 0) step = step - 1;
+      duty = step * 103;
+      if (duty > 1023) duty = 1023;
+      pct = step * 10;
+      PWM_SET(duty);
+      LCD_SHOW(pct);
+      while (RB1 == 0) {
+      }
+      __delay_ms(20);
+    }
+    __delay_ms(20);
+  }
+}`,
+    size: { cols: 100, rows: 20, rails: true },
+    components: [
+      { id: 'BTN0', type: 'button', anchor: 's45', rot: 0, props: {} },
+      { id: 'BTN1', type: 'button', anchor: 's52', rot: 0, props: {} },
+      { id: 'LCD1', type: 'lcd', anchor: 'a77', rot: 0, props: {} },
+      // Mạch dao động thạch anh (y hệt Lab 2/4/5/6/7).
+      { id: 'X0', type: 'crystal', anchor: 'f53', rot: 0, props: { freq: 4000000 } },
+      { id: 'C0', type: 'capacitor', anchor: 'n30', rot: 0, props: { value: 22 } },
+      { id: 'C1', type: 'capacitor', anchor: 'n36', rot: 0, props: { value: 22 } },
+      // Động cơ PHẢI đứng cuối danh sách: benchToNetlist nối các term
+      // trong 1 group thành chuỗi, mà buildNets (wiring.js) chỉ nối dây
+      // khi cả 2 đầu đều là terminal của linh kiện có trong netlist CPU
+      // (motor/tụ bị loại khỏi netlist). Nếu M0.- đứng giữa chuỗi GND
+      // thì dây 2 bên nó bị bỏ qua, nút T2 và LCD.VSS tách khỏi GND
+      // (otherLevel=null, nút nhấn không kéo RB0/RB1 về 0). Đặt M0 cuối
+      // thì chuỗi GND là PIC.VSS -> BTN0.T2 -> BTN1.T2 -> LCD1.VSS ->
+      // M0.- (M0.- ở cuối, dây sau nó bị bỏ cũng không ảnh hưởng).
+      { id: 'M0', type: 'motor', anchor: 's70', rot: 0, props: { value: 100 } },
+    ],
+    // Quy tắc dây lab: cắm vào lỗ kề trong cùng đoạn strip (5 hàng), KHÔNG cắm trùng lỗ chân linh kiện.
+    // Động cơ M0 (s70/s71): + -> RC2/CCP1 (strip g57, lỗ h57), - -> GND.
+    // Nút BTN0 (s45/s46): T1 -> RB0 (strip m48, lỗ k48), T2 -> GND.
+    // Nút BTN1 (s52/s53): T1 -> RB1 (strip m47, lỗ k47), T2 -> GND.
+    // LCD 8-bit + nguồn + dao động y hệt Lab 2 (đổi prefix LAB8-W).
+    wires: [
+      { id: 'LAB8-W1', a: 'b77', b: 'f48', color: '#2563EB' }, // LCD.RS (strip a77) -> RE0 (strip g48)
+      { id: 'LAB8-W2', a: 'b78', b: 'f49', color: '#2563EB' }, // LCD.E (strip a78) -> RE1 (strip g49)
+      { id: 'LAB8-W3', a: 'b79', b: 'f59', color: '#2563EB' }, // LCD.D0 (strip a79) -> RD0 (strip g59)
+      { id: 'LAB8-W4', a: 'b80', b: 'f60', color: '#2563EB' }, // LCD.D1 (strip a80) -> RD1 (strip g60)
+      { id: 'LAB8-W5', a: 'b81', b: 'k60', color: '#2563EB' }, // LCD.D2 (strip a81) -> RD2 (strip m60)
+      { id: 'LAB8-W6', a: 'b82', b: 'k59', color: '#2563EB' }, // LCD.D3 (strip a82) -> RD3 (strip m59)
+      { id: 'LAB8-W7', a: 'b83', b: 'k54', color: '#2563EB' }, // LCD.D4 (strip a83) -> RD4 (strip m54)
+      { id: 'LAB8-W8', a: 'b84', b: 'k53', color: '#2563EB' }, // LCD.D5 (strip a84) -> RD5 (strip m53)
+      { id: 'LAB8-W9', a: 'b85', b: 'k52', color: '#2563EB' }, // LCD.D6 (strip a85) -> RD6 (strip m52)
+      { id: 'LAB8-W10', a: 'b86', b: 'k51', color: '#2563EB' }, // LCD.D7 (strip a86) -> RD7 (strip m51)
+      { id: 'LAB8-W11', a: 'b76', b: 'B+76', color: '#DC2626' }, // LCD.VDD (strip a76) -> rail + (+5V)
+      { id: 'LAB8-W12', a: 'b75', b: 'B-75', color: '#0F172A' }, // LCD.VSS (strip a75) -> rail - (GND)
+      { id: 'LAB8-W13', a: 'o34', b: 'h53', color: '#059669' }, // tụ C0 (strip n34) -> OSC1 (strip f53/g53, lỗ h53 dưới thân chip)
+      { id: 'LAB8-W14', a: 'o30', b: 'B-30', color: '#0F172A' }, // tụ C0 (strip n30) -> GND (rail -)
+      { id: 'LAB8-W15', a: 'o40', b: 'h54', color: '#059669' }, // tụ C1 (strip n40) -> OSC2 (strip f54/g54, lỗ h54 dưới thân chip)
+      { id: 'LAB8-W16', a: 'o36', b: 'B-36', color: '#0F172A' }, // tụ C1 (strip n36) -> GND (rail -)
+      { id: 'LAB8-W17', a: 't70', b: 'h57', color: '#2563EB' }, // động cơ + (strip s70) -> RC2/CCP1 (strip g57)
+      { id: 'LAB8-W18', a: 't71', b: 'B-71', color: '#0F172A' }, // động cơ - (strip s71) -> GND (rail -)
+      { id: 'LAB8-W19', a: 't45', b: 'k48', color: '#F59E0B' }, // nút TĂNG T1 (strip s45) -> RB0 (strip m48)
+      { id: 'LAB8-W20', a: 't46', b: 'B-46', color: '#0F172A' }, // nút TĂNG T2 (strip s46) -> GND (rail -)
+      { id: 'LAB8-W21', a: 't52', b: 'k47', color: '#F59E0B' }, // nút GIẢM T1 (strip s52) -> RB1 (strip m47)
+      { id: 'LAB8-W22', a: 't53', b: 'B-53', color: '#0F172A' }, // nút GIẢM T2 (strip s53) -> GND (rail -)
+    ],
+  },
 ];
 
 export function getLab(id) {
