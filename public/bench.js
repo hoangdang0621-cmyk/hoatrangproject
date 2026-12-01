@@ -20,10 +20,10 @@ import {
   parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ,
   clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf,
   stripKey, buildBenchNets,
-} from './bench-model.js?v=20261125cn';
+} from './bench-model.js?v=20261125co';
 import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261125by';
-import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125co';
-import { LABS, getLab, buildLabState } from './labs.js?v=20261125cn';
+import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125cp';
+import { LABS, getLab, buildLabState } from './labs.js?v=20261125co';
 
 const $ = (id) => document.getElementById(id);
 const benchView = $('benchView');

@@ -1523,6 +1523,12 @@ export function pruneStateForSize(state, newSize) {
   const fitsRot = oldPic && picFitsAt(oldAnchor, size, oldRot);
   const keptRot = fitsRot ? oldRot : 0;
   const keptAnchor = fitsRot ? oldPic.anchor : picAnchor(size);
+  // Chip ở đúng vị trí mặc định của size cũ (chưa dời/xoay) thì dây nguồn
+  // W1–W5 nối lại theo chân chip khi đổi size (bàn mới giữ nguyên mạch
+  // nguồn). Chip đã dời/xoay thì dây cứ để nguyên ở lỗ cũ — Điệp tự chỉnh
+  // lại (Điệp 01/12) — kể cả khi chip phải căn giữa lại vì không vừa board:
+  // lúc đó dây nguồn cũ KHÔNG bị xóa, chỉ nằm lại ở lỗ cũ chờ Điệp nối lại.
+  const picCanonical = oldPic && oldRot === 0 && oldPic.anchor === picAnchor(oldSize);
   const legs = picLegsForAnchor(parseHole(keptAnchor, size), size, keptRot);
   const legByPin = new Map(legs.map((l) => [l.pin, l]));
   const oldLegs = oldAnchor ? picLegsForAnchor(oldAnchor, oldSize, oldRot) : picLegs(oldSize, oldRot);
@@ -1602,8 +1608,10 @@ export function pruneStateForSize(state, newSize) {
     if (!w || typeof w.id !== 'string' || typeof w.color !== 'string') continue;
     // Đầu {x,y,z} cũ khớp cọc nguồn thì đổi thành id cọc.
     let a = normalizeWireEnd(state, w.a), b = normalizeWireEnd(state, w.b);
-    if (['W1', 'W2', 'W3', 'W4', 'W5'].includes(w.id)) {
-      // Đầu a là chân PIC: đổi sang lỗ chân mới của cùng pin.
+    if (['W1', 'W2', 'W3', 'W4', 'W5'].includes(w.id) && picCanonical) {
+      // Đầu a là chân PIC: đổi sang lỗ chân mới của cùng pin. Chỉ làm khi
+      // chip còn ở vị trí mặc định — chip đã dời/xoay thì rơi xuống nhánh
+      // dây thường bên dưới (giữ nguyên đầu dây ở lỗ cũ).
       const pin = typeof a === 'string' ? pinOfHole.get(a) : null;
       const leg = pin ? legByPin.get(pin) : null;
       if (!leg || !leg.hole) { removed.wires.push(w.id); continue; }

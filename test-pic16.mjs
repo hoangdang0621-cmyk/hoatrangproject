@@ -882,6 +882,46 @@ function rewire(netlist, a, b, a2, b2) {
   check('(b-n) picLegOffsets rot 1: dc -6..0, dr 0..19', off1.length === 40 && Math.min(...off1.map((o) => o.dc)) === -6 && Math.max(...off1.map((o) => o.dc)) === 0 && Math.min(...off1.map((o) => o.dr)) === 0 && Math.max(...off1.map((o) => o.dr)) === 19, JSON.stringify(off1.slice(0, 2)));
 }
 
+// (b-o) Kéo chip ra chỗ khác: CHỈ chip thay đổi, dây cắm sẵn cứ để nguyên
+// ở lỗ cũ — Điệp tự chỉnh lại (Điệp 01/12). Phần kéo chuột là DOM nên test
+// Node khóa phần model: dời neo + load lại + đổi size.
+{
+  const big = { cols: 100, rows: 100, rails: true };
+  // Dời chip + load lại (sanitizeState): mọi dây giữ nguyên đầu a/b.
+  const st = defaultBenchState();
+  st.size = big;
+  // Thêm 1 dây thường cắm vào chân RB0 (b29 khi chip ở b22).
+  st.wires.push({ id: 'W-RB0', a: 'b29', b: 'a40', color: '#DC2626' });
+  const before = st.wires.map((w) => [w.id, w.a, w.b]);
+  st.components.find((c) => c.id === 'PIC1').anchor = 'a35'; // mô phỏng thả chuột sau khi kéo
+  const reloaded = sanitizeState({ ...st, labelFormat: 'sheet' });
+  const after = reloaded.wires.map((w) => [w.id, w.a, w.b]);
+  check('(b-o) kéo chip tới a35 + load lại: mọi dây giữ nguyên đầu a/b', JSON.stringify(after) === JSON.stringify(before), `truoc=${JSON.stringify(before)} sau=${JSON.stringify(after)}`);
+  // Đổi size sau khi chip đã dời: chip căn giữa lại, nhưng W1–W5 KHÔNG
+  // bị xóa cũng KHÔNG nhảy theo — nằm lại ở lỗ cũ chờ Điệp nối lại.
+  const stFar = defaultBenchState();
+  stFar.size = big;
+  stFar.components.find((c) => c.id === 'PIC1').anchor = 'a50';
+  const prFar = pruneStateForSize(stFar, 830);
+  const picFar = prFar.state.components.find((c) => c.id === 'PIC1');
+  const w1Far = prFar.state.wires.find((w) => w.id === 'W1');
+  const w3Far = prFar.state.wires.find((w) => w.id === 'W3');
+  check('(b-o) đổi size sau khi dời chip: chip về b22, W1/W3 vẫn ở lỗ cũ h22/b30', picFar.anchor === 'b22' && w1Far && w1Far.a === 'h22' && w3Far && w3Far.a === 'b30', `pic=${picFar.anchor} W1=${JSON.stringify(w1Far)} W3=${JSON.stringify(w3Far)} removed=${JSON.stringify(prFar.removed.wires)}`);
+  check('(b-o) đổi size sau khi dời chip: không dây nguồn nào bị xóa', ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7'].every((id) => prFar.state.wires.some((w) => w.id === id)), JSON.stringify(prFar.removed));
+  // Chip đã XOAY rồi đổi size: dây cũng giữ nguyên.
+  const stRot = defaultBenchState();
+  stRot.size = big;
+  rotateComponent(stRot, 'PIC1'); // 0 -> 1, neo a35
+  const prRot = pruneStateForSize(stRot, 830);
+  const w1Rot = prRot.state.wires.find((w) => w.id === 'W1');
+  check('(b-o) đổi size sau khi xoay chip: W1 vẫn ở h22 (không theo chân mới)', w1Rot && w1Rot.a === 'h22', JSON.stringify(w1Rot));
+  // Đối chứng: chip chưa dời/xoay thì đổi size vẫn nối lại dây nguồn theo
+  // chân như cũ (hành vi gốc, test c-d đã khóa — đây chỉ là neo giữ).
+  const prCanon = pruneStateForSize(defaultBenchState(), { cols: 30, rows: 10, rails: true });
+  const w1Canon = prCanon.state.wires.find((w) => w.id === 'W1');
+  check('(b-o) chip mặc định đổi size: W1 nối lại theo chân mới (h6)', w1Canon && w1Canon.a === 'h6', JSON.stringify(w1Canon));
+}
+
 // ===========================================================================
 // SIZE BO MẠCH (170/400/830) + CHUYỂN ĐẦU DÂY + ĐẶT DÍNH
 // ===========================================================================
