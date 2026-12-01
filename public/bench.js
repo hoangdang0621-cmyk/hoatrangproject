@@ -1504,12 +1504,17 @@ void main() {
     inspectorEl.querySelector('[data-act="close"]')?.addEventListener('click', () => select(null));
     inspectorEl.querySelector('[data-act="del-comp"]')?.addEventListener('click', () => deleteSelected());
     inspectorEl.querySelector('[data-act="rotate-comp"]')?.addEventListener('click', () => {
-      const r = rotateComponent(state, comp.id);
+      // comp chỉ tồn tại trong nhánh else ở trên — ở đây phải tìm lại từ
+      // selected (kiểu deleteSelected), không dùng biến comp.
+      if (!selected || selected.kind !== 'comp') return;
+      const c = state.components.find((x) => x.id === selected.id);
+      if (!c) return;
+      const r = rotateComponent(state, c.id);
       if (r.ok) {
         save(); rebuildAll(); syncToCpu(); renderInspector();
-        setStatus('Đã xoay ' + compLabel(comp) + ' sang ' + (r.rot * 90) + '°.');
+        setStatus('Đã xoay ' + compLabel(c) + ' sang ' + (r.rot * 90) + '°.');
       } else {
-        setStatus('Không xoay được ' + compLabel(comp) + ': ' + r.reason);
+        setStatus('Không xoay được ' + compLabel(c) + ': ' + r.reason);
       }
     });
     inspectorEl.querySelector('[data-act="del-wire"]')?.addEventListener('click', () => deleteSelected());
