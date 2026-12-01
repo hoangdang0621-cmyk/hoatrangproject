@@ -446,6 +446,16 @@ export function picLegs(size = DEFAULT_SIZE, rot = 0) {
   return picLegsFrom(rT, pc, size, rot);
 }
 
+// Offset (dc, dr) của 40 chân chip theo rot — dùng cho highlight 3D
+// (footprintBox) vì legOffsets không có layout cho 'pic'. Gốc là lỗ neo
+// (lỗ chân 40): pin 1-20 ở (0..19, 6), pin 21-40 ở (19..0, 0) khi rot=0.
+export function picLegOffsets(rot = 0) {
+  const out = [];
+  for (let i = 0; i < 20; i++) out.push(rotateOffset(i, 6, rot));
+  for (let i = 0; i < 20; i++) out.push(rotateOffset(19 - i, 0, rot));
+  return out;
+}
+
 // Hình bao của chip PIC (min/max hàng/cột của chân) có vừa board không?
 // rot 0/2: hàng rT..rT+6, cột c0..c0+19; rot 1: hàng rT..rT+19, cột
 // c0-6..c0; rot 3: hàng rT-19..rT, cột c0..c0+6. Dùng cho sanitizeState
@@ -549,6 +559,21 @@ export function canPlace(state, type, anchor, rot = 0, ignoreId = null) {
         return { ok: false, reason: 'Chân nằm dưới thân chip PIC.' };
       }
     }
+  } else {
+    // Đặt/dời/xoay CHIP: thân chip mới không được đè lên chân của linh
+    // kiện khác (chân chip thì đã kiểm qua occupancy ở trên — đây là THÂN
+    // chip, không phải chân). Dùng chung cho xoay (rotateComponent) và
+    // kéo thả (drag 'move').
+    const pl = picLegsForAnchor(parseHole(anchor, size), size, rot);
+    const rs = pl.map((l) => l.r), cs = pl.map((l) => l.c);
+    const rMin = Math.min(...rs), rMax = Math.max(...rs);
+    const cMin = Math.min(...cs), cMax = Math.max(...cs);
+    for (const hole of occ.keys()) {
+      const p = parseHole(hole, size);
+      if (p && p.r >= rMin && p.r <= rMax && p.c >= cMin && p.c <= cMax) {
+        return { ok: false, reason: 'Thân chip sẽ đè lên chân ' + hole + '.' };
+      }
+    }
   }
   return { ok: true, legs };
 }
@@ -605,20 +630,9 @@ export function rotateComponent(state, id) {
     nc = Math.min(Math.max(Math.round(nc), bounds.cLo), bounds.cHi);
     const newAnchor = holeId(nr, nc, size);
     if (!newAnchor) return { ok: false, reason: 'Chip không vừa board này.' };
+    // canPlace kiểm cả chân chip (occupancy) lẫn thân chip đè chân khác.
     const chk = canPlace(state, 'pic', newAnchor, rot, comp.id);
     if (!chk.ok) return { ok: false, reason: chk.reason };
-    // Thân chip mới không được đè lên chân linh kiện khác.
-    const newLegs = picLegsForAnchor(parseHole(newAnchor, size), size, rot);
-    const nRs = newLegs.map((l) => l.r), nCs = newLegs.map((l) => l.c);
-    const rMin = Math.min(...nRs), rMax = Math.max(...nRs);
-    const cMin = Math.min(...nCs), cMax = Math.max(...nCs);
-    const occ = occupancy(state, comp.id);
-    for (const hole of occ.keys()) {
-      const p = parseHole(hole, size);
-      if (p && p.r >= rMin && p.r <= rMax && p.c >= cMin && p.c <= cMax) {
-        return { ok: false, reason: 'Thân chip sau khi xoay sẽ đè lên chân ' + hole + '.' };
-      }
-    }
     comp.anchor = newAnchor;
     comp.rot = rot;
     return { ok: true, rot };

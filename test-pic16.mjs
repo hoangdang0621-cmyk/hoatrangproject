@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { assemble, createCPU, parseIntelHex, exportHex, disassemble, ProgramRunner, cyclesForElapsedMs, LCD, applySolvedVoltages, configFoscMode, cpuStateSnapshot, REGISTERS, FIELD_NAMES } from './public/pic16.js';
 import { defaultNetlist, resolvePeripherals, checkWiring, ledStates, buzzerStates, sevenSegStates, SEVEN_SEG_TERMS, applyButtonToCpu, applyPotToCpu, applyKeypadToCpu, KEYPAD_KEYS, PIC_PINS, netLevel, SIGNAL_COLORS } from './public/wiring.js';
-import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picAnchor, legsFor, canPlace, rotateComponent, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps } from './public/bench-model.js';
+import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picLegOffsets, picAnchor, legsFor, canPlace, rotateComponent, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps } from './public/bench-model.js';
 import { LABS, getLab, buildLabState } from './public/labs.js';
 import { buildSolverNets, solveLinear, solveCircuit, meterReadings, motorReadings, MOTOR_MAX_RPM, scopeVoltages, pushScopeSample, SCOPE_MAX_SAMPLES, formatVolts, formatAmps, formatCurrentDirection, LED_FORWARD_VOLTS, LED_SERIES_OHMS, PIC_OUTPUT_VOLTS, sevenSegReadings, sevenSegDigit, BUZZER_OHMS, BUZZER_ON_VOLTS, LED_MAX_VOLTS, serialWiringMap } from './public/circuit-solver.js';
 import { compileC, C_VERSION } from './public/c-compiler.js';
@@ -833,6 +833,53 @@ function rewire(netlist, a, b, a2, b2) {
   const prSmall = pruneStateForSize(stPrune, 830);
   const picPrSmall = prSmall.state.components.find((c) => c.id === 'PIC1');
   check('(b-m) prune về 830: PIC về rot 0, neo b22', picPrSmall.rot === 0 && picPrSmall.anchor === 'b22', JSON.stringify(picPrSmall));
+}
+
+// (b-n) Di chuyển chip PIC: nhấn giữ 0,5s rồi kéo như linh kiện thường (Điệp 01/12).
+// Phần kéo chuột là DOM nên test Node khóa phần model: canPlace + dời neo + giữ neo.
+{
+  const big = { cols: 100, rows: 100, rails: true };
+  // Dời chip tới chỗ trống: chân theo neo mới.
+  const st = defaultBenchState();
+  st.size = big;
+  const pic = () => st.components.find((c) => c.id === 'PIC1');
+  check('(b-n) canPlace dời PIC tới a35: được', canPlace(st, 'pic', 'a35', 0, 'PIC1').ok === true, JSON.stringify(canPlace(st, 'pic', 'a35', 0, 'PIC1')));
+  // Mô phỏng thả chuột sau khi kéo: neo = lỗ thả, chân theo neo mới.
+  pic().anchor = 'a35';
+  const pin1 = legsFor(pic(), st.size).find((l) => l.term === 'PIC.MCLR');
+  check('(b-n) dời PIC tới a35: pin 1 g35, pin 40 a35', pin1.hole === 'g35' && legsFor(pic(), st.size).find((l) => l.term === 'PIC.RB7').hole === 'a35', `pin1=${pin1.hole}`);
+  // Từ chối: chân chip mới trùng chân điện trở ở a29 (xoay 1: pin 1 rơi vào a29).
+  const stOcc = defaultBenchState();
+  stOcc.size = big;
+  stOcc.components.push({ id: 'R1', type: 'resistor', anchor: 'a29', rot: 0, props: { value: 220 } });
+  const rOcc = canPlace(stOcc, 'pic', 'a35', 1, 'PIC1');
+  check('(b-n) dời PIC xoay 1: pin 1 rơi vào a29 đã có chân -> từ chối', rOcc.ok === false && /đã có chân/.test(rOcc.reason || ''), JSON.stringify(rOcc));
+  // Từ chối: thân chip mới đè lên chân điện trở ở c50/c54 (hàng trong của
+  // thân, không trùng lỗ chân chip nên mới tới được kiểm thân).
+  const stBody = defaultBenchState();
+  stBody.size = big;
+  stBody.components.push({ id: 'R1', type: 'resistor', anchor: 'c50', rot: 0, props: { value: 220 } });
+  const rBody = canPlace(stBody, 'pic', 'a35', 0, 'PIC1');
+  check('(b-n) dời PIC tới a35 đè lên chân c50: từ chối', rBody.ok === false && /đè lên/.test(rBody.reason || ''), JSON.stringify(rBody));
+  // Từ chối: chip tràn ra ngoài board (neo a95: cột 95+19 > 100).
+  const rOut = canPlace(st, 'pic', 'a95', 0, 'PIC1');
+  check('(b-n) dời PIC tới a95 tràn board: từ chối', rOut.ok === false, JSON.stringify(rOut));
+  // sanitizeState giữ neo chip đã dời; prune giữ neo khi vừa, căn giữa khi không vừa.
+  const rawMoved = { size: big, labelFormat: 'sheet', components: [{ id: 'PIC1', type: 'pic', anchor: 'a35', rot: 0, fixed: true, props: {} }, { id: 'PSU1', type: 'psu', tx: 0, tz: -150, fixed: true, props: { volts: 5 } }], wires: [] };
+  const sMoved = sanitizeState(rawMoved);
+  check('(b-n) sanitizeState giữ neo PIC đã dời (a35)', sMoved.components.find((c) => c.id === 'PIC1').anchor === 'a35', JSON.stringify(sMoved.components.find((c) => c.id === 'PIC1')));
+  const prSame = pruneStateForSize(st, big);
+  check('(b-n) prune cùng size giữ neo PIC đã dời (a35)', prSame.state.components.find((c) => c.id === 'PIC1').anchor === 'a35', JSON.stringify(prSame.state.components.find((c) => c.id === 'PIC1')));
+  const stFar = defaultBenchState();
+  stFar.size = big;
+  stFar.components.find((c) => c.id === 'PIC1').anchor = 'a50';
+  const prSmall = pruneStateForSize(stFar, 830);
+  check('(b-n) prune về 830: PIC ở a50 không vừa (cột 50+19 > 63) -> căn giữa b22', prSmall.state.components.find((c) => c.id === 'PIC1').anchor === 'b22', JSON.stringify(prSmall.state.components.find((c) => c.id === 'PIC1')));
+  // picLegOffsets: khung highlight của chip theo rot.
+  const off0 = picLegOffsets(0);
+  const off1 = picLegOffsets(1);
+  check('(b-n) picLegOffsets rot 0: 40 chân, dc 0..19, dr 0/6', off0.length === 40 && Math.min(...off0.map((o) => o.dc)) === 0 && Math.max(...off0.map((o) => o.dc)) === 19 && Math.min(...off0.map((o) => o.dr)) === 0 && Math.max(...off0.map((o) => o.dr)) === 6, JSON.stringify(off0.slice(0, 2)));
+  check('(b-n) picLegOffsets rot 1: dc -6..0, dr 0..19', off1.length === 40 && Math.min(...off1.map((o) => o.dc)) === -6 && Math.max(...off1.map((o) => o.dc)) === 0 && Math.min(...off1.map((o) => o.dr)) === 0 && Math.max(...off1.map((o) => o.dr)) === 19, JSON.stringify(off1.slice(0, 2)));
 }
 
 // ===========================================================================

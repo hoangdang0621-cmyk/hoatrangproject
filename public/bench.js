@@ -7,7 +7,7 @@ import {
   PITCH, holeId, holePos, allHoles, parseHole, rowZ,
   HOLE_RADIUS, HOLE_HEIGHT, holeCenterY,
   SEGMENT_LINE_WIDTH_MM, segmentBoundaries,
-  legOffsets, legsFor, picLegs, picLegsForAnchor, canPlace, rotateComponent, benchToNetlist,
+  legOffsets, legsFor, picLegs, picLegsForAnchor, picLegOffsets, canPlace, rotateComponent, benchToNetlist,
   describeTerminal, defaultBenchState, nextComponentId, compLabel,
   defaultProps, sanitizeState, boardSize, colsOf, rowsOf, railColsOf, picCol,
   picRows, picBodyDepthForRows, bodyDepth, rowLabel,
@@ -20,10 +20,10 @@ import {
   parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ,
   clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf,
   stripKey, buildBenchNets,
-} from './bench-model.js?v=20261125cm';
+} from './bench-model.js?v=20261125cn';
 import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261125by';
-import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125cn';
-import { LABS, getLab, buildLabState } from './labs.js?v=20261125cm';
+import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125co';
+import { LABS, getLab, buildLabState } from './labs.js?v=20261125cn';
 
 const $ = (id) => document.getElementById(id);
 const benchView = $('benchView');
@@ -893,7 +893,7 @@ void main() {
     if (!sceneReady) return;
     const selComp = selected && selected.kind === 'comp'
       ? state.components.find((c) => c.id === selected.id) : null;
-    if (selComp && selComp.type !== 'psu' && selComp.type !== 'oscilloscope' && selComp.type !== 'serial' && selComp.type !== 'pic') showHighlightForComp(selComp.id);
+    if (selComp && selComp.type !== 'psu' && selComp.type !== 'oscilloscope' && selComp.type !== 'serial') showHighlightForComp(selComp.id);
     else hideHighlight();
   }
   // Chuỗi đoạn đang sáng của 1 LED 7 thanh ('a, b, c' / 'Không đoạn nào sáng')
@@ -2921,7 +2921,8 @@ void main() {
   // khoảng cách thật giữa các chân — chiều sâu dùng rowZ nên linh kiện xoay
   // mà chân qua ranh giới đoạn thì hộp dài thêm đúng 1 khe hở.
   function footprintBox(type, rot, anchorR = 0, rows = 10) {
-    const offs = legOffsets(type, rot);
+    // Chip PIC không có trong LEG_LAYOUTS — lấy offset chân từ picLegOffsets.
+    const offs = type === 'pic' ? picLegOffsets(rot) : legOffsets(type, rot);
     if (!offs.length) return { w: 12, d: 12, cx: 0, cz: 0 };
     const dcs = offs.map((o) => o.dc), drs = offs.map((o) => o.dr);
     const minDc = Math.min(...dcs), maxDc = Math.max(...dcs);
@@ -3119,7 +3120,8 @@ void main() {
       if (comp.type === 'button') {
         pressBenchButton(comp.id, true);
       }
-      if (comp.type === 'pic') return; // chip cố định, chỉ chọn để xem
+      // Chip PIC cũng kéo di chuyển được như linh kiện thường (Điệp 01/12):
+      // nhấn giữ 0,5 giây rồi kéo — dây ở lỗ cũ không đi theo, phải nối lại.
       // Dụng cụ ngoài board (nguồn, đồng hồ đo, hiện sóng, Serial): kéo thả
       // tự do như trước, KHÔNG cần nhấn giữ (chúng không cắm lỗ nên không sợ
       // lệch lỗ khi bấm chọn — Điệp 01/12: trước đây kéo thả đi đâu cũng được).
@@ -3256,14 +3258,24 @@ void main() {
       const hole = pickHole(e);
       const g = compMeshes.get(drag.id);
       if (!hole || !g) { drag.valid = false; hideHighlight(); return; }
-      const chk = canPlace(state, state.components.find((c) => c.id === drag.id).type, hole, drag.rot, drag.id);
+      const comp = state.components.find((c) => c.id === drag.id);
+      const chk = canPlace(state, comp.type, hole, drag.rot, drag.id);
       drag.anchor = hole;
       drag.valid = chk.ok;
       if (chk.ok) drag.lastValidPos = { anchor: hole, rot: drag.rot };
       const p = holePos(hole, state.size);
-      g.position.set(p.x, BOARD_TOP, p.z);
-      g.rotation.y = -((drag.rot || 0) * Math.PI) / 2;
-      showHighlight(hole, state.components.find((c) => c.id === drag.id).type, drag.rot, chk.ok);
+      if (comp.type === 'pic') {
+        // Mesh chip vẽ bằng tọa độ tuyệt đối (thân + chân đã ở đúng lỗ),
+        // không đặt ở gốc neo như linh kiện thường — dịch cả nhóm theo
+        // hiệu neo mới trừ neo gốc. KHÔNG xoay nhóm: thân chip xoay bằng
+        // geometry, xoay nhóm sẽ xoay 2 lần (lỗi như chân linh kiện cũ).
+        const orig = holePos(drag.origAnchor, state.size);
+        if (orig) g.position.set(p.x - orig.x, 0, p.z - orig.z);
+      } else {
+        g.position.set(p.x, BOARD_TOP, p.z);
+        g.rotation.y = -((drag.rot || 0) * Math.PI) / 2;
+      }
+      showHighlight(hole, comp.type, drag.rot, chk.ok);
       return;
     }
     if (drag.mode === 'move-psu') {
@@ -3907,6 +3919,15 @@ void main() {
       wireStart = null;
       if (startMarker) startMarker.visible = false;
     } else if ((e.key === 'r' || e.key === 'R') && drag && (drag.mode === 'palette' || drag.mode === 'move')) {
+      if (drag.mode === 'move') {
+        const compR = state.components.find((c) => c.id === drag.id);
+        if (compR && compR.type === 'pic') {
+          // Chip PIC xoay quanh tâm (neo dời theo) nên không xoay tại chỗ
+          // trong lúc kéo — xoay bằng nút Xoay 90° trong popup Inspector.
+          setStatus('Chip PIC xoay bằng nút Xoay 90° trong popup — bấm vào chip để mở popup rồi xoay.');
+          return;
+        }
+      }
       drag.rot = ((drag.rot || 0) + 1) % 4;
       if (drag.mode === 'move') {
         const g = compMeshes.get(drag.id);
