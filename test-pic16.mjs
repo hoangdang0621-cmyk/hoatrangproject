@@ -8064,21 +8064,20 @@ function runLab2Code(state, targetCycles = 200000) {
   // tí nào + nguồn/đồng hồ trước kéo thả tự do giờ cũng không được):
   // - dụng cụ ngoài board (psu/oscilloscope/serial/multimeter) kéo thả tự
   //   do, không cần giữ 2s (chúng không cắm lỗ);
-  // - linh kiện trên board giữ 0,5s có pill đếm ngược trên canvas (nhìn thấy
-  //   ở mọi tab — dòng trạng thái ở tab Linh kiện bị ẩn khi ở tab code);
+  // - linh kiện trên board giữ 0,5s rồi kéo (khung sáng + dòng trạng thái
+  //   báo đã giữ; KHÔNG pill đếm ngược nữa — Điệp 01/12 'làm web cồng
+  //   cềnh', với 0,5s thì đếm ngược là thừa);
   // - thả lệch khỏi lỗ vẫn đậu xuống lỗ trống hợp lệ gần nhất đã đi qua
   //   (resolveMoveDrop + lastValidPos), không trả về chỗ cũ;
-  // - nhả trước 0,5s mà đã kéo thử (triedMove) thì báo rõ luật giữ 0,5s;
-  //   popup không tự tắt đúng lúc vừa giữ đủ 0,5s (disarmInspAutoClose lúc
-  //   giữ, arm lại lúc nhả).
+  // - nhả trước 0,5s mà đã kéo thử (triedMove) thì báo rõ luật giữ 0,5s.
   check('(lp-r) bench.js: dụng cụ ngoài board kéo tự do, không cần giữ (nhánh move-psu trực tiếp ở pointerdown)',
     benchSrc2.includes("if (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial' || comp.type === 'multimeter') {")
     && benchSrc2.includes("drag = { mode: 'move-psu', id: comp.id, startX: e.clientX, startY: e.clientY,")
     && benchSrc2.includes('origTx: comp.tx, origTz: comp.tz, tx: comp.tx, tz: comp.tz, moved: false, valid: true, lastValidPos: null }'), '');
-  check('(lp-r) bench.js: pill đếm ngược giữ 0,5s trên canvas (showHoldHint + benchHoldHint + đếm ngược còn Xs)',
-    benchSrc2.includes('showHoldHint') && benchSrc2.includes("const holdHintEl = $('benchHoldHint')")
-    && benchSrc2.includes('còn ') && benchSrc2.includes("disarmInspAutoClose();")
-    && benchSrc2.includes('holdInterval') && benchSrc2.includes('holdStart'), '');
+  check('(lp-r) bench.js: KHÔNG còn pill đếm ngược (gọn theo lệnh Điệp 01/12 — không showHoldHint/benchHoldHint/holdInterval, chỉ giữ 0,5s + khung sáng + status)',
+    !benchSrc2.includes('showHoldHint') && !benchSrc2.includes('benchHoldHint') && !benchSrc2.includes('holdHint')
+    && !benchSrc2.includes('holdInterval') && !benchSrc2.includes('holdStart')
+    && benchSrc2.includes('HOLD_TO_MOVE_MS = 500') && benchSrc2.includes("showHighlight(c.anchor, c.type, c.rot || 0, true)"), '');
   check('(lp-r) bench.js: thả lệch vẫn đậu lỗ hợp lệ gần nhất (lastValidPos + resolveMoveDrop ở pointerup move/move-psu)',
     benchSrc2.includes('lastValidPos') && benchSrc2.includes('resolveMoveDrop({ moved: d.moved')
     && benchSrc2.includes('Giữ chưa đủ 0,5 giây') && benchSrc2.includes('triedMove'), '');

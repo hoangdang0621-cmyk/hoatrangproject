@@ -38,20 +38,6 @@ const modeBanner = $('benchModeBanner');
 const modeText = $('benchModeText');
 const modeColors = $('benchModeColors');
 const errorEl = $('benchError');
-const holdHintEl = $('benchHoldHint');
-const holdHintTextEl = $('benchHoldText');
-const holdHintBarEl = $('benchHoldBar');
-// Pill đếm ngược lúc nhấn giữ linh kiện (nằm trên canvas nên nhìn thấy ở
-// mọi tab — dòng trạng thái ở tab Linh kiện bị ẩn khi đang ở tab code).
-function showHoldHint(text, frac, cls) {
-  if (!holdHintEl) return;
-  holdHintEl.hidden = false;
-  holdHintEl.classList.toggle('ready', cls === 'ready');
-  holdHintEl.classList.toggle('bad', cls === 'bad');
-  if (holdHintTextEl) holdHintTextEl.textContent = text;
-  if (holdHintBarEl) holdHintBarEl.style.width = Math.round(Math.max(0, Math.min(1, frac || 0)) * 100) + '%';
-}
-function hideHoldHint() { if (holdHintEl) holdHintEl.hidden = true; }
 if (!benchView || !wrap) {
   // Không có tab bàn (trang cũ): không làm gì.
 } else {
@@ -3074,32 +3060,18 @@ void main() {
       // chuyển không như ý khi bấm chọn linh kiện, kể cả click chậm — Điệp
       // 01/12: 0,5s là đủ). Nhấn giữ đủ 0,5s thì drag chuyển sang 'move' và
       // hiện khung sáng + trạng thái báo đã giữ; nhả trước 0,5s chỉ là bấm
-      // chọn, linh kiện đứng yên.
-      // Pill đếm ngược hiện ngay trên canvas (nhìn thấy ở mọi tab — dòng
-      // trạng thái ở tab Linh kiện bị ẩn khi đang ở tab code, Điệp 01/12
-      // giữ mà không thấy gì nên tưởng kéo hỏng); popup cũng không tự tắt
-      // đúng lúc vừa giữ đủ 0,5s.
-      disarmInspAutoClose();
+      // chọn, linh kiện đứng yên. KHÔNG có pill đếm ngược nữa (Điệp 01/12:
+      // 'làm web cồng cềnh' — với 0,5s thì đếm ngược là thừa, chỉ giữ delay
+      // 0,5s + khung sáng + dòng trạng thái cho gọn).
       const moveMode = 'move';
-      const holdStart = performance.now();
       drag = { mode: 'hold', id: comp.id, startX: e.clientX, startY: e.clientY, moveMode,
         origAnchor: comp.anchor, origRot: comp.rot || 0, rot: comp.rot || 0, anchor: comp.anchor, valid: true,
-        origTx: comp.tx, origTz: comp.tz, moved: false, triedMove: false, holdTimer: null, holdInterval: null, holdStart, lastValidPos: null };
-      showHoldHint('Giữ để di chuyển ' + compLabel(comp) + '… còn 0,5s', 0);
-      setStatus('Đang giữ ' + compLabel(comp) + ' — giữ yên 0,5 giây rồi kéo.');
-      const holdIv = setInterval(() => {
-        if (!drag || drag.mode !== 'hold' || drag.id !== comp.id) { clearInterval(holdIv); return; }
-        const left = Math.max(0, (HOLD_TO_MOVE_MS - (performance.now() - drag.holdStart)) / 1000);
-        showHoldHint('Giữ để di chuyển ' + compLabel(comp) + '… còn ' + left.toFixed(1).replace('.', ',') + 's', 1 - left / (HOLD_TO_MOVE_MS / 1000));
-      }, 100);
-      drag.holdInterval = holdIv;
+        origTx: comp.tx, origTz: comp.tz, moved: false, triedMove: false, holdTimer: null, lastValidPos: null };
       drag.holdTimer = setTimeout(() => {
         if (!drag || drag.mode !== 'hold' || drag.id !== comp.id) return;
-        if (drag.holdInterval) { clearInterval(drag.holdInterval); drag.holdInterval = null; }
         drag.mode = drag.moveMode;
         const c = state.components.find((x) => x.id === comp.id);
         if (c) showHighlight(c.anchor, c.type, c.rot || 0, true);
-        showHoldHint('Đã giữ 0,5 giây — kéo để di chuyển!', 1, 'ready');
         setStatus('Đã giữ 0,5 giây — kéo để di chuyển ' + compLabel(comp) + '.');
       }, HOLD_TO_MOVE_MS);
       renderer.domElement.setPointerCapture(e.pointerId);
@@ -3218,8 +3190,6 @@ void main() {
       g.position.set(p.x, BOARD_TOP, p.z);
       g.rotation.y = -((drag.rot || 0) * Math.PI) / 2;
       showHighlight(hole, state.components.find((c) => c.id === drag.id).type, drag.rot, chk.ok);
-      if (chk.ok) showHoldHint('Kéo để di chuyển — thả để đặt xuống lỗ ' + holeName(hole) + '.', 1, 'ready');
-      else showHoldHint('Lỗ này đã có linh kiện/dây — kéo sang lỗ khác.', 1, 'bad');
       return;
     }
     if (drag.mode === 'move-psu') {
@@ -3246,8 +3216,6 @@ void main() {
     drag = null;
     if (d.mode === 'hold') {
       if (d.holdTimer) clearTimeout(d.holdTimer);
-      if (d.holdInterval) clearInterval(d.holdInterval);
-      hideHoldHint();
       // Nhả trước 0,5 giây: chỉ là bấm chọn (đã select ở pointerdown),
       // không di chuyển. Nhưng nếu đã kéo thử trong lúc giữ (đang cố kéo mà
       // chưa đủ 0,5s) thì báo rõ luật giữ 0,5s, thay vì im lặng như trước.
@@ -3319,7 +3287,6 @@ void main() {
     }
     if (d.mode === 'move') {
       const comp = state.components.find((c) => c.id === d.id);
-      hideHoldHint();
       if (selected) armInspAutoClose();
       if (!comp) return;
       if (!d.moved) return; // bấm chọn: đã select ở pointerdown
@@ -3858,8 +3825,7 @@ void main() {
       else if (drag?.mode === 'palette') { window.removeEventListener('pointermove', onPaletteDragMove); removeGhost(); hideHighlight(); drag = null; }
       else if (drag && (drag.mode === 'hold' || drag.mode === 'move' || drag.mode === 'move-psu')) {
         if (drag.holdTimer) clearTimeout(drag.holdTimer);
-        if (drag.holdInterval) clearInterval(drag.holdInterval);
-        hideHoldHint(); hideHighlight(); rebuildAll(); drag = null;
+        hideHighlight(); rebuildAll(); drag = null;
       }
       else if (wiringMode) setWiringMode(false);
       else if (placementMode) setPlacementMode(null);
