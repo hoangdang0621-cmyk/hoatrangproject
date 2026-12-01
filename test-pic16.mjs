@@ -8094,6 +8094,30 @@ function runLab2Code(state, targetCycles = 200000) {
     resolveMoveDrop({ moved: false, valid: true, pos: { anchor: 'g62', rot: 0 }, lastValidPos: null }) === null, '');
   check('(lp-r) resolveMoveDrop: dụng cụ ngoài board {tx, tz} cũng vậy',
     resolveMoveDrop({ moved: true, valid: false, pos: { tx: 200, tz: -100 }, lastValidPos: { tx: 150, tz: -120 } }).tx === 150, '');
+  // (lp-s) LED có vành đế cắt vát một bên — bên vát là cathode (Điệp
+  // 01/12: 'bên bị cắt vát là cathode'): vành là ExtrudeGeometry từ
+  // Shape cung tròn lớn + dây cung thẳng bên +x (phía chân K, dc=1);
+  // R=3,0mm, mặt vát cách tâm 1,8mm (dây cung dài 4,8mm), cả 2 chân
+  // nằm trong vành. Inspector ghi rõ A · anode / K · cathode + ghi
+  // chú mặt vát; icon palette LED cũng vẽ vát bên phải.
+  check('(lp-s) bench.js: LED có vành đế cắt vát bên cathode (flangeShape absarc + ExtrudeGeometry + mặt vát +x)',
+    benchSrc2.includes('flangeShape') && benchSrc2.includes('flangeShape.absarc')
+    && benchSrc2.includes('new THREE.ExtrudeGeometry(flangeShape')
+    && benchSrc2.includes('Bên bị cắt vát trên vành LED là cathode'), '');
+  check('(lp-s) bench.js: Inspector LED ghi rõ chân A · anode / K · cathode',
+    benchSrc2.includes("'A · anode'") && benchSrc2.includes("'K · cathode'"), '');
+  check('(lp-s) bench.js: icon palette LED vẽ vát bên phải (cung lớn + dây cung)',
+    benchSrc2.includes('M33 11.3 A14 14 0 1 0 33 32.7 Z'), '');
+  // Hình học mặt vát (tính độc lập, không đọc code): R=3,0, cắt sâu
+  // 1,2 -> dây cung tại x = 1,27+1,8 = 3,07, dài 4,8mm; chân K
+  // (x=2,54) và chân A (x=0) đều nằm trong vành.
+  {
+    const R = 3.0, cut = 1.2, cx = 1.27, d = R - cut, a = Math.acos(d / R);
+    const chordX = cx + R * Math.cos(a), halfLen = R * Math.sin(a);
+    check('(lp-s) mặt vát LED: dây cung tại x=3,07, dài 4,8mm, chân K/A trong vành',
+      Math.abs(chordX - 3.07) < 0.01 && Math.abs(halfLen * 2 - 4.8) < 0.01
+      && 2.54 < chordX && 0 > cx - R, '');
+  }
 }
 
 // (bn) Rà soát toàn bộ tên bit SFR PIC16F877A theo header XC8 pic16f877a.h

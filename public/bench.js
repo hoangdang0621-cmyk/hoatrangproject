@@ -316,7 +316,7 @@ function main() {
 
   // --- Khay linh kiện (bên trái) ---
   const PALETTE = [
-    { type: 'led', name: 'LED', hint: 'Kéo vào lỗ breadboard', svg: '<svg viewBox="0 0 48 64"><line x1="18" y1="34" x2="18" y2="62" stroke="#94A3B8" stroke-width="3"/><line x1="30" y1="34" x2="30" y2="62" stroke="#94A3B8" stroke-width="3"/><circle cx="24" cy="22" r="14" fill="#DC2626" stroke="#991B1B" stroke-width="2"/><circle cx="20" cy="18" r="4" fill="#FCA5A5"/></svg>' },
+    { type: 'led', name: 'LED', hint: 'Kéo vào lỗ breadboard', svg: '<svg viewBox="0 0 48 64"><line x1="18" y1="34" x2="18" y2="62" stroke="#94A3B8" stroke-width="3"/><line x1="30" y1="34" x2="30" y2="62" stroke="#94A3B8" stroke-width="3"/><path d="M33 11.3 A14 14 0 1 0 33 32.7 Z" fill="#DC2626" stroke="#991B1B" stroke-width="2"/><circle cx="20" cy="18" r="4" fill="#FCA5A5"/></svg>' },
     { type: 'resistor', name: 'Điện trở 220Ω', hint: 'Kéo vào lỗ breadboard', svg: '<svg viewBox="0 0 76 30"><line x1="0" y1="15" x2="14" y2="15" stroke="#94A3B8" stroke-width="3"/><line x1="62" y1="15" x2="76" y2="15" stroke="#94A3B8" stroke-width="3"/><rect x="14" y="7" width="48" height="16" rx="8" fill="#D9A066" stroke="#92400E" stroke-width="1.5"/><rect x="26" y="7" width="4" height="16" fill="#DC2626"/><rect x="34" y="7" width="4" height="16" fill="#DC2626"/><rect x="42" y="7" width="4" height="16" fill="#92400E"/></svg>' },
     { type: 'capacitor', name: 'Tụ gốm', hint: 'Kéo vào lỗ breadboard — tụ nạp cho thạch anh (22pF)', svg: '<svg viewBox="0 0 48 56"><circle cx="24" cy="18" r="13" fill="#D9A066" stroke="#92400E" stroke-width="2"/><circle cx="24" cy="18" r="5" fill="#B45309"/><line x1="14" y1="29" x2="14" y2="54" stroke="#94A3B8" stroke-width="3"/><line x1="34" y1="29" x2="34" y2="54" stroke="#94A3B8" stroke-width="3"/></svg>' },
     { type: 'crystal', name: 'Thạch anh', hint: 'Kéo vào lỗ breadboard — nối 2 chân OSC1/OSC2 của PIC', svg: '<svg viewBox="0 0 76 30"><rect x="14" y="7" width="48" height="16" rx="8" fill="#CBD5E1" stroke="#64748B" stroke-width="1.5"/><line x1="24" y1="15" x2="52" y2="15" stroke="#64748B" stroke-width="1.5"/><line x1="30" y1="23" x2="30" y2="30" stroke="#94A3B8" stroke-width="3"/><line x1="46" y1="23" x2="46" y2="30" stroke="#94A3B8" stroke-width="3"/></svg>' },
@@ -1102,7 +1102,7 @@ void main() {
           <div class="bench-conns">
             <div class="bench-conn"><span>LED</span><span id="inspLedState">${ledSt ? (ledSt.on ? 'Đang sáng' : 'Tắt') : '—'}</span></div>
           </div>
-          <p class="sub">LED sáng khi anode ở mức 1 và cathode về GND (hoặc mức 0).</p>`;
+          <p class="sub">LED sáng khi anode ở mức 1 và cathode về GND (hoặc mức 0). Bên bị cắt vát trên vành LED là cathode (chân K); bên tròn là anode (chân A).</p>`;
       } else if (comp.type === 'pot') {
         // Số volt wiper đọc từ SOLVER (điện áp thật của net chân VCC ×
         // pct), không tính (pct/100)*5: PSU 3V, núm 50% thì ~1,5V; chân
@@ -1286,7 +1286,10 @@ void main() {
       const legs = (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial' || comp.type === 'multimeter') ? [] : legsFor(comp, state.size);
       const pins = legs.length ? `<label class="bench-insp-label">Chân</label><div class="bench-conns">${legs.map((l) => {
         const term = l.term.startsWith('PIC.') ? l.term.slice(4) : l.term;
-        return `<div class="bench-conn"><span>${esc(term)}</span><span>${l.hole ? esc(holeName(l.hole)) : 'ngoài board'}</span></div>`;
+        // LED: ghi rõ luôn chân nào anode/cathode (Điệp 01/12) — chân A
+        // là anode, chân K là cathode (bên vành bị cắt vát).
+        const termLabel = comp.type === 'led' ? (l.term === 'A' ? 'A · anode' : l.term === 'K' ? 'K · cathode' : term) : term;
+        return `<div class="bench-conn"><span>${esc(termLabel)}</span><span>${l.hole ? esc(holeName(l.hole)) : 'ngoài board'}</span></div>`;
       }).join('')}</div>` : '';
       // Mục "Cọc" (chỉ hiện sóng ngoài bàn): 3 cọc CH1/CH2/GND + trạng
       // thái nối dây của từng cọc (đầu dây kia, hoặc 'chưa nối dây').
@@ -2129,6 +2132,24 @@ void main() {
     if (comp.type === 'led') {
       const color = comp.props?.color || '#DC2626';
       const mat = new THREE.MeshStandardMaterial({ color, emissive: new THREE.Color(color), emissiveIntensity: 0.15, roughness: 0.3 });
+      // Vành đế (flange) rộng hơn thân, có một bên bị cắt vát — bên vát
+      // là cathode, như LED thật (Điệp 01/12). Chân K ở +x (dc=1, chân A
+      // ở x=0) nên mặt vát quay về +x, trong khung local của linh kiện
+      // (rot=0; rot khác chân/thân vốn đã lệch nhau — lỗi đã biết, không
+      // sửa ở đây). Hình: cung tròn lớn + dây cung thẳng bên phải.
+      const flangeR = 3.0, flangeFlat = 1.2, flangeCx = 1.27;
+      const flangeD = flangeR - flangeFlat; // tâm -> mặt vát = 1,8mm
+      const flangeA = Math.acos(flangeD / flangeR); // ~53°
+      const flangeShape = new THREE.Shape();
+      flangeShape.moveTo(flangeCx + flangeD, flangeR * Math.sin(flangeA)); // đầu dây cung (3,07; 2,4)
+      flangeShape.absarc(flangeCx, 0, flangeR, flangeA, Math.PI * 2 - flangeA, false);
+      flangeShape.closePath(); // dây cung thẳng khép kín bên phải (+x)
+      const flangeGeo = new THREE.ExtrudeGeometry(flangeShape, { depth: 1.2, bevelEnabled: false });
+      flangeGeo.rotateX(-Math.PI / 2);
+      const flange = new THREE.Mesh(flangeGeo, mat);
+      flange.position.set(0, 5.5, 0);
+      flange.castShadow = true;
+      g.add(flange);
       const body = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 5.5, 16), mat);
       body.position.set(1.27, 8.25, 0);
       body.castShadow = true;
