@@ -102,6 +102,9 @@ button.landing-card:hover { box-shadow: var(--landing-shadow-hover); }
 
 .landing-card h2 { margin: 0 0 8px; font-size: 19px; font-weight: 700; color: var(--landing-navy); }
 .landing-card p { margin: 0; font-size: 15px; line-height: 1.55; color: var(--landing-muted); }
+.landing-card p.landing-note { margin: 12px 0 0; font-size: 13.5px; line-height: 1.5; }
+.landing-card p.landing-note strong { color: var(--landing-navy); }
+.landing-card p.landing-note code { font-family: "Fira Code", monospace; font-size: 12.5px; background: #F1F5F9; padding: 1px 5px; border-radius: 4px; color: var(--landing-navy); }
 .landing-status { margin-top: auto; padding-top: 20px; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
 .landing-dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
 .landing-dot-grey { background: #9CA3AF; }
