@@ -163,6 +163,34 @@ const TYPE_KEYWORDS = new Set([
 const QUALIFIERS = new Set(['const', 'static', 'volatile']);
 const UNSUPPORTED_TYPES = new Set(['short', 'long', 'float', 'double']);
 
+// Kiểu số nguyên độ rộng cố định của <stdint.h> (XC8): ánh xạ về kiểu nội
+// bộ sẵn có ('char' 8-bit có dấu, 'uchar' 8-bit không dấu, 'int' 16-bit có
+// dấu, 'uint' 16-bit không dấu). Nhận cả khi không có #include <stdint.h>
+// (theo cách compiler này vẫn nhận sẵn tên thanh ghi/bit của <xc.h>).
+// - int_least*_t / int_fast*_t: ánh xạ theo đúng độ rộng (đơn giản hoá:
+//   XC8 thật định nghĩa int_fast8_t là int 16-bit vì truy cập 8-bit chậm
+//   hơn trên PIC, nhưng ở đây giữ đúng độ rộng để sizeof/kiểu không gây
+//   bất ngờ cho sinh viên).
+// - intptr_t/uintptr_t: con trỏ của cx8 là 16-bit nên ánh xạ về int/uint.
+// - Kiểu 32-bit (int32_t/uint32_t, *32_t, intmax_t/uintmax_t): cx8 chưa
+//   có kiểu 32-bit (long chưa hỗ trợ) nên báo lỗi rõ ràng, KHÔNG ánh xạ
+//   lén về 16-bit (sai lặng giá trị).
+const STDINT_TYPES = new Map([
+  ['int8_t', 'char'], ['uint8_t', 'uchar'],
+  ['int16_t', 'int'], ['uint16_t', 'uint'],
+  ['int_least8_t', 'char'], ['uint_least8_t', 'uchar'],
+  ['int_least16_t', 'int'], ['uint_least16_t', 'uint'],
+  ['int_fast8_t', 'char'], ['uint_fast8_t', 'uchar'],
+  ['int_fast16_t', 'int'], ['uint_fast16_t', 'uint'],
+  ['intptr_t', 'int'], ['uintptr_t', 'uint'],
+]);
+const STDINT_32BIT = new Set([
+  'int32_t', 'uint32_t',
+  'int_least32_t', 'uint_least32_t',
+  'int_fast32_t', 'uint_fast32_t',
+  'intmax_t', 'uintmax_t',
+]);
+
 // ===========================================================================
 // TIỀN XỬ LÝ — xử lý theo dòng để GIỮ NGUYÊN số dòng (lỗi báo đúng dòng C gốc)
 // ===========================================================================
@@ -907,8 +935,9 @@ class Parser {
     throw this.err(t, message || 'cần tên');
   }
   isTypeStart(tok) {
-    return tok.type === 'keyword'
-      && (TYPE_KEYWORDS.has(tok.value) || QUALIFIERS.has(tok.value));
+    return (tok.type === 'keyword'
+      && (TYPE_KEYWORDS.has(tok.value) || QUALIFIERS.has(tok.value)))
+      || (tok.type === 'ident' && (STDINT_TYPES.has(tok.value) || STDINT_32BIT.has(tok.value)));
   }
 
   // --- Chương trình ---
@@ -922,13 +951,26 @@ class Parser {
   }
 
   // Kiểu dữ liệu -> chuỗi 'void'|'char'|'uchar'|'int'|'uint'.
-  // 'signed' bỏ qua; short/long/float/double -> lỗi.
+  // 'signed' bỏ qua; short/long/float/double -> lỗi. Tên kiểu <stdint.h>
+  // (uint16_t, int8_t, ...) ánh xạ theo STDINT_TYPES; kiểu 32-bit -> lỗi rõ.
   parseType() {
     while (this.peek().type === 'keyword' && QUALIFIERS.has(this.peek().value)) this.next();
     let unsigned = false;
     let base = null;
+    let aliasType = null;
     while (true) {
       const t = this.peek();
+      if (t.type === 'ident' && (STDINT_TYPES.has(t.value) || STDINT_32BIT.has(t.value))) {
+        if (unsigned || base || aliasType) {
+          throw this.err(t, `kiểu "${t.value}" không dùng chung với unsigned/signed hay kiểu khác`);
+        }
+        if (STDINT_32BIT.has(t.value)) {
+          throw this.err(t, `kiểu 32-bit chưa hỗ trợ ("${t.value}") — cx8 chỉ có số 8-bit và 16-bit`);
+        }
+        aliasType = STDINT_TYPES.get(t.value);
+        this.next();
+        break;
+      }
       if (t.type !== 'keyword') break;
       const v = t.value;
       if (v === 'unsigned') { unsigned = true; this.next(); continue; }
@@ -939,6 +981,7 @@ class Parser {
       }
       break;
     }
+    if (aliasType) return aliasType;
     if (!base && !unsigned) {
       const t = this.peek();
       throw this.err(t, `kiểu dữ liệu không hiểu${t.type !== 'eof' ? ` "${t.value}"` : ''}`);
@@ -1094,6 +1137,16 @@ class Parser {
     if (t.type === 'op' && t.value === ';') {
       this.next();
       return { kind: 'expr', expr: null, line: t.line };
+    }
+    // Khai báo biến cục bộ bắt đầu bằng tên kiểu <stdint.h> (ident, không
+    // phải keyword): `uint8_t i = 0;` — parseType đã biết các tên này.
+    // (Bắt buộc vì nhánh keyword bên dưới không bao giờ thấy ident.)
+    if (t.type === 'ident' && this.isTypeStart(t)) {
+      const type = this.parseType();
+      const decls = [this.parseDeclarator(type)];
+      while (this.matchOp(',')) decls.push(this.parseDeclarator(type));
+      this.expectSemicolon();
+      return decls;
     }
     if (t.type === 'keyword') {
       switch (t.value) {

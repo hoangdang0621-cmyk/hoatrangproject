@@ -8518,6 +8518,148 @@ void main(void) {
   }
 }
 
+// =========================================================================
+// (bp) Kiểu số nguyên độ rộng cố định của <stdint.h> (01/12): code của
+// Điệp (chạy chữ "Happy new year 2027") dùng uint16_t/uint8_t và báo lỗi
+// "kiểu dữ liệu không hiểu uint16_t" — cx8 chỉ biết char/int. Rà cả họ:
+// int8_t/uint8_t -> char/uchar (8-bit), int16_t/uint16_t -> int/uint
+// (16-bit), int_least*/int_fast*/intptr_t/uintptr_t ánh xạ theo độ rộng,
+// kiểu 32-bit báo lỗi rõ (chưa có kiểu 32-bit, không ánh xạ lén về 16-bit).
+// Lỗi thứ 2 lòi ra khi sửa lỗi thứ 1: khai báo biến cục bộ `uint8_t i;`
+// bị parseStatement coi là câu lệnh biểu thức (ident, không phải keyword)
+// nên báo "thiếu dấu ;" — đã sửa bằng nhánh ident trong parseStatement.
+// =========================================================================
+{
+  // (bp-a) Kiểu stdint 8/16-bit: biến toàn cục, biến cục bộ, tham số,
+  // khởi tạo, gán, ++, sizeof, ép kiểu, const — biên dịch ok, giá trị đúng.
+  {
+    const { r, cpu } = runC(`#include <stdint.h>
+uint16_t g16 = 300;
+uint8_t g8 = 200;
+void f(uint8_t x) { g8 = x; }
+void main(void) {
+  TRISB = 0; TRISD = 0;
+  uint16_t a = g16;
+  uint8_t b = 5;
+  int16_t c = -3;
+  int8_t d = -7;
+  const uint16_t e = 1000;
+  a = a + e;        // 1300
+  b++;              // 6
+  f(b);
+  PORTB = a;        // byte thấp 1300 = 0x14
+  PORTD = a >> 8;   // byte cao 1300 = 0x05
+  while (1) { }
+}
+`, 5000);
+    check('(bp-a) uint8_t/uint16_t/int8_t/int16_t: biên dịch ok, giá trị 16-bit đúng',
+      r.ok && cpu.readPort(1) === 0x14 && cpu.readPort(3) === 0x05,
+      r.ok ? `PORTB=0x${cpu.readPort(1).toString(16)} PORTD=0x${cpu.readPort(3).toString(16)}` : JSON.stringify(r.errors));
+  }
+  {
+    const { r } = runC(`void main(void) {
+  uint8_t i;
+  for (i = 0; i < 16; i++) { }
+  int x;
+  x = sizeof(uint16_t);
+  x = (uint16_t)300;
+  while (1) { }
+}
+`, 3000);
+    check('(bp-a) uint8_t cục bộ trong for, sizeof(uint16_t), ép kiểu (uint16_t): biên dịch ok',
+      r.ok && r.errors.length === 0, JSON.stringify(r.errors));
+  }
+  // (bp-b) Kiểu 32-bit: lỗi rõ ràng, không ánh xạ lén về 16-bit.
+  for (const t32 of ['uint32_t', 'int32_t', 'uint_least32_t', 'int_fast32_t', 'intmax_t']) {
+    const { r } = runC(`void main(void) { ${t32} x; while (1) { } }`, 1000);
+    check(`(bp-b) ${t32}: lỗi rõ "kiểu 32-bit chưa hỗ trợ"`,
+      !r.ok && r.errors.length > 0 && /32-bit/.test(r.errors[0].message),
+      r.ok ? 'biên dịch ok (sai: phải lỗi)' : JSON.stringify(r.errors));
+  }
+  // (bp-c) Họ least/fast/uintptr: biên dịch ok (ánh xạ theo độ rộng).
+  {
+    const { r } = runC(`void main(void) {
+  uint_least8_t a; int_fast16_t b; uintptr_t p; intptr_t q;
+  a = 1; b = 2; p = 3; q = 4;
+  while (1) { }
+}
+`, 3000);
+    check('(bp-c) uint_least8_t/int_fast16_t/uintptr_t/intptr_t: biên dịch ok',
+      r.ok && r.errors.length === 0, JSON.stringify(r.errors));
+  }
+  // (bp-d) Fixture nguyên văn code chạy chữ 2027 của Điệp (01/12):
+  // biên dịch 0 lỗi, vừa dưới giới hạn 2048 từ lệnh.
+  {
+    let diepSrc = null;
+    try { diepSrc = readFixture('diep-chay-chu-2027.c'); } catch (e) { diepSrc = null; }
+    check('(bp-d) đọc được test/fixtures/diep-chay-chu-2027.c', typeof diepSrc === 'string' && diepSrc.length > 0,
+      diepSrc === null ? 'không đọc được file' : `dài ${diepSrc.length} ký tự`);
+    if (diepSrc) {
+      const r = compileC(diepSrc);
+      let nz = 0;
+      if (r.ok && r.program) for (const w of r.program) if (w !== 0) nz++;
+      check('(bp-d) code chạy chữ 2027 của Điệp: biên dịch 0 lỗi, < 2048 từ lệnh',
+        r.ok && r.errors.length === 0 && nz > 0 && nz < 2048,
+        r.ok ? `${nz} từ lệnh` : JSON.stringify((r.errors || []).slice(0, 2)));
+    }
+  }
+  // (bp-e) e2e: code chạy chữ trên bàn led-lcd + 2 nút (BTN0->RC1 TĂNG,
+  // BTN1->RC2 GIẢM, active-low, theo mẫu dây Lab 6). Chữ cuộn vào màn
+  // hình, dòng 2 hiện đúng tốc độ, LED RB1 đảo trạng thái, nhấn nút đổi
+  // đúng 1 nấc 50ms mỗi lần.
+  {
+    let diepSrc = null;
+    try { diepSrc = readFixture('diep-chay-chu-2027.c'); } catch (e) { diepSrc = null; }
+    if (diepSrc) {
+      const { state } = buildLabState(getLab('led-lcd'));
+      state.components.push(
+        { id: 'BTN0', type: 'button', anchor: 'p60', rot: 0, props: {} },
+        { id: 'BTN1', type: 'button', anchor: 'p67', rot: 0, props: {} },
+      );
+      state.wires.push(
+        { id: 'SC-W1', a: 'q60', b: 'n56', color: '#F59E0B' }, // nút T1 (strip p60) -> RC1 (strip m56)
+        { id: 'SC-W2', a: 'q61', b: 'B-61', color: '#0F172A' }, // nút T2 (strip p61) -> GND
+        { id: 'SC-W3', a: 'q67', b: 'n57', color: '#F59E0B' }, // nút T1 (strip p67) -> RC2 (strip m57)
+        { id: 'SC-W4', a: 'q68', b: 'B-68', color: '#0F172A' }, // nút T2 (strip p68) -> GND
+      );
+      const mapping = resolvePeripherals(benchToNetlist(state));
+      const r = compileC(diepSrc);
+      const cpu = createCPU();
+      cpu.setWiring(mapping);
+      if (r.ok && r.program) cpu.loadProgram(r.program);
+      const lines = () => cpu.lcd.getLines();
+      const led1 = () => ledStates(cpu, mapping).find((s) => s.id === 'LED1').on;
+      runUntil(cpu, 150000);
+      check('(bp-e) sau 150k chu kỳ: dòng 1 trống, dòng 2 "Delay: 0300 ms"',
+        r.ok && lines()[0] === '                ' && lines()[1].startsWith('Delay: 0300 ms'),
+        `lines=${JSON.stringify(lines())}`);
+      runUntil(cpu, 700000);
+      check('(bp-e) sau 700k chu kỳ: chữ đã cuộn vào ("Ha")',
+        r.ok && lines()[0].includes('Ha'), `dòng 1=${JSON.stringify(lines()[0])}`);
+      // LED RB1 đảo trạng thái mỗi bước cuộn (300ms): lấy mẫu nhiều điểm,
+      // phải thấy cả sáng lẫn tắt (không phụ thuộc pha lấy mẫu).
+      const ledSamples = new Set();
+      for (let t = 700000; t <= 1600000; t += 100000) { runUntil(cpu, t); ledSamples.add(led1()); }
+      check('(bp-e) LED RB1 đảo trạng thái theo bước cuộn (thấy cả sáng lẫn tắt)',
+        r.ok && ledSamples.has(true) && ledSamples.has(false), `mẫu=${[...ledSamples]}`);
+      // Nhấn BTN0 (RC1, TĂNG): Toc_do 300 -> 250 (giảm 1 nấc 50ms).
+      applyButtonToCpu(cpu, mapping, 'BTN0', true);
+      runUntil(cpu, cpu.cycles + 100000);
+      applyButtonToCpu(cpu, mapping, 'BTN0', false);
+      runUntil(cpu, cpu.cycles + 350000);
+      check('(bp-e) nhấn BTN0 (RC1): dòng 2 thành "Delay: 0250 ms"',
+        r.ok && lines()[1].startsWith('Delay: 0250 ms'), `dòng 2=${JSON.stringify(lines()[1])}`);
+      // Nhấn BTN1 (RC2, GIẢM): Toc_do 250 -> 300.
+      applyButtonToCpu(cpu, mapping, 'BTN1', true);
+      runUntil(cpu, cpu.cycles + 100000);
+      applyButtonToCpu(cpu, mapping, 'BTN1', false);
+      runUntil(cpu, cpu.cycles + 350000);
+      check('(bp-e) nhấn BTN1 (RC2): dòng 2 về "Delay: 0300 ms"',
+        r.ok && lines()[1].startsWith('Delay: 0300 ms'), `dòng 2=${JSON.stringify(lines()[1])}`);
+    }
+  }
+}
+
 console.log(`\nKết quả: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 
