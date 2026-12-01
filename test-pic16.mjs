@@ -4792,8 +4792,8 @@ void main(){
     !eMulti.ok && eMulti.program === null && eMulti.errors.some((e) => e.message.includes('chưa hỗ trợ con trỏ nhiều cấp')),
     JSON.stringify(eMulti.errors));
   const eArrow = compileC(`int *p;\nvoid main(){ TRISB = 0; p->x = 1; }`);
-  check('(ac-f) p->x: báo "chưa hỗ trợ p->x", không sinh program',
-    !eArrow.ok && eArrow.program === null && eArrow.errors.some((e) => e.message.includes('p->x')),
+  check('(ac-f) p->x với p là int* (không phải con trỏ struct): báo lỗi rõ, không sinh program',
+    !eArrow.ok && eArrow.program === null && eArrow.errors.some((e) => e.message.includes('con trỏ tới struct')),
     JSON.stringify(eArrow.errors));
   const eArrPtr = compileC(`char *a[3];\nvoid main(){ TRISB = 0; PORTB = 1; }`);
   check('(ac-f) mảng con trỏ char *a[3]: báo "chưa hỗ trợ mảng con trỏ", không sinh program',
@@ -8877,6 +8877,133 @@ void main(void) { STR(a); while (1) { } }
     check('(bp-h) macro dùng #/##: báo lỗi rõ (chưa hỗ trợ)',
       !rHash.ok && rHash.errors.some((e) => e.message.includes('#/##')),
       JSON.stringify(rHash.errors));
+  }
+
+  // (bp-i) struct/union (cx8 đợt 3, Điệp 01/12 'làm hết'): khai báo, truy
+  // cập . / ->, gán cả khối, khởi tạo, mảng struct, struct lồng, typedef,
+  // union, sizeof, tham số/trả về struct, danh sách liên kết; lỗi rõ khi
+  // trường không tồn tại / struct chứa chính nó / bit-field.
+  {
+    const run = (src) => {
+      const { r, cpu } = runC(src, 300000);
+      return { r, cpu };
+    };
+    // Cơ bản: p.x/p.y đọc/ghi, cộng.
+    {
+      const { r, cpu } = run(`struct Point { int x; int y; };
+struct Point p;
+void main(void) { TRISB = 0; TRISD = 0; p.x = 3; p.y = 4; PORTB = p.x + p.y; PORTD = p.x; while (1) { } }
+`);
+      check('(bp-i) struct cơ bản: p.x/p.y, cộng (PORTB=7, PORTD=3)',
+        r.ok && cpu.readPort(1) === 7 && cpu.readPort(3) === 3,
+        JSON.stringify(r.errors));
+    }
+    // Khởi tạo {10, 20}.
+    {
+      const { r, cpu } = run(`struct Point { int x; int y; };
+struct Point p = {10, 20};
+void main(void) { TRISB = 0; TRISD = 0; PORTB = p.x; PORTD = p.y; while (1) { } }
+`);
+      check('(bp-i) khởi tạo struct {10,20} (PORTB=10, PORTD=20)',
+        r.ok && cpu.readPort(1) === 10 && cpu.readPort(3) === 20,
+        JSON.stringify(r.errors));
+    }
+    // Gán cả khối b = a + gán nối c = b = a.
+    {
+      const { r, cpu } = run(`struct Point { int x; int y; };
+struct Point a, b, c;
+void main(void) { TRISB = 0; TRISD = 0; a.x = 7; a.y = 8; b = a; c = b = a; PORTB = b.x; PORTD = c.y; while (1) { } }
+`);
+      check('(bp-i) gán struct b=a, nối c=b=a (PORTB=7, PORTD=8)',
+        r.ok && cpu.readPort(1) === 7 && cpu.readPort(3) === 8,
+        JSON.stringify(r.errors));
+    }
+    // Mảng struct + gán phần tử arr[1] = q.
+    {
+      const { r, cpu } = run(`struct Point { int x; int y; };
+struct Point arr[2];
+struct Point q;
+void main(void) { TRISB = 0; TRISD = 0; q.x = 15; q.y = 16; arr[1] = q; PORTB = arr[1].x; PORTD = arr[1].y; while (1) { } }
+`);
+      check('(bp-i) mảng struct + gán phần tử arr[1]=q (PORTB=15, PORTD=16)',
+        r.ok && cpu.readPort(1) === 15 && cpu.readPort(3) === 16,
+        JSON.stringify(r.errors));
+    }
+    // Con trỏ struct: pp->x, pp[i].x, danh sách liên kết.
+    {
+      const { r, cpu } = run(`struct Node { int val; struct Node *next; };
+struct Node n1, n2;
+void main(void) { TRISB = 0; n1.val = 1; n2.val = 2; n1.next = &n2; PORTB = n1.next->val; while (1) { } }
+`);
+      check('(bp-i) danh sách liên kết n1.next->val (PORTB=2)',
+        r.ok && cpu.readPort(1) === 2,
+        JSON.stringify(r.errors));
+    }
+    // Struct lồng + trường mảng char.
+    {
+      const { r, cpu } = run(`struct Inner { int a; int b; };
+struct Outer { struct Inner in; int c; };
+struct Outer o;
+struct Data { char name[4]; int val; };
+struct Data d = {'A', 'B', 'C', 0, 42};
+void main(void) { TRISB = 0; TRISD = 0; o.in.a = 21; o.c = 23; PORTB = o.in.a; PORTD = d.val; while (1) { } }
+`);
+      check('(bp-i) struct lồng o.in.a + trường mảng d.val (PORTB=21, PORTD=42)',
+        r.ok && cpu.readPort(1) === 21 && cpu.readPort(3) === 42,
+        JSON.stringify(r.errors));
+    }
+    // Typedef struct + union + sizeof.
+    {
+      const { r, cpu } = run(`typedef struct { int x; char c; } P;
+P p;
+union U { int i; char c; };
+union U u;
+void main(void) { TRISB = 0; TRISD = 0; p.x = 300; p.c = 65; u.i = 300; PORTB = p.c; PORTD = sizeof(P); while (1) { } }
+`);
+      check('(bp-i) typedef struct + union + sizeof (PORTB=65, PORTD=3)',
+        r.ok && cpu.readPort(1) === 65 && cpu.readPort(3) === 3,
+        JSON.stringify(r.errors));
+    }
+    // Tham số struct (truyền giá trị) + trả struct + con trỏ struct.
+    {
+      const { r, cpu } = run(`struct Point { int x; int y; };
+int sum(struct Point p) { return p.x + p.y; }
+struct Point mk(int a, int b) { struct Point r; r.x = a; r.y = b; return r; }
+struct Point p;
+void main(void) { TRISB = 0; TRISD = 0; p.x = 6; p.y = 7; PORTB = sum(p); p = mk(9, 10); PORTD = p.y; while (1) { } }
+`);
+      check('(bp-i) tham số + trả struct (PORTB=13, PORTD=10)',
+        r.ok && cpu.readPort(1) === 13 && cpu.readPort(3) === 10,
+        JSON.stringify(r.errors));
+    }
+    // Lỗi: trường không tồn tại.
+    {
+      const rBad = compileC(`struct Point { int x; int y; };
+struct Point p;
+void main(void) { TRISB = 0; PORTB = p.zzz; while (1) { } }
+`);
+      check('(bp-i) trường không tồn tại: báo lỗi rõ',
+        !rBad.ok && rBad.errors.some((e) => e.message.includes('không có trường zzz')),
+        JSON.stringify(rBad.errors));
+    }
+    // Lỗi: struct chứa chính nó (không qua con trỏ).
+    {
+      const rBad = compileC(`struct Bad { struct Bad inner; };
+void main(void) { while (1) { } }
+`);
+      check('(bp-i) struct chứa chính nó: báo lỗi rõ',
+        !rBad.ok && rBad.errors.some((e) => e.message.includes('không được chứa chính nó')),
+        JSON.stringify(rBad.errors));
+    }
+    // Lỗi: bit-field chưa hỗ trợ.
+    {
+      const rBad = compileC(`struct P { unsigned f : 1; };
+void main(void) { while (1) { } }
+`);
+      check('(bp-i) bit-field: báo lỗi rõ (chưa hỗ trợ)',
+        !rBad.ok && rBad.errors.some((e) => e.message.includes('bit-field chưa hỗ trợ')),
+        JSON.stringify(rBad.errors));
+    }
   }
 }
 

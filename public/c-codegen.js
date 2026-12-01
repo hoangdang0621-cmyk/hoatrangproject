@@ -218,8 +218,7 @@ const MNEMONIC_WORDS = new Set([
 ]);
 
 // Kiểu C -> độ rộng (byte) / có dấu không. 'void' không có độ rộng.
-function typeWidth(t) { return (t === 'char' || t === 'uchar') ? 1 : 2; }
-function typeSigned(t) { return !(t === 'uchar' || t === 'uint'); }
+
 function hex2(v) { return '0x' + (v & 0xff).toString(16).toUpperCase().padStart(2, '0'); }
 
 // Giải tên bit: 'RB0' -> {reg:'PORTB', bit:0}, 'TRISB0' -> {reg:'TRISB'},
@@ -344,6 +343,168 @@ class Codegen {
     this.usedDiv = false;
     this.allocBankIdx = 0;      // con trỏ cấp phát biến người dùng
     this.allocAddr = USER_BANKS[0][0];
+    this.structs = ast.structs || new Map(); // bảng struct/union (tag -> {members, size})
+  }
+
+  // Độ rộng (byte) của 1 kiểu: char/uchar = 1, int/uint = 2, con trỏ = 2,
+  // struct/union = kích thước đã đăng ký trong bảng struct.
+  typeWidth(t) {
+    if (t === 'char' || t === 'uchar') return 1;
+    if (typeof t === 'string' && (t.startsWith('struct:') || t.startsWith('union:'))) {
+      const info = this.structs.get(t.slice(t.indexOf(':') + 1));
+      return info ? info.size : 2;
+    }
+    return 2;
+  }
+  typeSigned(t) {
+    if (typeof t === 'string' && (t.startsWith('struct:') || t.startsWith('union:'))) return false;
+    return !(t === 'uchar' || t === 'uint');
+  }
+
+  // Tính địa chỉ của 1 thành viên struct: trả {baseExpr, offsetExpr, field,
+  // structType, baseAddr, baseSym} — địa chỉ thành viên =
+  // genExpr(baseExpr) + genExpr(offsetExpr) (đều 16-bit). baseExpr là biểu
+  // thức cho địa chỉ đầu của struct chứa nó; offsetExpr là độ lệch (byte)
+  // từ đầu struct đó tới thành viên. baseAddr/baseSym chỉ có khi địa chỉ
+  // đầu là cố định (biến struct / mảng struct) — để lvalue file dùng.
+  //   p.x          -> base = &p (hằng địa chỉ), offset = field.offset
+  //   arr[i].x     -> base = &arr, offset = i*size(struct) + field.offset
+  //   p.inner.x    -> đệ quy: base/offset của inner + field.offset
+  //   p->x / (*p).x-> base = p (con trỏ), offset = field.offset
+  resolveStructMemberAddr(node) {
+    const line = node.line;
+    const num = (v) => ({ kind: 'num', value: v, type: 'int', line });
+    // Cộng/nhân có gập hằng: offset của thành viên lồng (vd p.inner.x)
+    // vẫn là 1 số hằng để lvalue file dùng được.
+    const add = (a, b) => {
+      if (a.kind === 'num' && b.kind === 'num') return num(a.value + b.value);
+      return { kind: 'binary', op: '+', left: a, right: b, line };
+    };
+    const mul = (a, b) => {
+      if (a.kind === 'num' && b.kind === 'num') return num(a.value * b.value);
+      return { kind: 'binary', op: '*', left: a, right: b, line };
+    };
+    const b = node.base;
+    let structType = null;
+    let baseExpr = null;
+    let baseOffsetExpr = num(0);
+    let baseAddr = null;
+    let baseSym = null;
+    if (node.arrow) {
+      // p->x: base phải là con trỏ tới struct.
+      const bt = this.typeOf(b);
+      if (!bt.isPointer || !bt.structType) return { error: 'truy cập -> cần con trỏ tới struct' };
+      structType = bt.structType;
+      baseExpr = b;
+    } else if (b.kind === 'ident') {
+      const v = this.lookupVar(b.name, b.line);
+      if (v.isPointer || v.isArray) return { error: `${b.name} không phải biến struct` };
+      if (!v.type || !(v.type.startsWith('struct:') || v.type.startsWith('union:'))) {
+        return { error: `${b.name} không phải biến struct/union` };
+      }
+      structType = v.type;
+      baseExpr = num(v.addr);
+      baseAddr = v.addr;
+      baseSym = v.sym;
+    } else if (b.kind === 'index') {
+      // arr[i].x: arr là mảng struct (hoặc con trỏ tới struct).
+      const bt = this.typeOf(b);
+      if (!bt.structType) return { error: 'chỉ số mảng struct cần mảng/con trỏ tới struct' };
+      structType = bt.structType;
+      const arrBase = b.base;
+      if (arrBase && arrBase.kind === 'ident') {
+        const v = this.lookupVar(arrBase.name, arrBase.line);
+        // Mảng struct: địa chỉ đầu là hằng. Con trỏ tới struct: địa chỉ
+        // đầu là GIÁ TRỊ con trỏ (không phải địa chỉ của biến con trỏ).
+        baseExpr = v.isPointer ? arrBase : num(v.addr);
+        if (!v.isPointer) { baseAddr = v.addr; baseSym = v.sym; }
+      } else {
+        // Con trỏ tới struct (p[i].x): địa chỉ đầu = giá trị con trỏ.
+        baseExpr = arrBase;
+      }
+      const elemSize = this.typeWidth(structType);
+      baseOffsetExpr = mul(b.index, num(elemSize));
+    } else if (b.kind === 'member') {
+      // p.inner.x: đệ quy — địa chỉ của inner + offset của x trong inner.
+      const inner = this.resolveStructMemberAddr(b);
+      if (inner.error) return inner;
+      if (!inner.field.type || !(inner.field.type.startsWith('struct:') || inner.field.type.startsWith('union:'))) {
+        return { error: `trường ${b.field} không phải struct/union` };
+      }
+      structType = inner.field.type;
+      baseExpr = inner.baseExpr;
+      baseOffsetExpr = inner.offsetExpr;
+      baseAddr = inner.baseAddr;
+      baseSym = inner.baseSym;
+    } else if (b.kind === 'unary' && b.op === '*') {
+      // (*p).x: p là con trỏ tới struct.
+      const bt = this.typeOf(b.expr);
+      if (!bt.isPointer || !bt.structType) return { error: 'truy cập thành viên qua con trỏ cần con trỏ tới struct' };
+      structType = bt.structType;
+      baseExpr = b.expr;
+    } else {
+      return { error: 'truy cập thành viên struct chưa hỗ trợ dạng này' };
+    }
+    const field = this.structField(structType, node.field);
+    if (field.error) return { error: field.error };
+    const offsetExpr = field.offset === 0 ? baseOffsetExpr : add(baseOffsetExpr, num(field.offset));
+    return { baseExpr, offsetExpr, field, structType, baseAddr, baseSym };
+  }
+
+  // Tính địa chỉ 16-bit của 1 thành viên struct vào biến tạm mới.
+  computeMemberAddr(resolved, line) {
+    const base = this.genExpr(resolved.baseExpr, 2, true);
+    const offExpr = resolved.offsetExpr;
+    if (offExpr.kind === 'num' && offExpr.value === 0) return base;
+    const off = this.genExpr(offExpr, 2, true);
+    this.computeBinary('+', base, off, line);
+    this.freeTemp(off.width);
+    return base;
+  }
+
+  // Lvalue cho 1 thành viên struct: địa chỉ cố định thì lvalue file (toán
+  // hạng `sym+offset`, assembler tính được SYM+3+1); địa chỉ lúc chạy
+  // (con trỏ / chỉ số mảng) thì lvalue ptrindex (đọc/ghi qua INDF).
+  structMemberLvalue(resolved, line) {
+    const f = resolved.field;
+    const isStructField = f.type && (f.type.startsWith('struct:') || f.type.startsWith('union:'));
+    if (resolved.baseSym !== null && resolved.baseAddr !== null
+      && resolved.offsetExpr.kind === 'num') {
+      const off = resolved.offsetExpr.value;
+      const addr = resolved.baseAddr + off;
+      const sym = off === 0 ? resolved.baseSym : `${resolved.baseSym}+${off}`;
+      return {
+        kind: 'file', addr, sym, width: f.width, signed: f.elemSigned,
+        isStruct: !!isStructField, structTag: isStructField ? f.type : null, line,
+      };
+    }
+    return {
+      kind: 'ptrindex', ptrNode: resolved.baseExpr, indexNode: resolved.offsetExpr,
+      elemWidth: 1, elemSigned: f.elemSigned, width: f.width, signed: f.elemSigned,
+      isStruct: !!isStructField, structTag: isStructField ? f.type : null, line,
+    };
+  }
+
+  // Tên *bits có sẵn của SFR (vd PORTBbits) — không phải biến người dùng.
+  // (Biến do user khai báo tên trùng *bits vẫn tính là biến, không phải SFR.)
+  isSfrBitsName(baseName) {
+    return !!baseName && baseName.endsWith('bits')
+      && !this.scopes.some((s) => s.has(baseName));
+  }
+
+  // Tra 1 trường trong struct/union: {offset, width, type, isPointer,
+  // isArray, arraySize, dims, elemWidth, elemSigned} hoặc {error}.
+  structField(structType, fieldName) {
+    if (typeof structType !== 'string'
+      || (!structType.startsWith('struct:') && !structType.startsWith('union:'))) {
+      return { error: `kiểu ${structType} không phải struct/union` };
+    }
+    const tag = structType.slice(structType.indexOf(':') + 1);
+    const info = this.structs.get(tag);
+    if (!info) return { error: `struct ${tag} chưa định nghĩa` };
+    const m = info.members.find((x) => x.name === fieldName);
+    if (!m) return { error: `${info.isUnion ? 'union' : 'struct'} ${tag} không có trường ${fieldName}` };
+    return m;
   }
 
   err(line, message) {
@@ -410,13 +571,13 @@ class Codegen {
       }
     }
     for (const fn of funcDefs) {
-      const retWidth = fn.pointer ? 2 : fn.returnType === 'void' ? 0 : typeWidth(fn.returnType);
+      const retWidth = fn.pointer ? 2 : fn.returnType === 'void' ? 0 : this.typeWidth(fn.returnType);
       const info = {
         def: fn, name: fn.name, returnType: fn.returnType,
-        retWidth, retSigned: fn.pointer ? false : typeSigned(fn.returnType),
+        retWidth, retSigned: fn.pointer ? false : this.typeSigned(fn.returnType),
         retIsPointer: !!fn.pointer,
-        retElemWidth: fn.pointer ? typeWidth(fn.returnType) : 1,
-        retElemSigned: fn.pointer ? typeSigned(fn.returnType) : false,
+        retElemWidth: fn.pointer ? this.typeWidth(fn.returnType) : 1,
+        retElemSigned: fn.pointer ? this.typeSigned(fn.returnType) : false,
         label: `__C_FN_${fn.name}`, retLabel: `__C_FN_${fn.name}_RET`,
         retSym: null, retAddr: null, params: [], localCount: 0,
       };
@@ -426,13 +587,13 @@ class Codegen {
         // phạm vi hàm, che tên toàn cục là hợp lệ; slot __P_<hàm>_<i> cũng
         // riêng từng hàm nên không đụng nhau.
         if (p.pointer && p.pointer > 1) this.err(fn.line, 'chưa hỗ trợ con trỏ nhiều cấp');
-        const w = p.pointer ? 2 : typeWidth(p.type);
+        const w = p.pointer ? 2 : this.typeWidth(p.type);
         const slot = this.allocNamed(`__P_${fn.name}_${i}`, w, fn.line);
         // Tham số mảng nhiều chiều (void f(int a[2][3])): decay thành con
         // trỏ tới HÀNG; elemWidth vẫn là độ rộng phần tử gốc (int -> 2),
         // dims = các chiều của hàng ([2,3] — chiều đầu mất khi decay nhưng
         // giữ lại để tính bước nhảy cho chỉ số thứ 2 trở đi).
-        info.params.push({ name: p.name, type: p.type, width: w, signed: p.pointer ? false : typeSigned(p.type), addr: slot ? slot.addr : 0, sym: slot ? slot.name : '', isPointer: !!p.pointer, elemWidth: typeWidth(p.type), elemSigned: typeSigned(p.type), dims: p.dims || null });
+        info.params.push({ name: p.name, type: p.type, width: w, signed: p.pointer ? false : this.typeSigned(p.type), addr: slot ? slot.addr : 0, sym: slot ? slot.name : '', isPointer: !!p.pointer, elemWidth: this.typeWidth(p.type), elemSigned: this.typeSigned(p.type), dims: p.dims || null });
       });
       if (retWidth > 0) {
         const slot = this.allocNamed(`__R_${fn.name}`, retWidth, fn.line);
@@ -483,10 +644,10 @@ class Codegen {
   allocVarDecl(d) {
     if (d.pointer && d.pointer > 1) { this.err(d.line, 'chưa hỗ trợ con trỏ nhiều cấp'); return null; }
     if (d.pointer && d.isArray) { this.err(d.line, 'chưa hỗ trợ mảng con trỏ'); return null; }
-    const width = d.pointer ? 2 : typeWidth(d.type);
-    const signed = d.pointer ? false : typeSigned(d.type);
+    const width = d.pointer ? 2 : this.typeWidth(d.type);
+    const signed = d.pointer ? false : this.typeSigned(d.type);
     let count = 1;
-    let elemWidth = typeWidth(d.type);
+    let elemWidth = this.typeWidth(d.type);
     let dims = null;
     if (d.isArray) {
       const r = this.resolveArrayDims(d);
@@ -519,9 +680,9 @@ class Codegen {
     const slot = this.allocNamed(d.name, total, d.line);
     if (!slot) return null;
     const info = {
-      name: d.name, addr: slot.addr, sym: slot.name,
+      name: d.name, addr: slot.addr, sym: slot.name, type: d.type,
       width: d.isArray ? elemWidth * count : width,
-      signed, isArray: !!d.isArray, elemWidth, elemSigned: typeSigned(d.type), count,
+      signed, isArray: !!d.isArray, elemWidth, elemSigned: this.typeSigned(d.type), count,
       isPointer: !!d.pointer, dims,
     };
     d._info = info;
@@ -561,24 +722,24 @@ class Codegen {
         // (địa chỉ 16-bit), không phải typeWidth của kiểu gốc.
         if (stmt.pointer && stmt.pointer > 1) this.err(stmt.line, 'chưa hỗ trợ con trỏ nhiều cấp');
         if (stmt.pointer && stmt.isArray) this.err(stmt.line, 'chưa hỗ trợ mảng con trỏ');
-        const baseWidth = typeWidth(stmt.type);
+        const baseWidth = this.typeWidth(stmt.type);
         const allocWidth = stmt.pointer ? 2
           : stmt.isArray ? baseWidth * this.arrayCountOf(stmt) : baseWidth;
         const slot = this.allocNamed(`__L_${fnInfo.name}_${fnInfo.localCount++}`, allocWidth, stmt.line);
         if (slot) {
           const rd = stmt.isArray ? this.resolveArrayDims(stmt) : null;
           stmt._info = {
-            name: stmt.name, addr: slot.addr, sym: slot.name,
+            name: stmt.name, addr: slot.addr, sym: slot.name, type: stmt.type,
             width: allocWidth,
-            signed: stmt.pointer ? false : typeSigned(stmt.type), isArray: !!stmt.isArray,
-            elemWidth: baseWidth, elemSigned: typeSigned(stmt.type),
+            signed: stmt.pointer ? false : this.typeSigned(stmt.type), isArray: !!stmt.isArray,
+            elemWidth: baseWidth, elemSigned: this.typeSigned(stmt.type),
             count: stmt.isArray ? this.arrayCountOf(stmt) : 1,
             isPointer: !!stmt.pointer, static: !!stmt.static,
             dims: rd ? rd.dims : null,
           };
         } else {
           // allocVarDecl đã báo lỗi tràn RAM; vẫn gắn info giả để khỏi crash
-          stmt._info = { name: stmt.name, addr: 0, sym: '__C_T0', width: baseWidth, signed: typeSigned(stmt.type), isArray: !!stmt.isArray, elemWidth: baseWidth, elemSigned: typeSigned(stmt.type), count: 1, isPointer: !!stmt.pointer, static: !!stmt.static, dims: null };
+          stmt._info = { name: stmt.name, addr: 0, sym: '__C_T0', type: stmt.type, width: baseWidth, signed: this.typeSigned(stmt.type), isArray: !!stmt.isArray, elemWidth: baseWidth, elemSigned: this.typeSigned(stmt.type), count: 1, isPointer: !!stmt.pointer, static: !!stmt.static, dims: null };
         }
         // Kiểm tra chuỗi / kích thước mảng như biến toàn cục.
         if (!stmt.isArray && stmt.init && stmt.init.kind === 'str' && !stmt.pointer) this.err(stmt.line, 'chuỗi chỉ dùng để khởi tạo mảng char hoặc con trỏ');
@@ -924,6 +1085,53 @@ class Codegen {
     if (dstWidth > src.width) this.fillHigh(dstAddr, dstSym, src, dstWidth, line);
   }
 
+  // Địa chỉ 16-bit của 1 lvalue vào biến tạm mới (2 byte).
+  lvalueAddrTemp(lv, line) {
+    if (lv.kind === 'file') {
+      const r = this.allocTemp(2);
+      r.signed = false;
+      this.setByte(r.addr, r.sym, 0, lv.addr & 0xff, line);
+      this.setByte(r.addr, r.sym, 1, (lv.addr >> 8) & 0xff, line);
+      return r;
+    }
+    return this.computeEffAddr(lv, line);
+  }
+
+  // Tăng 1 biến tạm 16-bit lên 1 (có nhớ sang byte cao khi byte thấp tràn).
+  incTemp16(t, line) {
+    this.ensureBank(t.addr, t.sym, line);
+    this.emit(`INCF ${t.sym}, F`, line);
+    const lz = this.newLabel();
+    this.emit('BTFSS STATUS, Z', line); // INCF đặt Z khi kết quả = 0 (tràn 0xFF->0x00)
+    this.emit(`GOTO ${lz}`, line);
+    this.ensureBank(t.addr + 1, t.sym, line);
+    this.emit(`INCF ${t.sym}+1, F`, line);
+    this.emitLabel(lz, line);
+  }
+
+  // Chép cả khối struct (lv.width byte) từ địa chỉ nguồn (temp 2 byte
+  // srcAddr) sang đích lv. Dùng FSR lần lượt trỏ nguồn/đích, chép từng
+  // byte qua 1 temp trung gian. srcAddr do caller cấp/free.
+  copyStruct(lv, srcAddr, line) {
+    const n = lv.width;
+    const dstAddr = this.lvalueAddrTemp(lv, line);
+    const tmp = this.allocTemp(1);
+    for (let i = 0; i < n; i++) {
+      this.setFsrFromTemp(srcAddr, line);
+      this.emit('MOVF INDF, W', line);
+      this.emitMovwf(tmp.addr, tmp.sym, 0, line);
+      this.setFsrFromTemp(dstAddr, line);
+      this.emitMovfW(tmp.addr, tmp.sym, 0, line);
+      this.emit('MOVWF INDF', line);
+      if (i < n - 1) {
+        this.incTemp16(srcAddr, line);
+        this.incTemp16(dstAddr, line);
+      }
+    }
+    this.freeTemp(tmp.width);
+    this.freeTemp(dstAddr.width);
+  }
+
   // Lấp các byte cao của dst (từ src.width tới dstWidth-1) theo dấu của src.
   fillHigh(dstAddr, dstSym, src, dstWidth, line) {
     if (!src.signed) {
@@ -997,14 +1205,26 @@ class Codegen {
         const v = this.lookupVar(node.name, node.line);
         if (v.isBit) return { kind: 'bit', reg: v.bitReg, regAddr: v.bitRegAddr, bit: v.bit, width: 1, signed: false, line: node.line };
         if (v.isArray) { this.err(node.line, 'không gán được cho mảng'); return { kind: 'file', addr: v.addr, sym: v.sym, width: v.width, signed: v.signed, line: node.line }; }
-        return { kind: 'file', addr: v.addr, sym: v.sym, width: v.width, signed: v.signed, isPointer: !!v.isPointer, elemWidth: v.elemWidth || 1, elemSigned: !!v.elemSigned, line: node.line };
+        // Biến struct: lvalue mang isStruct để genAssign chép cả khối.
+        const isStructVar = v.type && (v.type.startsWith('struct:') || v.type.startsWith('union:')) && !v.isPointer;
+        return { kind: 'file', addr: v.addr, sym: v.sym, width: v.width, signed: v.signed, isPointer: !!v.isPointer, elemWidth: v.elemWidth || 1, elemSigned: !!v.elemSigned, isStruct: !!isStructVar, structTag: isStructVar ? v.type : null, line: node.line };
       }
       case 'member': {
-        if (node.arrow) { this.err(node.line, 'chưa hỗ trợ p->x (truy cập thành viên qua con trỏ)'); return { kind: 'bit', reg: 'PORTB', regAddr: 0x06, bit: 0, width: 1, signed: false, line: node.line }; }
-        const r = resolveMember(node.baseName, node.field);
-        if (r.error) { this.err(node.line, r.error); return { kind: 'bit', reg: 'PORTB', regAddr: 0x06, bit: 0, width: 1, signed: false, line: node.line }; }
-        if (r.kind === 'field') return { kind: 'field', reg: r.reg, regAddr: r.regAddr, start: r.start, fieldWidth: r.width, width: 1, signed: false, line: node.line };
-        return { kind: 'bit', reg: r.reg, regAddr: r.regAddr, bit: r.bit, width: 1, signed: false, line: node.line };
+        // Bit SFR (PORTBbits.RB0): đường cũ.
+        if (this.isSfrBitsName(node.baseName)) {
+          if (node.arrow) { this.err(node.line, 'chưa hỗ trợ con trỏ'); return { kind: 'bit', reg: 'PORTB', regAddr: 0x06, bit: 0, width: 1, signed: false, line: node.line }; }
+          const r = resolveMember(node.baseName, node.field);
+          if (r.error) { this.err(node.line, r.error); return { kind: 'bit', reg: 'PORTB', regAddr: 0x06, bit: 0, width: 1, signed: false, line: node.line }; }
+          if (r.kind === 'field') return { kind: 'field', reg: r.reg, regAddr: r.regAddr, start: r.start, fieldWidth: r.width, width: 1, signed: false, line: node.line };
+          return { kind: 'bit', reg: r.reg, regAddr: r.regAddr, bit: r.bit, width: 1, signed: false, line: node.line };
+        }
+        // Thành viên struct/union.
+        const resolved = this.resolveStructMemberAddr(node);
+        if (resolved.error) {
+          this.err(node.line, resolved.error);
+          return { kind: 'file', addr: TEMP_BASE, sym: '__C_T0', width: 1, signed: false, line: node.line };
+        }
+        return this.structMemberLvalue(resolved, node.line);
       }
       case 'index': {
         // Mảng nhiều chiều: làm phẳng chuỗi chỉ số thành 1 chỉ số tuyến
@@ -1083,10 +1303,17 @@ class Codegen {
         const resultWidth = isSubArray
           ? dims.slice(chain.length).reduce((a, b) => a * (b ?? 1), 1) * elemWidth
           : elemWidth;
+        // Phần tử là struct (không phải hàng mảng con): lvalue mang isStruct
+        // để genAssign chép cả khối.
+        const elemStructType = (cur && cur.kind === 'ident')
+          ? (this.lookupVar(cur.name, cur.line).type || null)
+          : (typeof this.typeOf(cur).structType === 'string' ? this.typeOf(cur).structType : null);
+        const isElemStruct = !isSubArray && elemStructType
+          && (elemStructType.startsWith('struct:') || elemStructType.startsWith('union:'));
         if (baseKind === 'array') {
-          return { kind: 'index', baseAddr, baseSym, elemWidth, elemSigned, width: resultWidth, signed: elemSigned, indexNode: linear, line: node.line, isArray: isSubArray };
+          return { kind: 'index', baseAddr, baseSym, elemWidth, elemSigned, width: resultWidth, signed: elemSigned, indexNode: linear, line: node.line, isArray: isSubArray, isStruct: !!isElemStruct, structTag: isElemStruct ? elemStructType : null };
         }
-        return { kind: 'ptrindex', ptrNode, indexNode: linear, elemWidth, elemSigned, width: resultWidth, signed: elemSigned, line: node.line, isArray: isSubArray };
+        return { kind: 'ptrindex', ptrNode, indexNode: linear, elemWidth, elemSigned, width: resultWidth, signed: elemSigned, line: node.line, isArray: isSubArray, isStruct: !!isElemStruct, structTag: isElemStruct ? elemStructType : null };
       }
       case 'unary':
         if (node.op === '*') {
@@ -1115,7 +1342,7 @@ class Codegen {
     const idx = this.genExpr(lv.indexNode, 2, true);
     if (lv.elemWidth === 1) {
       this.copyValue(idx, a.addr, a.sym, 2, line);
-    } else {
+    } else if (lv.elemWidth === 2) {
       // a = idx * 2 (dịch trái 1)
       this.copyValue(idx, a.addr, a.sym, 2, line);
       this.emit('BCF STATUS, C', line);
@@ -1123,6 +1350,16 @@ class Codegen {
       this.emit(`RLF ${a.sym}, F`, line);
       this.ensureBank(a.addr + 1, a.sym, line);
       this.emit(`RLF ${a.sym}+1, F`, line);
+    } else {
+      // a = idx * elemWidth (dùng phép nhân 16-bit — phần tử struct rộng
+      // 4/6/... byte, hoặc long 32-bit sau này).
+      this.copyValue(idx, a.addr, a.sym, 2, line);
+      const k = this.allocTemp(2);
+      k.signed = false;
+      this.setByte(k.addr, k.sym, 0, lv.elemWidth & 0xff, line);
+      this.setByte(k.addr, k.sym, 1, (lv.elemWidth >> 8) & 0xff, line);
+      this.computeBinary('*', a, k, line);
+      this.freeTemp(k.width);
     }
     this.freeTemp(idx.width);
     // a += địa chỉ đầu mảng (cộng hằng 16-bit có nhớ)
@@ -1154,7 +1391,16 @@ class Codegen {
       this.emit(`RLF ${idx.sym}, F`, line);
       this.ensureBank(idx.addr + 1, idx.sym, line);
       this.emit(`RLF ${idx.sym}+1, F`, line);
+    } else if (lv.elemWidth > 2) {
+      // idx *= elemWidth (phần tử struct rộng 4/6/... byte).
+      const k = this.allocTemp(2);
+      k.signed = false;
+      this.setByte(k.addr, k.sym, 0, lv.elemWidth & 0xff, line);
+      this.setByte(k.addr, k.sym, 1, (lv.elemWidth >> 8) & 0xff, line);
+      this.computeBinary('*', idx, k, line);
+      this.freeTemp(k.width);
     }
+    // (elemWidth 1: idx giữ nguyên, không nhân)
     this.computeBinary('+', t, idx, line);
     this.freeTemp(idx.width);
     return t;
@@ -1364,11 +1610,48 @@ class Codegen {
       case 'ident': {
         const v = this.lookupVar(node.name, node.line);
         if (v.isBit || v.isSFR) return plain(1, false);
-        if (v.isPointer) return ptr(v.elemWidth, v.elemSigned);
-        if (v.isArray) return ptr(v.elemWidth, v.elemSigned); // mảng decay
-        return plain(v.width, v.signed);
+        // Kiểu struct/union (nếu có) được mang theo để truy cập thành viên
+        // (. / ->), gán struct và truyền struct biết được kiểu.
+        const isStructType = v.type && (v.type.startsWith('struct:') || v.type.startsWith('union:'));
+        if (v.isPointer) {
+          const r = ptr(v.elemWidth, v.elemSigned);
+          if (isStructType) r.structType = v.type;
+          return r;
+        }
+        if (v.isArray) {
+          const r = ptr(v.elemWidth, v.elemSigned); // mảng decay
+          if (isStructType) r.structType = v.type;
+          return r;
+        }
+        const r = plain(v.width, v.signed);
+        if (isStructType) { r.isStruct = true; r.structType = v.type; }
+        return r;
       }
-      case 'member': return plain(1, false);
+      case 'member': {
+        // PORTBbits.RB0: base là tên *bits có sẵn (không phải biến khai
+        // báo) -> bit SFR, kiểu số 1 byte. Thành viên struct: kiểu của
+        // trường (số / con trỏ / struct lồng / mảng -> con trỏ).
+        if (this.isSfrBitsName(node.baseName)) return plain(1, false);
+        const resolved = this.resolveStructMemberAddr(node);
+        if (resolved.error) return plain(1, false);
+        const f = resolved.field;
+        if (f.isPointer) {
+          const r = ptr(f.elemWidth, f.elemSigned);
+          if (f.type && (f.type.startsWith('struct:') || f.type.startsWith('union:'))) r.structType = f.type;
+          return r;
+        }
+        if (f.isArray) {
+          const r = ptr(f.elemWidth, f.elemSigned); // mảng thành viên decay
+          if (f.type && (f.type.startsWith('struct:') || f.type.startsWith('union:'))) r.structType = f.type;
+          if (f.dims) r.dims = f.dims;
+          return r;
+        }
+        const r = plain(f.width, f.elemSigned);
+        if (f.type && (f.type.startsWith('struct:') || f.type.startsWith('union:'))) {
+          r.isStruct = true; r.structType = f.type;
+        }
+        return r;
+      }
       case 'index': {
         // m[i]: nếu còn chiều (dims.length > 1) thì kết quả là hàng (mảng
         // con) — decay thành con trỏ tới phần tử đầu của hàng, kèm dims còn
@@ -1378,22 +1661,32 @@ class Codegen {
           width: 2, signed: false, isPointer: true,
           elemWidth: elemWidth || 1, elemSigned: !!elemSigned, dims,
         });
+        const withStruct = (r, structType) => {
+          if (structType && (structType.startsWith('struct:') || structType.startsWith('union:'))) r.structType = structType;
+          return r;
+        };
         const b = node.base;
         if (b && b.kind === 'ident') {
           const v = this.lookupVar(b.name, b.line);
           if (v.isArray) {
-            if (v.dims && v.dims.length > 1) return rowPtr(v.elemWidth, v.elemSigned, v.dims.slice(1));
-            return plain(v.elemWidth, v.elemSigned);
+            if (v.dims && v.dims.length > 1) return withStruct(rowPtr(v.elemWidth, v.elemSigned, v.dims.slice(1)), v.type);
+            const r = plain(v.elemWidth, v.elemSigned);
+            if (v.type && (v.type.startsWith('struct:') || v.type.startsWith('union:'))) { r.isStruct = true; r.structType = v.type; }
+            return r;
           }
           if (v.isPointer) {
-            if (v.dims && v.dims.length > 1) return rowPtr(v.elemWidth, v.elemSigned, v.dims.slice(1));
-            return plain(v.elemWidth, v.elemSigned);
+            if (v.dims && v.dims.length > 1) return withStruct(rowPtr(v.elemWidth, v.elemSigned, v.dims.slice(1)), v.type);
+            const r = plain(v.elemWidth, v.elemSigned);
+            if (v.type && (v.type.startsWith('struct:') || v.type.startsWith('union:'))) { r.isStruct = true; r.structType = v.type; }
+            return r;
           }
         } else if (b) {
           const bt = this.typeOf(b);
           if (bt.isPointer) {
-            if (bt.dims && bt.dims.length > 1) return rowPtr(bt.elemWidth, bt.elemSigned, bt.dims.slice(1));
-            return plain(bt.elemWidth, bt.elemSigned);
+            if (bt.dims && bt.dims.length > 1) return withStruct(rowPtr(bt.elemWidth, bt.elemSigned, bt.dims.slice(1)), bt.structType);
+            const r = plain(bt.elemWidth, bt.elemSigned);
+            if (bt.structType) { r.isStruct = true; r.structType = bt.structType; }
+            return r;
           }
         }
         return plain(1, false);
@@ -1418,9 +1711,9 @@ class Codegen {
       case 'unary': {
         if (node.op === '!') return plain(1, false);
         if (node.op === 'cast') {
-          if (node.pointer) return ptr(typeWidth(node.castType), typeSigned(node.castType));
+          if (node.pointer) return ptr(this.typeWidth(node.castType), this.typeSigned(node.castType));
           if (node.castType === 'void') return plain(1, false);
-          return plain(typeWidth(node.castType), typeSigned(node.castType));
+          return plain(this.typeWidth(node.castType), this.typeSigned(node.castType));
         }
         if (node.op === '*') {
           // *p: kiểu phần tử trỏ tới.
@@ -1488,9 +1781,17 @@ class Codegen {
     if (node.sizeofType) {
       if (node.pointer) return 2;
       const w = { void: 1, char: 1, uchar: 1, int: 2, uint: 2 }[node.sizeofType];
-      if (w === undefined) return null;
-      // sizeof(kiểu mảng qua typedef): vd typedef int Arr[10]; sizeof(Arr)
-      return node.arraySize ? w * node.arraySize : w;
+      if (w !== undefined) {
+        // sizeof(kiểu mảng qua typedef): vd typedef int Arr[10]; sizeof(Arr)
+        return node.arraySize ? w * node.arraySize : w;
+      }
+      // sizeof(struct/union): tra bảng struct.
+      if (typeof node.sizeofType === 'string'
+        && (node.sizeofType.startsWith('struct:') || node.sizeofType.startsWith('union:'))) {
+        const sz = this.typeWidth(node.sizeofType);
+        return node.arraySize ? sz * node.arraySize : sz;
+      }
+      return null;
     }
     const e = node.expr;
     if (!e) return null;
@@ -1574,20 +1875,47 @@ class Codegen {
           const lv = { kind: 'bit', reg: v.bitReg, regAddr: v.bitRegAddr, bit: v.bit, width: 1, signed: false, line };
           return this.readLvalue(lv, want, line);
         }
+        // Biến struct: "giá trị" là ĐỊA CHỈ của struct (2 byte) để gán /
+        // truyền được cả khối (như mảng decay). Không mở rộng theo want
+        // (want ở đây là kích thước struct, không phải độ rộng địa chỉ).
+        if (v.type && (v.type.startsWith('struct:') || v.type.startsWith('union:')) && !v.isPointer) {
+          const r = this.allocTemp(2);
+          r.signed = false;
+          this.setByte(r.addr, r.sym, 0, v.addr & 0xff, line);
+          this.setByte(r.addr, r.sym, 1, (v.addr >> 8) & 0xff, line);
+          return r;
+        }
         const r = this.allocTemp(want);
         r.signed = !!v.signed;
         this.copyValue({ addr: v.addr, sym: v.sym, width: v.width, signed: !!v.signed }, r.addr, r.sym, want, line);
         return r;
       }
       case 'member': {
-        if (node.arrow) { this.err(line, 'chưa hỗ trợ con trỏ'); return this.dummyTemp(want); }
-        const m = resolveMember(node.baseName, node.field);
-        if (m.error) { this.err(line, m.error); return this.dummyTemp(want); }
-        if (m.kind === 'field') {
-          const lv = { kind: 'field', reg: m.reg, regAddr: m.regAddr, start: m.start, fieldWidth: m.width, width: 1, signed: false, line };
+        // Bit SFR (PORTBbits.RB0): đường cũ.
+        if (this.isSfrBitsName(node.baseName)) {
+          if (node.arrow) { this.err(line, 'chưa hỗ trợ con trỏ'); return this.dummyTemp(want); }
+          const m = resolveMember(node.baseName, node.field);
+          if (m.error) { this.err(line, m.error); return this.dummyTemp(want); }
+          if (m.kind === 'field') {
+            const lv = { kind: 'field', reg: m.reg, regAddr: m.regAddr, start: m.start, fieldWidth: m.width, width: 1, signed: false, line };
+            return this.readLvalue(lv, want, line);
+          }
+          const lv = { kind: 'bit', reg: m.reg, regAddr: m.regAddr, bit: m.bit, width: 1, signed: false, line };
           return this.readLvalue(lv, want, line);
         }
-        const lv = { kind: 'bit', reg: m.reg, regAddr: m.regAddr, bit: m.bit, width: 1, signed: false, line };
+        // Thành viên struct/union.
+        const resolved = this.resolveStructMemberAddr(node);
+        if (resolved.error) { this.err(line, resolved.error); return this.dummyTemp(want); }
+        const f = resolved.field;
+        // Trường là struct lồng hoặc mảng: decay thành ĐỊA CHỈ (con trỏ)
+        // để gán/truyền được cả khối (như mảng decay).
+        if ((f.type && (f.type.startsWith('struct:') || f.type.startsWith('union:'))) || f.isArray) {
+          const a = this.computeMemberAddr(resolved, line);
+          a.signed = false;
+          this.adjustTempWidth(a, want, line);
+          return a;
+        }
+        const lv = this.structMemberLvalue(resolved, line);
         return this.readLvalue(lv, want, line);
       }
       case 'index': {
@@ -1777,9 +2105,9 @@ class Codegen {
             if (want === 2) this.emitClrf(r.addr, r.sym, 1, line);
             return r;
           }
-          const cw = typeWidth(node.castType);
+          const cw = this.typeWidth(node.castType);
           const t = this.genExpr(node.expr, cw, true);
-          t.signed = typeSigned(node.castType);
+          t.signed = this.typeSigned(node.castType);
           this.adjustTempWidth(t, want, line);
           return t;
         }
@@ -1942,6 +2270,21 @@ class Codegen {
   genAssign(node, want, line) {
     const lv = this.resolveLvalue(node.target);
     const op = node.op;
+    if (op === '=' && lv.isStruct) {
+      // Gán struct: chép cả khối từ địa chỉ nguồn sang địa chỉ đích.
+      // Nguồn là "giá trị struct" = địa chỉ 2 byte (genExpr trả địa chỉ
+      // cho biến struct / thành viên struct / lời gọi trả struct).
+      const srcAddr = this.genExpr(node.value, 2, true);
+      this.copyStruct(lv, srcAddr, line);
+      this.freeTemp(srcAddr.width);
+      // Giá trị của phép gán struct là đích (địa chỉ struct) — để
+      // `a = b = c` chép tiếp được (b nhận địa chỉ của b, chép sang a).
+      return this.lvalueAddrTemp(lv, line);
+    }
+    if (lv.isStruct) {
+      this.err(line, 'struct không dùng được với gán hợp (+=, -=, ...) — chỉ dùng =');
+      return this.dummyTemp(want);
+    }
     if (op === '=') {
       const evalWidth = Math.max(want, lv.width);
       const v = this.genExpr(node.value, evalWidth, true);
@@ -2397,13 +2740,39 @@ class Codegen {
     const n = Math.min(node.args.length, fn.params.length);
     for (let i = 0; i < n; i++) {
       const p = fn.params[i];
-      const a = this.genExpr(node.args[i], p.width, true);
-      this.copyValue(a, p.addr, p.sym, p.width, line);
-      this.freeTemp(a.width);
+      // Tham số struct (truyền theo giá trị): chép cả khối từ địa chỉ
+      // nguồn (genExpr trả địa chỉ cho struct) sang slot tham số.
+      const isStructParam = p.type
+        && (p.type.startsWith('struct:') || p.type.startsWith('union:')) && !p.isPointer;
+      if (isStructParam) {
+        const a = this.genExpr(node.args[i], 2, true);
+        this.copyStruct(
+          { kind: 'file', addr: p.addr, sym: p.sym, width: p.width, signed: false, line },
+          a, line,
+        );
+        this.freeTemp(a.width);
+      } else {
+        const a = this.genExpr(node.args[i], p.width, true);
+        this.copyValue(a, p.addr, p.sym, p.width, line);
+        this.freeTemp(a.width);
+      }
     }
     this.emit(`CALL ${fn.label}`, line);
     this.curBank = -1; // sau CALL, bank là không biết (xem ghi chú đầu file)
     if (fn.returnType !== 'void') {
+      // Trả struct: "giá trị" là ĐỊA CHỈ của slot trả (để caller chép cả
+      // khối). r đã cấp trước nên free nó rồi trả temp địa chỉ mới.
+      const isStructRet = fn.returnType
+        && (fn.returnType.startsWith('struct:') || fn.returnType.startsWith('union:'))
+        && !fn.pointer;
+      if (isStructRet) {
+        this.freeTemp(r.width);
+        const r2 = this.allocTemp(2);
+        r2.signed = false;
+        this.setByte(r2.addr, r2.sym, 0, fn.retAddr & 0xff, line);
+        this.setByte(r2.addr, r2.sym, 1, (fn.retAddr >> 8) & 0xff, line);
+        return r2;
+      }
       this.copyValue(
         { addr: fn.retAddr, sym: fn.retSym, width: fn.retWidth, signed: fn.retSigned },
         r.addr, r.sym, want, line,
@@ -2843,10 +3212,23 @@ class Codegen {
         const fn = this.curFunc;
         if (!fn) { this.err(line, 'return ở ngoài hàm'); break; }
         if (stmt.expr && fn.retWidth > 0) {
-          const v = this.genExpr(stmt.expr, fn.retWidth, true);
-          this.copyValue(v, fn.retAddr, fn.retSym, fn.retWidth, line);
-          this.emitMovfW(fn.retAddr, fn.retSym, 0, line); // W = byte thấp
-          this.freeTemp(v.width);
+          // Trả struct: giá trị là địa chỉ nguồn — chép cả khối vào slot trả.
+          const isStructRet = fn.returnType
+            && (fn.returnType.startsWith('struct:') || fn.returnType.startsWith('union:'))
+            && !fn.pointer;
+          if (isStructRet) {
+            const srcAddr = this.genExpr(stmt.expr, 2, true);
+            this.copyStruct(
+              { kind: 'file', addr: fn.retAddr, sym: fn.retSym, width: fn.retWidth, signed: false, line },
+              srcAddr, line,
+            );
+            this.freeTemp(srcAddr.width);
+          } else {
+            const v = this.genExpr(stmt.expr, fn.retWidth, true);
+            this.copyValue(v, fn.retAddr, fn.retSym, fn.retWidth, line);
+            this.emitMovfW(fn.retAddr, fn.retSym, 0, line); // W = byte thấp
+            this.freeTemp(v.width);
+          }
         } else if (stmt.expr) {
           const v = this.genExpr(stmt.expr, 1, false);
           this.freeTemp(v.width);
@@ -2900,9 +3282,94 @@ class Codegen {
   }
 
   // Khởi tạo 1 biến (cục bộ hoặc toàn cục). Slot đã cấp phát ở prepass.
+  // Đếm số giá trị vô hướng mà 1 khởi tạo struct dạng PHẲNG sẽ tiêu thụ
+  // (đệ quy: số=1, con trỏ=1, mảng=count, struct lồng=tổng lá của nó).
+  countInitLeaves(structType) {
+    const info = this.structs.get(structType.slice(structType.indexOf(':') + 1));
+    if (!info) return 0;
+    let n = 0;
+    for (const m of info.members) {
+      if (m.isPointer) n += 1;
+      else if (m.isArray) n += m.arraySize || 0;
+      else if (m.type && (m.type.startsWith('struct:') || m.type.startsWith('union:'))) n += this.countInitLeaves(m.type);
+      else n += 1;
+    }
+    return n;
+  }
+
+  // Khởi tạo struct: {v1, v2, ...} theo thứ tự trường (lồng nhau cho
+  // struct/array con, hoặc phẳng). baseAddr/baseSym là địa chỉ + ký hiệu
+  // của đầu struct (baseSym có thể đã mang +offset của struct cha).
+  // Trả số giá trị đã dùng.
+  genStructInitValues(vals, structType, baseAddr, baseSym, line) {
+    const info = this.structs.get(structType.slice(structType.indexOf(':') + 1));
+    if (!info) { this.err(line, `struct ${structType} chưa định nghĩa`); return 0; }
+    const writeScalar = (expr, width, off) => {
+      const v = this.genExpr(expr, width, true);
+      const mAddr = baseAddr + off;
+      const mSym = off === 0 ? baseSym : `${baseSym}+${off}`;
+      for (let i = 0; i < width; i++) {
+        this.emitMovfW(v.addr, v.sym, i, line);
+        this.emitMovwf(mAddr, mSym, i, line);
+      }
+      this.freeTemp(v.width);
+    };
+    let used = 0;
+    for (const m of info.members) {
+      if (m.isPointer) {
+        if (used < vals.length && !Array.isArray(vals[used])) writeScalar(vals[used], 2, m.offset);
+        used++;
+      } else if (m.isArray) {
+        if (used < vals.length && Array.isArray(vals[used])) {
+          const flat = [];
+          const flatten = (xs) => { for (const x of xs) { if (Array.isArray(x)) flatten(x); else flat.push(x); } };
+          flatten(vals[used]);
+          flat.forEach((e, j) => {
+            if (j >= m.arraySize) return;
+            writeScalar(e, m.elemWidth, m.offset + j * m.elemWidth);
+          });
+          used++;
+        } else {
+          for (let j = 0; j < m.arraySize && used < vals.length; j++, used++) {
+            const e = vals[used];
+            if (Array.isArray(e)) { this.err(line, 'khởi tạo struct: giá trị lồng không đúng chỗ'); break; }
+            writeScalar(e, m.elemWidth, m.offset + j * m.elemWidth);
+          }
+        }
+      } else if (m.type && (m.type.startsWith('struct:') || m.type.startsWith('union:'))) {
+        const subSym = m.offset === 0 ? baseSym : `${baseSym}+${m.offset}`;
+        if (used < vals.length && Array.isArray(vals[used])) {
+          this.genStructInitValues(vals[used], m.type, baseAddr + m.offset, subSym, line);
+          used++;
+        } else {
+          const n = this.countInitLeaves(m.type);
+          const subVals = vals.slice(used, used + n);
+          this.genStructInitValues(subVals, m.type, baseAddr + m.offset, subSym, line);
+          used += n;
+        }
+      } else {
+        if (used < vals.length && !Array.isArray(vals[used])) writeScalar(vals[used], m.width, m.offset);
+        used++;
+      }
+    }
+    return used;
+  }
+
   genVarDeclInit(decl, info, line) {
     if (!decl || !decl.init || !info) return;
     if (info.isArray) {
+      // Mảng struct: mỗi phần tử là 1 khởi tạo struct {…}.
+      if (info.type && (info.type.startsWith('struct:') || info.type.startsWith('union:'))) {
+        if (!Array.isArray(decl.init)) { this.err(line, 'khởi tạo mảng struct phải dùng { }'); return; }
+        decl.init.forEach((el, j) => {
+          if (j >= info.count) return;
+          if (!Array.isArray(el)) { this.err(line, 'mỗi phần tử mảng struct khởi tạo bằng { }'); return; }
+          const elOff = j * info.elemWidth;
+          const elSym = elOff === 0 ? info.sym : `${info.sym}+${elOff}`;
+          this.genStructInitValues(el, info.type, info.addr + elOff, elSym, line);
+        });
+        return;
+      }
       if (decl.init.kind === 'str') {
         const bytes = [...decl.init.value].map((c) => c.charCodeAt(0) & 0xff);
         bytes.push(0); // '\0' kết chuỗi
@@ -2944,6 +3411,15 @@ class Codegen {
       this.err(line, 'chuỗi chỉ dùng để khởi tạo mảng char hoặc con trỏ');
       return;
     }
+    // Khởi tạo struct/union: {v1, v2, ...} theo thứ tự trường.
+    if (info.type && (info.type.startsWith('struct:') || info.type.startsWith('union:')) && !info.isPointer) {
+      if (!Array.isArray(decl.init)) {
+        this.err(line, 'khởi tạo struct phải dùng { }');
+        return;
+      }
+      this.genStructInitValues(decl.init, info.type, info.addr, info.sym, line);
+      return;
+    }
     // Con trỏ khởi tạo bằng chuỗi: genExpr('str') trả địa chỉ vùng nhớ tạm.
     const v = this.genExpr(decl.init, info.width, true);
     this.copyValue(v, info.addr, info.sym, info.width, line);
@@ -2961,7 +3437,7 @@ class Codegen {
     }
     const paramScope = new Map();
     for (const p of fnInfo.params) {
-      if (p.name) paramScope.set(p.name, { name: p.name, addr: p.addr, sym: p.sym, width: p.width, signed: p.signed, isPointer: p.isPointer, elemWidth: p.elemWidth, elemSigned: p.elemSigned, dims: p.dims || null });
+      if (p.name) paramScope.set(p.name, { name: p.name, addr: p.addr, sym: p.sym, type: p.type, width: p.width, signed: p.signed, isPointer: p.isPointer, elemWidth: p.elemWidth, elemSigned: p.elemSigned, dims: p.dims || null });
     }
     this.scopes = [globalScope, paramScope];
     this.emitLabel(fnInfo.label);

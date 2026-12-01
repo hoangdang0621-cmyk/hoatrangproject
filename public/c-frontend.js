@@ -931,13 +931,13 @@ export function tokenizeC(code) {
 
 // Tính giá trị biểu thức hằng từ node AST (dùng cho kích thước mảng và
 // giá trị case). Trả số nguyên, hoặc null nếu không phải hằng số.
-function evalConstExpr(node) {
+function evalConstExpr(node, structs = new Map()) {
   if (!node) return null;
   switch (node.kind) {
     case 'num': return Math.trunc(node.value);
-    case 'comma': return evalConstExpr(node.right); // (a, b) -> b
+    case 'comma': return evalConstExpr(node.right, structs); // (a, b) -> b
     case 'unary': {
-      const v = evalConstExpr(node.expr);
+      const v = evalConstExpr(node.expr, structs);
       if (v === null) return null;
       switch (node.op) {
         case '-': return -v;
@@ -948,8 +948,8 @@ function evalConstExpr(node) {
       }
     }
     case 'binary': {
-      const a = evalConstExpr(node.left);
-      const b = evalConstExpr(node.right);
+      const a = evalConstExpr(node.left, structs);
+      const b = evalConstExpr(node.right, structs);
       if (a === null || b === null) return null;
       switch (node.op) {
         case '+': return a + b;
@@ -978,7 +978,14 @@ function evalConstExpr(node) {
       if (node.sizeofType) {
         if (node.pointer) return 2;
         const w = { void: 1, char: 1, uchar: 1, int: 2, uint: 2 }[node.sizeofType];
-        return w !== undefined ? w : null;
+        if (w !== undefined) return node.arraySize ? w * node.arraySize : w;
+        // sizeof(struct/union): tra bảng struct (vd sizeof(struct Point)).
+        if (typeof node.sizeofType === 'string'
+          && (node.sizeofType.startsWith('struct:') || node.sizeofType.startsWith('union:'))) {
+          const info = structs.get(node.sizeofType.slice(node.sizeofType.indexOf(':') + 1));
+          if (info) return node.arraySize ? info.size * node.arraySize : info.size;
+        }
+        return null;
       }
       return null;
     }
@@ -1019,6 +1026,12 @@ class Parser {
     // Hằng enum do người dùng định nghĩa: tên -> giá trị số. Tra trong
     // parsePrimary (thành literal số, như STD_CONSTANTS).
     this.enumConsts = new Map();
+    // Bảng struct/union do người dùng định nghĩa: tag -> {tag, isUnion,
+    // members: [{name, type, width, offset, isPointer, isArray, arraySize,
+    // dims, elemWidth, elemSigned}], size}. Kiểu struct trong AST là chuỗi
+    // 'struct:Tag' / 'union:Tag' (xem parseStructSpec).
+    this.structs = new Map();
+    this.structAnon = 0; // đếm struct/union không tên (đặt tag __anon0...)
     // Thông tin typedef vừa được parseType giải quyết (chỉ có nghĩa ngay
     // sau 1 lần gọi parseType, trước khi có parseType khác chen vào):
     // {pointer, isArray, arraySize} | null. Bên khai báo biến phải chụp
@@ -1078,7 +1091,7 @@ class Parser {
   isTypeStart(tok) {
     return (tok.type === 'keyword'
       && (TYPE_KEYWORDS.has(tok.value) || QUALIFIERS.has(tok.value)
-        || tok.value === 'enum'))
+        || tok.value === 'enum' || tok.value === 'struct' || tok.value === 'union'))
       || (tok.type === 'ident' && (TYPE_ALIASES.has(tok.value) || STDINT_32BIT.has(tok.value) || this.typedefs.has(tok.value)));
   }
 
@@ -1099,6 +1112,118 @@ class Parser {
   // tra this.typedefs (đồng thời ghi _typedefInfo cho bên khai báo);
   // kiểu 32-bit -> lỗi rõ. 'enum' thì đọc specifier (tag + thân {...}
   // đăng ký hằng enum) rồi trả 'int' (enum trong C là số int).
+  // Đặc tả struct/union: `struct Tag { ... }`, `struct Tag`, `struct {...}`.
+  // Trả chuỗi kiểu 'struct:Tag' / 'union:Tag'. Định nghĩa được đăng ký vào
+  // this.structs TRƯỚC khi parse thành viên để con trỏ tự tham chiếu được
+  // (struct Node { struct Node *next; }). Thành viên pack chặt, không
+  // padding (PIC không yêu cầu căn chỉnh). Bit-field chưa hỗ trợ: báo lỗi rõ.
+  parseStructSpec(isUnion) {
+    const kw = this.next(); // struct/union
+    let tag = null;
+    if (this.peek().type === 'ident') tag = this.next().value;
+    if (!this.checkOp('{')) {
+      // Tham chiếu: struct Tag; — phải đã định nghĩa trước.
+      if (!tag) throw this.err(kw, 'struct không tên phải có thân {...}');
+      if (!this.structs.has(tag)) {
+        throw this.err(kw, `${isUnion ? 'union' : 'struct'} ${tag} chưa định nghĩa`);
+      }
+      return (isUnion ? 'union:' : 'struct:') + tag;
+    }
+    // Định nghĩa.
+    this.next(); // {
+    const finalTag = tag || `__anon${this.structAnon++}`;
+    const info = { tag: finalTag, isUnion, members: [], size: 0 };
+    this.structs.set(finalTag, info); // đăng ký trước (con trỏ tự tham chiếu)
+    let offset = 0;
+    let maxSize = 0;
+    while (!this.checkOp('}')) {
+      if (this.peek().type === 'eof') throw this.err(this.peek(), 'thiếu dấu }');
+      // 1 dòng khai báo thành viên: <kiểu> <tên>[mảng] [, <tên>...] ;
+      const mtype = this.parseType();
+      const td = this._typedefInfo;
+      while (true) {
+        const pointer = this.parsePointerStars() + (td?.pointer || 0);
+        const nameTok = this.expectIdent('cần tên trường (trong struct/union)');
+        // Bit-field: tên : rộng — báo lỗi rõ (chưa hỗ trợ).
+        if (this.checkOp(':')) {
+          this.next(); // :
+          const wExpr = this.parseAssign();
+          const w = evalConstExpr(wExpr, this.structs);
+          if (w === null || w < 0) throw this.err(wExpr, 'độ rộng bit-field phải là hằng số');
+          throw this.err(nameTok, `bit-field chưa hỗ trợ (trường ${nameTok.value} : ${w}) — dùng int/char thay thế`);
+        }
+        // Mảng thành viên: int a[3], int m[2][3] (thành viên struct KHÔNG
+        // được để trống kích thước trong C).
+        let arrayDims = null;
+        let isArray = false;
+        while (this.matchOp('[')) {
+          if (!arrayDims) { arrayDims = []; isArray = true; }
+          if (this.matchOp(']')) {
+            throw this.err(nameTok, `trường mảng ${nameTok.value} phải ghi rõ kích thước (không được [])`);
+          }
+          const sz = this.parseAssign();
+          const v = evalConstExpr(sz, this.structs);
+          if (v === null || v <= 0 || !Number.isFinite(v)) {
+            throw this.err(sz, 'kích thước mảng phải là hằng số dương');
+          }
+          arrayDims.push(v);
+          this.expectOp(']', 'thiếu dấu ]');
+        }
+        let arraySize = null;
+        if (isArray) arraySize = arrayDims.reduce((a, b) => a * b, 1);
+        else if (td?.isArray && pointer === 0) { isArray = true; arraySize = td.arraySize; arrayDims = td.arrayDims || null; }
+        // Con trỏ (kể cả con trỏ tới mảng) chỉ rộng 2 byte.
+        const elemW = this.memberElemWidth(mtype, pointer, finalTag, nameTok);
+        const width = pointer > 0 ? 2 : (isArray ? elemW * (arraySize ?? 1) : elemW);
+        const member = {
+          name: nameTok.value, type: mtype, width,
+          offset: isUnion ? 0 : offset,
+          isPointer: pointer > 0, isArray,
+          arraySize, dims: arrayDims,
+          elemWidth: elemW, elemSigned: this.memberElemSigned(mtype, pointer),
+        };
+        if (info.members.some((m) => m.name === member.name)) {
+          throw this.err(nameTok, `trường ${member.name} trùng tên trong ${isUnion ? 'union' : 'struct'} ${finalTag}`);
+        }
+        info.members.push(member);
+        if (isUnion) maxSize = Math.max(maxSize, width);
+        else offset += width;
+        if (!this.matchOp(',')) break;
+      }
+      this.expectSemicolon();
+    }
+    this.expectOp('}', 'thiếu dấu }');
+    info.size = isUnion ? maxSize : offset;
+    return (isUnion ? 'union:' : 'struct:') + finalTag;
+  }
+
+  // Độ rộng (byte) của 1 phần tử kiểu mtype (chưa nhân số lượng mảng).
+  // pointer > 0 -> con trỏ = 2. Struct chứa chính nó (không qua con trỏ)
+  // là sai (kích thước vô hạn) -> báo lỗi rõ.
+  memberElemWidth(mtype, pointer, selfTag, nameTok) {
+    if (pointer > 0) return 2;
+    if (mtype === 'char' || mtype === 'uchar') return 1;
+    if (mtype === 'void') return 1;
+    if (mtype === 'int' || mtype === 'uint') return 2;
+    if (typeof mtype === 'string' && (mtype.startsWith('struct:') || mtype.startsWith('union:'))) {
+      const tag = mtype.slice(mtype.indexOf(':') + 1);
+      if (tag === selfTag) {
+        throw this.err(nameTok, `struct ${tag} không được chứa chính nó (chỉ được chứa con trỏ tới chính nó)`);
+      }
+      const info = this.structs.get(tag);
+      if (!info) throw this.err(nameTok, `struct ${tag} chưa định nghĩa`);
+      return info.size;
+    }
+    return 2;
+  }
+
+  memberElemSigned(mtype, pointer) {
+    if (pointer > 0) return false;
+    if (mtype === 'uchar' || mtype === 'uint') return false;
+    if (typeof mtype === 'string' && (mtype.startsWith('struct:') || mtype.startsWith('union:'))) return false;
+    return true;
+  }
+
   parseType() {
     this._typedefInfo = null;
     // Từ hạn định (const/static/volatile) có thể đứng ở bất cứ đâu trong
@@ -1129,7 +1254,7 @@ class Parser {
             const nameTok = this.expectIdent('cần tên hằng enum');
             if (this.matchOp('=')) {
               const e = this.parseAssign();
-              const v = evalConstExpr(e);
+              const v = evalConstExpr(e, this.structs);
               if (v === null || !Number.isFinite(v)) throw this.err(e, 'giá trị enum phải là hằng số');
               val = v;
             }
@@ -1146,7 +1271,11 @@ class Parser {
         break;
       }
       if (t.type === 'keyword' && (t.value === 'struct' || t.value === 'union')) {
-        throw this.err(t, `${t.value} chưa hỗ trợ`);
+        if (unsigned || base || aliasType) {
+          throw this.err(t, `${t.value} không dùng chung với unsigned/signed hay kiểu khác`);
+        }
+        aliasType = this.parseStructSpec(t.value === 'union');
+        break;
       }
       if (t.type === 'ident' && this.typedefs.has(t.value)) {
         if (unsigned || base || aliasType) {
@@ -1215,7 +1344,7 @@ class Parser {
         if (!arrayDims) { arrayDims = []; isArray = true; }
         if (!this.matchOp(']')) {
           const sz = this.parseAssign();
-          const v = evalConstExpr(sz);
+          const v = evalConstExpr(sz, this.structs);
           if (v === null || v < 0 || !Number.isFinite(v)) {
             throw this.err(sz, 'kích thước mảng phải là hằng số');
           }
@@ -1304,7 +1433,7 @@ class Parser {
       if (!arrayDims) { arrayDims = []; isArray = true; }
       if (!this.matchOp(']')) {
         const sz = this.parseAssign();
-        const v = evalConstExpr(sz);
+        const v = evalConstExpr(sz, this.structs);
         if (v === null || v < 0 || !Number.isFinite(v)) {
           throw this.err(sz, 'kích thước mảng phải là hằng số');
         }
@@ -1356,7 +1485,7 @@ class Parser {
         if (!paramDims) paramDims = [];
         if (!this.matchOp(']')) {
           const sz = this.parseAssign();
-          const v = evalConstExpr(sz);
+          const v = evalConstExpr(sz, this.structs);
           if (v === null || v < 0 || !Number.isFinite(v)) {
             throw this.err(sz, 'kích thước mảng phải là hằng số');
           }
@@ -1408,7 +1537,7 @@ class Parser {
       if (!arrayDims) { arrayDims = []; isArray = true; }
       if (!this.matchOp(']')) {
         const sz = this.parseAssign();
-        const v = evalConstExpr(sz);
+        const v = evalConstExpr(sz, this.structs);
         if (v === null || v < 0 || !Number.isFinite(v)) {
           throw this.err(sz, 'kích thước mảng phải là hằng số');
         }
@@ -1555,12 +1684,15 @@ class Parser {
           this.expectSemicolon();
           return { kind: 'goto', name: labelTok.value, line: t.line };
         }
-        case 'struct':
-        case 'union':
-          throw this.err(t, `${t.value} chưa hỗ trợ`);
         default:
           if (this.isTypeStart(t)) {
             const type = this.parseType();
+            // Khai báo kiểu trần (struct Point {...};): chỉ định nghĩa kiểu,
+            // không tạo biến nào — nuốt dấu ; rồi trả câu lệnh rỗng.
+            if (this.checkOp(';')) {
+              this.next();
+              return { kind: 'expr', expr: null, line: t.line };
+            }
             const td = this._typedefInfo;
             const decls = [this.parseDeclarator(type, td)];
             while (this.matchOp(',')) decls.push(this.parseDeclarator(type, td));
@@ -1656,7 +1788,7 @@ class Parser {
       if (this.checkKw('case')) {
         this.next();
         const vExpr = this.parseAssign();
-        const v = evalConstExpr(vExpr);
+        const v = evalConstExpr(vExpr, this.structs);
         if (v === null) throw this.err(vExpr, 'giá trị case phải là hằng số');
         this.expectOp(':', 'thiếu dấu :');
         cur = { value: v, stmts: [] };
@@ -1817,11 +1949,12 @@ class Parser {
           throw this.err(fieldTok, 'thiếu tên trường (sau dấu .)');
         }
         this.next();
-        if (expr.kind !== 'ident') {
-          throw this.err(t, 'chỉ hỗ trợ truy cập bit dạng Xbits.Y');
-        }
-        const node = { kind: 'member', baseName: expr.name, field: fieldTok.value, line: expr.line };
-        if (isArrow) node.arrow = true; // p->x: con trỏ, codegen báo chưa hỗ trợ
+        // Truy cập thành viên struct/union: base là biểu thức bất kỳ
+        // (p.x, arr[i].x, p->y, (*p).x, p.inner.x). Base là ident thì giữ
+        // thêm baseName để đường bit SFR (PORTBbits.RB0) nhận ra nhanh.
+        const node = { kind: 'member', base: expr, field: fieldTok.value, line: expr.line };
+        if (expr.kind === 'ident') node.baseName = expr.name;
+        if (isArrow) node.arrow = true;
         expr = node;
         continue;
       }
@@ -2112,12 +2245,12 @@ function checkExpr(expr, scopes, errors, funcs) {
       }
       break;
     case 'member':
-      // PORTBbits.RB0: baseName là struct bit có sẵn (tên ...bits) hoặc
-      // biến đã khai báo. p->x (arrow) thì p phải là biến đã khai báo.
-      if (!expr.baseName.endsWith('bits')
-        && lookupVar(scopes, expr.baseName) === undefined) {
-        errors.push({ line: expr.line, message: `chưa khai báo biến ${expr.baseName}` });
-      }
+      // PORTBbits.RB0: base là tên bit SFR có sẵn (không phải biến khai
+      // báo) -> không cần kiểm tra. Còn lại kiểm tra đệ quy biểu thức base
+      // (biến struct phải đã khai báo, arr[i].x phải có arr, ...).
+      if (expr.baseName && expr.baseName.endsWith('bits')
+        && lookupVar(scopes, expr.baseName) === undefined) break;
+      if (expr.base) checkExpr(expr.base, scopes, errors, funcs);
       break;
     case 'call':
       if (!funcs.has(expr.name) && !BUILTIN_FUNCS.has(expr.name)) {
@@ -2177,8 +2310,10 @@ export function parseC(source) {
     return { ast: null, errors: lex.errors, xtalFreq: pre.xtalFreq };
   }
   let ast;
+  let parser;
   try {
-    ast = new Parser(lex.tokens).parseProgram();
+    parser = new Parser(lex.tokens);
+    ast = parser.parseProgram();
   } catch (e) {
     if (e instanceof CError) {
       return { ast: null, errors: [{ line: e.line, message: e.message }], xtalFreq: pre.xtalFreq };
@@ -2186,6 +2321,7 @@ export function parseC(source) {
     throw e;
   }
   ast.defines = pre.defines; // để codegen tra cứu #define (vd _XTAL_FREQ)
+  ast.structs = parser.structs; // bảng struct/union (tag -> {members, size})
   const semErrors = checkSemantics(ast);
   if (semErrors.length > 0) {
     return { ast: null, errors: semErrors, xtalFreq: pre.xtalFreq };
