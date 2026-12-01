@@ -8569,12 +8569,15 @@ void main(void) {
     check('(bp-a) uint8_t cục bộ trong for, sizeof(uint16_t), ép kiểu (uint16_t): biên dịch ok',
       r.ok && r.errors.length === 0, JSON.stringify(r.errors));
   }
-  // (bp-b) Kiểu 32-bit: lỗi rõ ràng, không ánh xạ lén về 16-bit.
+  // (bp-b) Kiểu 32-bit (cx8 đợt 4 'làm hết', 01/12): nay là long/ulong
+  // 32-bit thật — biên dịch ok, gán 70000 đúng (byte thấp 0x70 ra PORTB).
+  // (Trước đợt 4 các kiểu này lỗi "kiểu 32-bit chưa hỗ trợ".)
   for (const t32 of ['uint32_t', 'int32_t', 'uint_least32_t', 'int_fast32_t', 'intmax_t']) {
-    const { r } = runC(`void main(void) { ${t32} x; while (1) { } }`, 1000);
-    check(`(bp-b) ${t32}: lỗi rõ "kiểu 32-bit chưa hỗ trợ"`,
-      !r.ok && r.errors.length > 0 && /32-bit/.test(r.errors[0].message),
-      r.ok ? 'biên dịch ok (sai: phải lỗi)' : JSON.stringify(r.errors));
+    const { r, cpu } = runC(`long v;
+void main(void) { TRISB = 0; ${t32} x; x = 70000; v = x; PORTB = v; while (1) { } }`, 3000);
+    check(`(bp-b) ${t32}: biên dịch ok, gán 70000 (long 32-bit)`,
+      r.ok && cpu.readPort(1) === 0x70,
+      r.ok ? `PORTB=${cpu.readPort(1)}` : JSON.stringify(r.errors));
   }
   // (bp-c) Họ least/fast/uintptr: biên dịch ok (ánh xạ theo độ rộng).
   {
@@ -9003,6 +9006,291 @@ void main(void) { while (1) { } }
       check('(bp-i) bit-field: báo lỗi rõ (chưa hỗ trợ)',
         !rBad.ok && rBad.errors.some((e) => e.message.includes('bit-field chưa hỗ trợ')),
         JSON.stringify(rBad.errors));
+    }
+  }
+
+  // (bp-j) long 32-bit (cx8 đợt 4, Điệp 01/12 'làm hết'): long/ulong,
+  // long long, hậu tố L/UL, literal tự lên long, int32_t, mảng/con trỏ/
+  // struct/tham số/trả về long, sizeof, switch, gán hợp, lỗi rõ cho
+  // float/double/short. PORTA chỉ có 6 bit nên byte 3 chỉ đọc & 0x3F —
+  // giá trị cần byte 3 >= 64 dùng kiểm tra sentinel (so sánh -> 0xA5).
+  {
+    const run = (src) => {
+      const { r, cpu } = runC(src, 300000);
+      return { r, cpu };
+    };
+    // Chạy "v = <expr>" với v là long toàn cục, đọc 4 byte ra cổng.
+    const out32 = (expr) => run(`long v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; v = ${expr}; PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+    const eq32 = (cpu, val) => {
+      const u = val >>> 0;
+      return cpu.readPort(1) === (u & 0xff) && cpu.readPort(2) === ((u >> 8) & 0xff)
+        && cpu.readPort(3) === ((u >> 16) & 0xff) && (cpu.readPort(0) & 0x3f) === ((u >> 24) & 0x3f);
+    };
+    // Chạy "if (<expr>) PORTB = 0xA5 else PORTB = 0x5A" (expr boolean).
+    const sent = (expr) => run(`long v;
+void main(void) { TRISB = 0; if (${expr}) PORTB = 0xA5; else PORTB = 0x5A; while (1) { } }
+`);
+    // Cộng/trừ, kể cả tràn qua ranh giới 16-bit và nhớ/mượn qua byte 0xFF.
+    {
+      const t1 = out32('70000 + 30000');
+      check('(bp-j) cộng long: 70000+30000=100000', t1.r.ok && eq32(t1.cpu, 100000), JSON.stringify(t1.r.errors));
+      const t2 = out32('0xFFFFFFFF + 1');
+      check('(bp-j) cộng long: 0xFFFFFFFF+1 tràn về 0', t2.r.ok && eq32(t2.cpu, 0), JSON.stringify(t2.r.errors));
+      const t3 = out32('100000 - 70000');
+      check('(bp-j) trừ long: 100000-70000=30000', t3.r.ok && eq32(t3.cpu, 30000), JSON.stringify(t3.r.errors));
+      const t4 = out32('0x10000 - 1');
+      check('(bp-j) trừ long: 0x10000-1=0xFFFF (mượn qua ranh giới 16-bit)', t4.r.ok && eq32(t4.cpu, 0xFFFF), JSON.stringify(t4.r.errors));
+      const t5 = out32('0x10000 - 0xFFFF');
+      check('(bp-j) trừ long: 0x10000-0xFFFF=1 (mượn qua byte trừ 0xFF)', t5.r.ok && eq32(t5.cpu, 1), JSON.stringify(t5.r.errors));
+      const t6 = out32('0xFFFFFFFF - 0xFFFFFFFE');
+      check('(bp-j) trừ long: 0xFFFFFFFF-0xFFFFFFFE=1', t6.r.ok && eq32(t6.cpu, 1), JSON.stringify(t6.r.errors));
+    }
+    // Nhân 32-bit (kiểm cả 4 byte).
+    {
+      const t1 = out32('1000 * 1000');
+      check('(bp-j) nhân long: 1000*1000=1000000', t1.r.ok && eq32(t1.cpu, 1000000), JSON.stringify(t1.r.errors));
+      const t2 = out32('12345 * 6789');
+      check('(bp-j) nhân long: 12345*6789=83810205', t2.r.ok && eq32(t2.cpu, 83810205), JSON.stringify(t2.r.errors));
+      const t3 = out32('65535 * 65535');
+      check('(bp-j) nhân long: 65535*65535=4294836225', t3.r.ok && eq32(t3.cpu, 4294836225), JSON.stringify(t3.r.errors));
+      const t4 = out32('-1000 * 1000');
+      check('(bp-j) nhân long có dấu: -1000*1000=-1000000', t4.r.ok && eq32(t4.cpu, -1000000), JSON.stringify(t4.r.errors));
+    }
+    // Chia/chia dư 32-bit, có dấu và không dấu, chia cho biến.
+    {
+      const t1 = out32('100000 / 7');
+      check('(bp-j) chia long: 100000/7=14285', t1.r.ok && eq32(t1.cpu, 14285), JSON.stringify(t1.r.errors));
+      const t2 = out32('100000 % 7');
+      check('(bp-j) chia dư long: 100000%7=5', t2.r.ok && eq32(t2.cpu, 5), JSON.stringify(t2.r.errors));
+      const t3 = out32('-100000 / 7');
+      check('(bp-j) chia long có dấu: -100000/7=-14285', t3.r.ok && eq32(t3.cpu, -14285), JSON.stringify(t3.r.errors));
+      const t4 = out32('-100000 % 7');
+      check('(bp-j) chia dư long có dấu: -100000%7=-5', t4.r.ok && eq32(t4.cpu, -5), JSON.stringify(t4.r.errors));
+      const t5 = out32('4000000000UL / 3');
+      check('(bp-j) chia ulong: 4000000000u/3=1333333333', t5.r.ok && eq32(t5.cpu, 1333333333), JSON.stringify(t5.r.errors));
+      const t6 = out32('4000000000UL % 3');
+      check('(bp-j) chia dư ulong: 4000000000u%3=1', t6.r.ok && eq32(t6.cpu, 1), JSON.stringify(t6.r.errors));
+      const t7 = run(`long a, b, v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; a = 100000; b = 7; v = a / b; PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+      check('(bp-j) chia long cho biến: 100000/7=14285', t7.r.ok && eq32(t7.cpu, 14285), JSON.stringify(t7.r.errors));
+      const t8 = run(`unsigned int a;
+long v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; a = 40000; v = a / 2; PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+      check('(bp-j) hồi quy chia không dấu 16-bit: 40000u/2=20000 (không phải 52768)', t8.r.ok && eq32(t8.cpu, 20000), JSON.stringify(t8.r.errors));
+    }
+    // Dịch bit 32-bit.
+    {
+      const t1 = out32('1L << 20');
+      check('(bp-j) dịch trái long: 1L<<20=1048576', t1.r.ok && eq32(t1.cpu, 1048576), JSON.stringify(t1.r.errors));
+      const t2 = out32('0x12345678 >> 8');
+      check('(bp-j) dịch phải long: 0x12345678>>8=0x123456', t2.r.ok && eq32(t2.cpu, 0x123456), JSON.stringify(t2.r.errors));
+      const t3 = out32('0x12345678 >> 16');
+      check('(bp-j) dịch phải long: 0x12345678>>16=0x1234', t3.r.ok && eq32(t3.cpu, 0x1234), JSON.stringify(t3.r.errors));
+      const t4 = sent('((1L << 31) == 0x80000000)');
+      check('(bp-j) dịch trái long: 1L<<31 có bit 31 (sentinel 0xA5)', t4.r.ok && t4.cpu.readPort(1) === 0xA5, JSON.stringify(t4.r.errors));
+      const t5 = run(`int n;
+long v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; n = 13; v = 1L << n; PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+      check('(bp-j) dịch trái long với số đếm biến: 1L<<13=8192', t5.r.ok && eq32(t5.cpu, 8192), JSON.stringify(t5.r.errors));
+      const t6 = out32('-65536 >> 8');
+      check('(bp-j) dịch phải số học: -65536>>8=-256', t6.r.ok && eq32(t6.cpu, -256), JSON.stringify(t6.r.errors));
+      const t7 = out32('0x80000000 >> 4');
+      check('(bp-j) dịch phải logic ulong: 0x80000000>>4=0x08000000', t7.r.ok && eq32(t7.cpu, 0x08000000), JSON.stringify(t7.r.errors));
+    }
+    // So sánh long (có dấu, không dấu, long với int).
+    {
+      const t1 = sent('70000 > 60000');
+      check('(bp-j) so sánh long: 70000>60000 đúng', t1.r.ok && t1.cpu.readPort(1) === 0xA5, JSON.stringify(t1.r.errors));
+      const t2 = sent('70000 < 60000');
+      check('(bp-j) so sánh long: 70000<60000 sai', t2.r.ok && t2.cpu.readPort(1) === 0x5A, JSON.stringify(t2.r.errors));
+      const t3 = run(`long a;
+void main(void) { TRISB = 0; a = 70000; if (a > 60000) PORTB = 0xA5; else PORTB = 0x5A; while (1) { } }
+`);
+      check('(bp-j) so sánh long với int: a=70000, a>60000 đúng', t3.r.ok && t3.cpu.readPort(1) === 0xA5, JSON.stringify(t3.r.errors));
+      const t4 = sent('(70000 == 70000)');
+      check('(bp-j) so sánh long: == đúng', t4.r.ok && t4.cpu.readPort(1) === 0xA5, JSON.stringify(t4.r.errors));
+      const t5 = sent('(70000 != 70000)');
+      check('(bp-j) so sánh long: != sai', t5.r.ok && t5.cpu.readPort(1) === 0x5A, JSON.stringify(t5.r.errors));
+      const t6 = sent('(4000000000UL > 3000000000UL)');
+      check('(bp-j) so sánh ulong: 4000000000u>3000000000u đúng', t6.r.ok && t6.cpu.readPort(1) === 0xA5, JSON.stringify(t6.r.errors));
+      const t7 = sent('(-1 < 1)');
+      check('(bp-j) so sánh long có dấu: -1<1 đúng', t7.r.ok && t7.cpu.readPort(1) === 0xA5, JSON.stringify(t7.r.errors));
+    }
+    // Chuyển đổi int <-> long, long -> char.
+    {
+      const t1 = out32('(long)(-5)');
+      check('(bp-j) chuyển đổi: (long)(-5)=0xFFFFFFFB', t1.r.ok && eq32(t1.cpu, -5), JSON.stringify(t1.r.errors));
+      const t2 = run(`long v;
+int y;
+void main(void) { TRISB = 0; TRISC = 0; v = 0x12345; y = v; PORTB = y; PORTC = y >> 8; while (1) { } }
+`);
+      check('(bp-j) chuyển đổi: long 0x12345 -> int = 0x2345', t2.r.ok && t2.cpu.readPort(1) === 0x45 && t2.cpu.readPort(2) === 0x23, JSON.stringify(t2.r.errors));
+      const t3 = run(`long v;
+char c;
+void main(void) { TRISB = 0; v = 0x12345; c = v; PORTB = c; while (1) { } }
+`);
+      check('(bp-j) chuyển đổi: long 0x12345 -> char = 0x45', t3.r.ok && t3.cpu.readPort(1) === 0x45, JSON.stringify(t3.r.errors));
+      const t4 = out32('(long)(unsigned int)60000');
+      check('(bp-j) chuyển đổi: (long)(unsigned int)60000=60000', t4.r.ok && eq32(t4.cpu, 60000), JSON.stringify(t4.r.errors));
+      const t5 = run(`long v;
+int y;
+void main(void) { TRISB = 0; TRISC = 0; v = -5; y = v; PORTB = y; PORTC = y >> 8; while (1) { } }
+`);
+      check('(bp-j) chuyển đổi: long -5 -> int = -5', t5.r.ok && t5.cpu.readPort(1) === 0xFB && t5.cpu.readPort(2) === 0xFF, JSON.stringify(t5.r.errors));
+    }
+    // Literal: hậu tố L/UL, tự lên long, long trong biểu thức với int.
+    {
+      const t1 = out32('100000L');
+      check('(bp-j) literal: 100000L', t1.r.ok && eq32(t1.cpu, 100000), JSON.stringify(t1.r.errors));
+      const t2 = out32('0x12345678UL');
+      check('(bp-j) literal: 0x12345678UL', t2.r.ok && eq32(t2.cpu, 0x12345678), JSON.stringify(t2.r.errors));
+      const t3 = out32('70000');
+      check('(bp-j) literal: 70000 không hậu tố tự lên long', t3.r.ok && eq32(t3.cpu, 70000), JSON.stringify(t3.r.errors));
+      const t4 = out32('100000L + 5');
+      check('(bp-j) literal: 100000L + 5 (long với int) = 100005', t4.r.ok && eq32(t4.cpu, 100005), JSON.stringify(t4.r.errors));
+      const t5 = out32('100000U');
+      check('(bp-j) literal: 100000U = 100000', t5.r.ok && eq32(t5.cpu, 100000), JSON.stringify(t5.r.errors));
+    }
+    // int32_t / uint32_t / intmax_t + typedef long.
+    {
+      const t1 = run(`int32_t a;
+uint32_t b;
+long v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; a = 70000; b = 4000000000UL; v = a + 30000; PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+      check('(bp-j) int32_t/uint32_t: a=70000, a+30000=100000', t1.r.ok && eq32(t1.cpu, 100000), JSON.stringify(t1.r.errors));
+      const t2 = run(`intmax_t cm;
+long v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; cm = -100000; v = cm; PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+      check('(bp-j) intmax_t: cm=-100000', t2.r.ok && eq32(t2.cpu, -100000), JSON.stringify(t2.r.errors));
+      const t3 = run(`typedef long mylong;
+mylong x;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; x = 100000; PORTB = x; PORTC = x >> 8; PORTD = x >> 16; PORTA = x >> 24; while (1) { } }
+`);
+      check('(bp-j) typedef long mylong: x=100000', t3.r.ok && eq32(t3.cpu, 100000), JSON.stringify(t3.r.errors));
+    }
+    // Mảng long.
+    {
+      const t1 = run(`long a[3] = {100000, 200000, 300000};
+long v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; v = a[1]; PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+      check('(bp-j) mảng long: a[1]=200000', t1.r.ok && eq32(t1.cpu, 200000), JSON.stringify(t1.r.errors));
+      const t2 = run(`long a[3] = {100000, 200000, 300000};
+long v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; a[1] = 123456; v = a[1]; PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+      check('(bp-j) mảng long: ghi a[1]=123456 rồi đọc lại', t2.r.ok && eq32(t2.cpu, 123456), JSON.stringify(t2.r.errors));
+      const t3 = run(`long a[3] = {100000, 200000, 300000};
+int i;
+long v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; i = 2; v = a[i]; PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+      check('(bp-j) mảng long: chỉ số biến a[2]=300000', t3.r.ok && eq32(t3.cpu, 300000), JSON.stringify(t3.r.errors));
+    }
+    // Con trỏ tới long.
+    {
+      const t1 = run(`long a[3] = {100000, 200000, 300000};
+long *p;
+long v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; p = &a[1]; *p = 123456; v = a[1]; PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+      check('(bp-j) con trỏ long: *p=123456 qua &a[1]', t1.r.ok && eq32(t1.cpu, 123456), JSON.stringify(t1.r.errors));
+      const t2 = run(`long a[3] = {100000, 200000, 300000};
+long *p;
+long v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; p = &a[1]; p++; v = *p; PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+      check('(bp-j) con trỏ long: p++ bước 4 byte, *p=a[2]=300000', t2.r.ok && eq32(t2.cpu, 300000), JSON.stringify(t2.r.errors));
+      const t3 = run(`long a[3] = {100000, 200000, 300000};
+long *p, *q;
+int d;
+void main(void) { TRISB = 0; p = &a[0]; q = &a[2]; d = q - p; PORTB = d; while (1) { } }
+`);
+      check('(bp-j) con trỏ long: q-p=2 (chia cho 4)', t3.r.ok && t3.cpu.readPort(1) === 2, JSON.stringify(t3.r.errors));
+    }
+    // Struct có trường long.
+    {
+      const t1 = run(`struct S { long v; int x; };
+struct S s = {100000, 7};
+long v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; v = s.v; PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+      check('(bp-j) struct trường long: s.v=100000 (khởi tạo)', t1.r.ok && eq32(t1.cpu, 100000), JSON.stringify(t1.r.errors));
+      const t2 = run(`struct S { long v; int x; };
+struct S s;
+long v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; s.v = 200000; s.x = 7; v = s.v; PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+      check('(bp-j) struct trường long: ghi s.v=200000', t2.r.ok && eq32(t2.cpu, 200000), JSON.stringify(t2.r.errors));
+    }
+    // Tham số + trả về long.
+    {
+      const t1 = run(`long addl(long a, long b) { return a + b; }
+long v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; v = addl(70000, 30000); PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+      check('(bp-j) hàm long: addl(70000,30000)=100000', t1.r.ok && eq32(t1.cpu, 100000), JSON.stringify(t1.r.errors));
+    }
+    // Gán hợp trên long.
+    {
+      const t1 = run(`long x;
+long v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; x = 100000; x += 50000; x -= 1; x++; x--; v = x; PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+      check('(bp-j) gán hợp long: +=50000 -=1 ++ -- => 149999', t1.r.ok && eq32(t1.cpu, 149999), JSON.stringify(t1.r.errors));
+      const t2 = run(`long x;
+long v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; x = 100000; x *= 2; x /= 3; v = x; PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+      check('(bp-j) gán hợp long: *=2 /=3 => 66666', t2.r.ok && eq32(t2.cpu, 66666), JSON.stringify(t2.r.errors));
+      const t3 = run(`long x;
+long v;
+void main(void) { TRISB = 0; TRISC = 0; TRISD = 0; TRISA = 0; x = 0x12345678; x <<= 4; v = x; PORTB = v; PORTC = v >> 8; PORTD = v >> 16; PORTA = v >> 24; while (1) { } }
+`);
+      check('(bp-j) gán hợp long: <<=4 => 0x23456780', t3.r.ok && eq32(t3.cpu, 0x23456780), JSON.stringify(t3.r.errors));
+    }
+    // sizeof long, ternary/comma với long, if với long, switch long.
+    {
+      const t1 = run(`long a[3];
+void main(void) { TRISB = 0; TRISD = 0; PORTB = sizeof(long); PORTD = sizeof(a); while (1) { } }
+`);
+      check('(bp-j) sizeof(long)=4, sizeof(long[3])=12', t1.r.ok && t1.cpu.readPort(1) === 4 && t1.cpu.readPort(3) === 12, JSON.stringify(t1.r.errors));
+      const t2 = out32('(1 ? 100000L : 200000L)');
+      check('(bp-j) ternary với long: (1?100000L:200000L)=100000', t2.r.ok && eq32(t2.cpu, 100000), JSON.stringify(t2.r.errors));
+      const t3 = out32('(0, 70000)');
+      check('(bp-j) toán tử phẩy với long: (0,70000)=70000', t3.r.ok && eq32(t3.cpu, 70000), JSON.stringify(t3.r.errors));
+      const t4 = sent('(v)');
+      check('(bp-j) if với long: v chưa gán (0) là sai', t4.r.ok && t4.cpu.readPort(1) === 0x5A, JSON.stringify(t4.r.errors));
+      const t5 = run(`long v;
+void main(void) { TRISB = 0; v = 100000; switch (v) { case 100000: PORTB = 0xA5; break; default: PORTB = 0x5A; break; } while (1) { } }
+`);
+      check('(bp-j) switch long: case 100000 trúng', t5.r.ok && t5.cpu.readPort(1) === 0xA5, JSON.stringify(t5.r.errors));
+      const t6 = run(`long v;
+void main(void) { TRISB = 0; v = 99999; switch (v) { case 100000: PORTB = 0xA5; break; default: PORTB = 0x5A; break; } while (1) { } }
+`);
+      check('(bp-j) switch long: v=99999 rơi default', t6.r.ok && t6.cpu.readPort(1) === 0x5A, JSON.stringify(t6.r.errors));
+    }
+    // Lỗi rõ: float/double/short vẫn chưa hỗ trợ.
+    {
+      const r1 = compileC(`float x;
+void main(void) { while (1) { } }
+`);
+      check('(bp-j) float vẫn lỗi rõ', !r1.ok && r1.errors.some((e) => e.message.includes('float')), JSON.stringify(r1.errors));
+      const r2 = compileC(`double y;
+void main(void) { while (1) { } }
+`);
+      check('(bp-j) double vẫn lỗi rõ', !r2.ok && r2.errors.some((e) => e.message.includes('double')), JSON.stringify(r2.errors));
+      const r3 = compileC(`short z;
+void main(void) { while (1) { } }
+`);
+      check('(bp-j) short vẫn lỗi rõ', !r3.ok && r3.errors.some((e) => e.message.includes('short')), JSON.stringify(r3.errors));
     }
   }
 }

@@ -161,13 +161,14 @@ const TYPE_KEYWORDS = new Set([
   'void', 'char', 'unsigned', 'int', 'signed', 'short', 'long', 'float', 'double',
 ]);
 const QUALIFIERS = new Set(['const', 'static', 'volatile']);
-const UNSUPPORTED_TYPES = new Set(['short', 'long', 'float', 'double']);
+const UNSUPPORTED_TYPES = new Set(['short', 'float', 'double']);
 
 // Kiểu số nguyên độ rộng cố định của <stdint.h> (XC8) + kiểu chuẩn của
 // <stdbool.h>/<stddef.h>: ánh xạ về kiểu nội bộ sẵn có ('char' 8-bit có
 // dấu, 'uchar' 8-bit không dấu, 'int' 16-bit có dấu, 'uint' 16-bit không
-// dấu). Nhận cả khi không có #include tương ứng (theo cách compiler này
-// vẫn nhận sẵn tên thanh ghi/bit của <xc.h>).
+// dấu, 'long' 32-bit có dấu, 'ulong' 32-bit không dấu). Nhận cả khi không
+// có #include tương ứng (theo cách compiler này vẫn nhận sẵn tên thanh
+// ghi/bit của <xc.h>).
 // - int_least*_t / int_fast*_t: ánh xạ theo đúng độ rộng (đơn giản hoá:
 //   XC8 thật định nghĩa int_fast8_t là int 16-bit vì truy cập 8-bit chậm
 //   hơn trên PIC, nhưng ở đây giữ đúng độ rộng để sizeof/kiểu không gây
@@ -175,27 +176,24 @@ const UNSUPPORTED_TYPES = new Set(['short', 'long', 'float', 'double']);
 // - intptr_t/uintptr_t: con trỏ của cx8 là 16-bit nên ánh xạ về int/uint.
 // - bool/_Bool (stdbool.h): XC8 định nghĩa _Bool là 1 byte -> 'uchar'.
 // - size_t (stddef.h): XC8 trên PIC16 định nghĩa là unsigned int -> 'uint'.
-// - Kiểu 32-bit (int32_t/uint32_t, *32_t, intmax_t/uintmax_t): cx8 chưa
-//   có kiểu 32-bit (long chưa hỗ trợ) nên báo lỗi rõ ràng, KHÔNG ánh xạ
-//   lén về 16-bit (sai lặng giá trị).
+// - Kiểu 32-bit (int32_t/uint32_t, *32_t, intmax_t/uintmax_t): ánh xạ về
+//   'long'/'ulong' (long trên PIC16 là 32-bit, như XC8 thật).
 const TYPE_ALIASES = new Map([
   ['int8_t', 'char'], ['uint8_t', 'uchar'],
   ['int16_t', 'int'], ['uint16_t', 'uint'],
+  ['int32_t', 'long'], ['uint32_t', 'ulong'],
   ['int_least8_t', 'char'], ['uint_least8_t', 'uchar'],
   ['int_least16_t', 'int'], ['uint_least16_t', 'uint'],
+  ['int_least32_t', 'long'], ['uint_least32_t', 'ulong'],
   ['int_fast8_t', 'char'], ['uint_fast8_t', 'uchar'],
   ['int_fast16_t', 'int'], ['uint_fast16_t', 'uint'],
+  ['int_fast32_t', 'long'], ['uint_fast32_t', 'ulong'],
+  ['intmax_t', 'long'], ['uintmax_t', 'ulong'],
   ['intptr_t', 'int'], ['uintptr_t', 'uint'],
   ['bool', 'uchar'], ['_Bool', 'uchar'], ['size_t', 'uint'],
   // __bit (XC8): biến 1 bit; cx8 lưu như 1 byte, giá trị 0/1 (không lấy
   // được địa chỉ như XC8 thật — dùng & trên __bit sẽ cho địa chỉ byte chứa).
   ['__bit', 'uchar'],
-]);
-const STDINT_32BIT = new Set([
-  'int32_t', 'uint32_t',
-  'int_least32_t', 'uint_least32_t',
-  'int_fast32_t', 'uint_fast32_t',
-  'intmax_t', 'uintmax_t',
 ]);
 
 // Hằng chuẩn của C (là macro trong C thật, ở đây nhận sẵn như hằng số):
@@ -804,14 +802,16 @@ export function tokenizeC(code) {
       const rest = code.slice(i);
       let m = rest.match(/^0[xX][0-9a-fA-F]+[uUlL]*/);
       if (m) {
-        tokens.push({ type: 'num', value: parseInt(m[0].replace(/[uUlL]+$/, ''), 16), raw: m[0], isFloat: false, line: startLine });
+        const suffix = (m[0].match(/[uUlL]+$/) || [''])[0];
+        tokens.push({ type: 'num', value: parseInt(m[0].replace(/[uUlL]+$/, ''), 16), raw: m[0], isFloat: false, isHex: true, isLong: /l/i.test(suffix), isUnsigned: /u/i.test(suffix), line: startLine });
         i += m[0].length;
         continue;
       }
       m = rest.match(/^0[bB][01]+[uUlL]*/);
       if (m) {
+        const suffix = (m[0].match(/[uUlL]+$/) || [''])[0];
         const digits = m[0].replace(/[uUlL]+$/, '').slice(2);
-        tokens.push({ type: 'num', value: parseInt(digits, 2), raw: m[0], isFloat: false, line: startLine });
+        tokens.push({ type: 'num', value: parseInt(digits, 2), raw: m[0], isFloat: false, isBinary: true, isLong: /l/i.test(suffix), isUnsigned: /u/i.test(suffix), line: startLine });
         i += m[0].length;
         continue;
       }
@@ -820,6 +820,7 @@ export function tokenizeC(code) {
         const raw = m[0];
         const clean = raw.replace(/[uUlLfF]+$/, '');
         const isFloat = /[.eE]/.test(clean) || /[fF]$/.test(raw);
+        const suffix = (raw.match(/[uUlLfF]+$/) || [''])[0];
         let value;
         if (/^0[0-9]+$/.test(clean) && !/[.eE]/.test(clean)) {
           // Số bát phân (0..); chứa 8/9 thì đọc như thập phân cho đỡ gắt
@@ -830,7 +831,7 @@ export function tokenizeC(code) {
         if (Number.isNaN(value)) {
           errors.push({ line: startLine, message: `số không hợp lệ "${raw}"` });
         } else {
-          tokens.push({ type: 'num', value, raw, isFloat, line: startLine });
+          tokens.push({ type: 'num', value, raw, isFloat, isOctal: /^0[0-9]+$/.test(clean) && !/[.eE]/.test(clean), isLong: /l/i.test(suffix), isUnsigned: /u/i.test(suffix), line: startLine });
         }
         i += raw.length;
         continue;
@@ -931,6 +932,26 @@ export function tokenizeC(code) {
 
 // Tính giá trị biểu thức hằng từ node AST (dùng cho kích thước mảng và
 // giá trị case). Trả số nguyên, hoặc null nếu không phải hằng số.
+// Kiểu của literal số theo luật C (int 16-bit, long 32-bit trên PIC16):
+// - hậu tố L -> long, UL/LU -> ulong, U -> uint (vừa 16-bit) hoặc ulong.
+// - không hậu tố: thập phân -> int (vừa 32767), rồi long, rồi ulong;
+//   hex/bát phân/nhị phân -> int, uint, long, rồi ulong.
+// (XC8 thật cũng vậy, với long = 32-bit trên PIC16; long long cũng 32-bit.)
+function numLiteralType(t) {
+  const v = t.value;
+  if (t.isLong) return t.isUnsigned ? 'ulong' : 'long';
+  if (t.isUnsigned) return v <= 0xffff ? 'uint' : 'ulong';
+  if (t.isHex || t.isOctal || t.isBinary) {
+    if (v <= 0x7fff) return 'int';
+    if (v <= 0xffff) return 'uint';
+    if (v <= 0x7fffffff) return 'long';
+    return 'ulong';
+  }
+  if (v <= 0x7fff) return 'int';
+  if (v <= 0x7fffffff) return 'long';
+  return 'ulong';
+}
+
 function evalConstExpr(node, structs = new Map()) {
   if (!node) return null;
   switch (node.kind) {
@@ -958,7 +979,12 @@ function evalConstExpr(node, structs = new Map()) {
         case '/': return b === 0 ? null : Math.trunc(a / b);
         case '%': return b === 0 ? null : a % b;
         case '<<': return a << b;
-        case '>>': return a >> b;
+        // >> : a >= 0 thì dịch logic (đúng cho hằng unsigned long, vd
+        // 0xFFFFFFFF >> 8 = 0xFFFFFF); a < 0 thì dịch số học như C.
+        // Lưu ý: tính hằng ở đây theo ngữ nghĩa 32-bit (phép dịch của JS
+        // cũng 32-bit); giá trị vượt 32-bit không dùng được làm case /
+        // kích thước mảng nên không ảnh hưởng.
+        case '>>': return a >= 0 ? (a >>> b) : (a >> b);
         case '<': return a < b ? 1 : 0;
         case '>': return a > b ? 1 : 0;
         case '<=': return a <= b ? 1 : 0;
@@ -977,7 +1003,7 @@ function evalConstExpr(node, structs = new Map()) {
       // Chỉ tính được sizeof(kiểu) ở đây (không có thông tin biến/mảng).
       if (node.sizeofType) {
         if (node.pointer) return 2;
-        const w = { void: 1, char: 1, uchar: 1, int: 2, uint: 2 }[node.sizeofType];
+        const w = { void: 1, char: 1, uchar: 1, int: 2, uint: 2, long: 4, ulong: 4 }[node.sizeofType];
         if (w !== undefined) return node.arraySize ? w * node.arraySize : w;
         // sizeof(struct/union): tra bảng struct (vd sizeof(struct Point)).
         if (typeof node.sizeofType === 'string'
@@ -1092,7 +1118,7 @@ class Parser {
     return (tok.type === 'keyword'
       && (TYPE_KEYWORDS.has(tok.value) || QUALIFIERS.has(tok.value)
         || tok.value === 'enum' || tok.value === 'struct' || tok.value === 'union'))
-      || (tok.type === 'ident' && (TYPE_ALIASES.has(tok.value) || STDINT_32BIT.has(tok.value) || this.typedefs.has(tok.value)));
+      || (tok.type === 'ident' && (TYPE_ALIASES.has(tok.value) || this.typedefs.has(tok.value)));
   }
 
   // --- Chương trình ---
@@ -1205,6 +1231,7 @@ class Parser {
     if (mtype === 'char' || mtype === 'uchar') return 1;
     if (mtype === 'void') return 1;
     if (mtype === 'int' || mtype === 'uint') return 2;
+    if (mtype === 'long' || mtype === 'ulong') return 4;
     if (typeof mtype === 'string' && (mtype.startsWith('struct:') || mtype.startsWith('union:'))) {
       const tag = mtype.slice(mtype.indexOf(':') + 1);
       if (tag === selfTag) {
@@ -1219,7 +1246,7 @@ class Parser {
 
   memberElemSigned(mtype, pointer) {
     if (pointer > 0) return false;
-    if (mtype === 'uchar' || mtype === 'uint') return false;
+    if (mtype === 'uchar' || mtype === 'uint' || mtype === 'ulong') return false;
     if (typeof mtype === 'string' && (mtype.startsWith('struct:') || mtype.startsWith('union:'))) return false;
     return true;
   }
@@ -1233,6 +1260,7 @@ class Parser {
     let unsigned = false;
     let base = null;
     let aliasType = null;
+    let longCount = 0; // số lần gặp từ khoá 'long' (long / long long)
     while (true) {
       const t = this.peek();
       if (t.type === 'keyword' && QUALIFIERS.has(t.value)) {
@@ -1241,7 +1269,7 @@ class Parser {
         continue;
       }
       if (t.type === 'keyword' && t.value === 'enum') {
-        if (unsigned || base || aliasType) {
+        if (unsigned || base || aliasType || longCount > 0) {
           throw this.err(t, 'enum không dùng chung với unsigned/signed hay kiểu khác');
         }
         this.next(); // enum
@@ -1271,14 +1299,14 @@ class Parser {
         break;
       }
       if (t.type === 'keyword' && (t.value === 'struct' || t.value === 'union')) {
-        if (unsigned || base || aliasType) {
+        if (unsigned || base || aliasType || longCount > 0) {
           throw this.err(t, `${t.value} không dùng chung với unsigned/signed hay kiểu khác`);
         }
         aliasType = this.parseStructSpec(t.value === 'union');
         break;
       }
       if (t.type === 'ident' && this.typedefs.has(t.value)) {
-        if (unsigned || base || aliasType) {
+        if (unsigned || base || aliasType || longCount > 0) {
           throw this.err(t, `kiểu "${t.value}" không dùng chung với unsigned/signed hay kiểu khác`);
         }
         const td = this.typedefs.get(t.value);
@@ -1287,12 +1315,9 @@ class Parser {
         this.next();
         break;
       }
-      if (t.type === 'ident' && (TYPE_ALIASES.has(t.value) || STDINT_32BIT.has(t.value))) {
+      if (t.type === 'ident' && TYPE_ALIASES.has(t.value)) {
         if (unsigned || base || aliasType) {
           throw this.err(t, `kiểu "${t.value}" không dùng chung với unsigned/signed hay kiểu khác`);
-        }
-        if (STDINT_32BIT.has(t.value)) {
-          throw this.err(t, `kiểu 32-bit chưa hỗ trợ ("${t.value}") — cx8 chỉ có số 8-bit và 16-bit`);
         }
         aliasType = TYPE_ALIASES.get(t.value);
         this.next();
@@ -1302,16 +1327,25 @@ class Parser {
       const v = t.value;
       if (v === 'unsigned') { unsigned = true; this.next(); continue; }
       if (v === 'signed') { this.next(); continue; }
+      // long / long long: 32-bit (XC8 trên PIC16 định nghĩa long long cũng
+      // là 32-bit, như long — không phải 64-bit như trên máy tính).
+      if (v === 'long') { longCount++; this.next(); continue; }
       if (v === 'void' || v === 'char' || v === 'int') { base = v; this.next(); continue; }
       if (UNSUPPORTED_TYPES.has(v)) {
-        throw this.err(t, `kiểu short/long/float chưa hỗ trợ (gặp "${v}")`);
+        throw this.err(t, `kiểu short/float chưa hỗ trợ (gặp "${v}")`);
       }
       break;
     }
     if (aliasType) return aliasType;
-    if (!base && !unsigned) {
+    if (!base && !unsigned && longCount === 0) {
       const t = this.peek();
       throw this.err(t, `kiểu dữ liệu không hiểu${t.type !== 'eof' ? ` "${t.value}"` : ''}`);
+    }
+    if (longCount > 0) {
+      if (base === 'char' || base === 'void') {
+        throw this.err(this.peek(), 'long không dùng chung với char/void');
+      }
+      return unsigned ? 'ulong' : 'long';
     }
     if (base === 'void') return 'void';
     if (base === 'char') return unsigned ? 'uchar' : 'char';
@@ -1973,7 +2007,7 @@ class Parser {
     if (t.type === 'num') {
       this.next();
       if (t.isFloat) throw this.err(t, 'số thực chưa hỗ trợ');
-      return { kind: 'num', value: t.value, type: 'int', line: t.line };
+      return { kind: 'num', value: t.value, type: numLiteralType(t), line: t.line };
     }
     if (t.type === 'char') {
       this.next();

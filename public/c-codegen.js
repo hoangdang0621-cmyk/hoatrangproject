@@ -151,11 +151,20 @@ const USER_BANKS = [           // bank GPR cho biến người dùng
 ];
 
 // Slot trợ giúp runtime (bank 0, sau pool tạm): tên -> {addr, size}
+//   0x50-0x64: bộ 16-bit cũ (__C_MA..__C_D2).
+//   0x65-0x74: bộ 32-bit mới — __C_EA/EB/ER (toán hạng + kết quả chung cho
+//     cả nhân và chia 32-bit, vì 2 phép không bao giờ chạy lồng nhau) và
+//     __C_EQ (thương của chia 32-bit). 0x65-0x6F là GPR bank 0, 0x70-0x74
+//     là RAM chung mọi bank (pic16.js mirror 0x70-0x7F, bankOf() trả -1
+//     nên ensureBank không chèn BANKSEL) — đều an toàn cho slot cố định.
+//   Bộ đếm vòng lặp tái dùng __C_MC (nhân) / __C_DC (chia), cờ dấu tái
+//   dùng __C_SG như bản 16-bit.
 const HELPER_SLOTS = [
   ['__C_MA', 0x50, 2], ['__C_MB', 0x52, 2], ['__C_MR', 0x54, 2], ['__C_MC', 0x56, 1],
   ['__C_DA', 0x57, 2], ['__C_DB', 0x59, 2], ['__C_DQ', 0x5B, 2], ['__C_DR', 0x5D, 2], ['__C_DC', 0x5F, 1],
   ['__C_SH', 0x60, 1], ['__C_SG', 0x61, 1],
   ['__C_D0', 0x62, 1], ['__C_D1', 0x63, 1], ['__C_D2', 0x64, 1],
+  ['__C_EA', 0x65, 4], ['__C_EB', 0x69, 4], ['__C_ER', 0x6D, 4], ['__C_EQ', 0x71, 4],
 ];
 const HELPER = {};
 for (const [name, addr, size] of HELPER_SLOTS) HELPER[name] = { name, addr, size };
@@ -266,7 +275,7 @@ function evalConst(node) {
       // Chỉ tính được sizeof(kiểu) ở đây (không có thông tin biến/mảng).
       if (node.sizeofType) {
         if (node.pointer) return 2;
-        const w = { void: 1, char: 1, uchar: 1, int: 2, uint: 2 }[node.sizeofType];
+        const w = { void: 1, char: 1, uchar: 1, int: 2, uint: 2, long: 4, ulong: 4 }[node.sizeofType];
         return w !== undefined ? w : null;
       }
       return null;
@@ -293,7 +302,10 @@ function evalConst(node) {
         case '/': return b === 0 ? null : Math.trunc(a / b);
         case '%': return b === 0 ? null : a % b;
         case '<<': return a << b;
-        case '>>': return a >> b;
+        // >> : a >= 0 thì dịch logic (đúng cho hằng unsigned long, vd
+        // 0xFFFFFFFF >> 8); a < 0 thì dịch số học như C. Ngữ nghĩa tính
+        // hằng là 32-bit (như kiểu long đích); xem evalConstExpr.
+        case '>>': return a >= 0 ? (a >>> b) : (a >> b);
         case '<': return a < b ? 1 : 0;
         case '>': return a > b ? 1 : 0;
         case '<=': return a <= b ? 1 : 0;
@@ -341,15 +353,18 @@ class Codegen {
     this.strLiterals = new Map(); // chuỗi literal dùng làm giá trị -> {addr, sym}
     this.usedMul = false;
     this.usedDiv = false;
+    this.usedMul32 = false;
+    this.usedDiv32 = false;
     this.allocBankIdx = 0;      // con trỏ cấp phát biến người dùng
     this.allocAddr = USER_BANKS[0][0];
     this.structs = ast.structs || new Map(); // bảng struct/union (tag -> {members, size})
   }
 
-  // Độ rộng (byte) của 1 kiểu: char/uchar = 1, int/uint = 2, con trỏ = 2,
-  // struct/union = kích thước đã đăng ký trong bảng struct.
+  // Độ rộng (byte) của 1 kiểu: char/uchar = 1, int/uint = 2, long/ulong
+  // = 4, con trỏ = 2, struct/union = kích thước đã đăng ký trong bảng struct.
   typeWidth(t) {
     if (t === 'char' || t === 'uchar') return 1;
+    if (t === 'long' || t === 'ulong') return 4;
     if (typeof t === 'string' && (t.startsWith('struct:') || t.startsWith('union:'))) {
       const info = this.structs.get(t.slice(t.indexOf(':') + 1));
       return info ? info.size : 2;
@@ -358,7 +373,7 @@ class Codegen {
   }
   typeSigned(t) {
     if (typeof t === 'string' && (t.startsWith('struct:') || t.startsWith('union:'))) return false;
-    return !(t === 'uchar' || t === 'uint');
+    return !(t === 'uchar' || t === 'uint' || t === 'ulong');
   }
 
   // Tính địa chỉ của 1 thành viên struct: trả {baseExpr, offsetExpr, field,
@@ -1151,7 +1166,9 @@ class Codegen {
     this.emitLabel(ld, line);
   }
 
-  // Đảo dấu 1 biến tạm tại chỗ (16-bit: bù 1 + cộng 1; 8-bit: COMF + INCF).
+  // Đảo dấu 1 biến tạm tại chỗ (bù 1 + cộng 1, lan truyền mượn qua mọi
+  // byte: 8-bit COMF + INCF; rộng hơn thì COMF hết rồi INCF byte thấp,
+  // byte nào tràn về 0 (Z=1) thì INCF byte kế tiếp).
   negateTemp(t, line) {
     if (t.width === 1) {
       this.ensureBank(t.addr, t.sym, line);
@@ -1159,15 +1176,17 @@ class Codegen {
       this.emit(`INCF ${t.sym}, F`, line);
       return;
     }
-    this.ensureBank(t.addr, t.sym, line);
-    this.emit(`COMF ${t.sym}, F`, line);
-    this.ensureBank(t.addr + 1, t.sym, line);
-    this.emit(`COMF ${t.sym}+1, F`, line);
+    for (let i = 0; i < t.width; i++) {
+      this.ensureBank(t.addr + i, t.sym, line);
+      this.emit(`COMF ${this.ref(t.sym, i)}, F`, line);
+    }
     this.ensureBank(t.addr, t.sym, line);
     this.emit(`INCF ${t.sym}, F`, line);
-    this.ensureBank(t.addr + 1, t.sym, line);
-    this.emit(`BTFSC STATUS, Z`, line);
-    this.emit(`INCF ${t.sym}+1, F`, line);
+    for (let i = 1; i < t.width; i++) {
+      this.ensureBank(t.addr + i, t.sym, line);
+      this.emit('BTFSC STATUS, Z', line);
+      this.emit(`INCF ${this.ref(t.sym, i)}, F`, line);
+    }
   }
 
   // =========================================================================
@@ -1428,7 +1447,7 @@ class Codegen {
       const r = this.allocTemp(want);
       r.signed = false;
       this.emitClrf(r.addr, r.sym, 0, line);
-      if (want === 2) this.emitClrf(r.addr, r.sym, 1, line);
+      for (let i = 1; i < want; i++) this.emitClrf(r.addr, r.sym, i, line);
       const ld = this.newLabel();
       this.ensureBank(lv.regAddr, lv.reg, line);
       this.emit(`BTFSS ${lv.reg}, ${lv.bit}`, line);
@@ -1452,7 +1471,7 @@ class Codegen {
         this.ensureBank(r.addr, r.sym, line);
         this.emit(`RRF ${r.sym}, F`, line);
       }
-      if (want === 2) this.emitClrf(r.addr, r.sym, 1, line);
+      for (let i = 1; i < want; i++) this.emitClrf(r.addr, r.sym, i, line);
       return r;
     }
     // deref (*p): đọc n byte của phần tử qua INDF. Kết quả r cấp phát
@@ -1513,9 +1532,9 @@ class Codegen {
       const lclear = this.newLabel();
       const ldone = this.newLabel();
       this.emitMovfW(v.addr, v.sym, 0, line);
-      if (v.width === 2) {
-        this.ensureBank(v.addr + 1, v.sym, line);
-        this.emit(`IORWF ${v.sym}+1, W`, line);
+      for (let i = 1; i < v.width; i++) {
+        this.ensureBank(v.addr + i, v.sym, line);
+        this.emit(`IORWF ${this.ref(v.sym, i)}, W`, line);
       }
       this.emit('BTFSC STATUS, Z', line);
       this.emit(`GOTO ${lclear}`, line);
@@ -1605,7 +1624,12 @@ class Codegen {
     });
     if (!node) return plain(1, false);
     switch (node.kind) {
-      case 'num': return plain(node.type === 'char' ? 1 : 2, true);
+      case 'num': {
+        // Kiểu literal theo numLiteralType (frontend): char -> 1 byte,
+        // long/ulong -> 4 byte, còn lại 2 byte. ulong/uint không dấu.
+        const w = node.type === 'char' ? 1 : (node.type === 'long' || node.type === 'ulong' ? 4 : 2);
+        return plain(w, node.type !== 'uint' && node.type !== 'ulong');
+      }
       case 'str': return ptr(1, false); // chuỗi literal decay thành char*
       case 'ident': {
         const v = this.lookupVar(node.name, node.line);
@@ -1780,7 +1804,7 @@ class Codegen {
     if (!node || node.kind !== 'sizeof') return null;
     if (node.sizeofType) {
       if (node.pointer) return 2;
-      const w = { void: 1, char: 1, uchar: 1, int: 2, uint: 2 }[node.sizeofType];
+      const w = { void: 1, char: 1, uchar: 1, int: 2, uint: 2, long: 4, ulong: 4 }[node.sizeofType];
       if (w !== undefined) {
         // sizeof(kiểu mảng qua typedef): vd typedef int Arr[10]; sizeof(Arr)
         return node.arraySize ? w * node.arraySize : w;
@@ -1831,10 +1855,13 @@ class Codegen {
     switch (node.kind) {
       case 'num': {
         const r = this.allocTemp(want);
-        r.signed = true;
-        const v = node.value & 0xffff;
-        this.setByte(r.addr, r.sym, 0, v & 0xff, line);
-        if (want === 2) this.setByte(r.addr, r.sym, 1, (v >> 8) & 0xff, line);
+        r.signed = node.type !== 'uint' && node.type !== 'ulong';
+        const v = node.value;
+        // Nạp từng byte (chia 256^k, lấy dư — đúng cả với số âm (bù 2)
+        // và số > 32-bit? không: literal long tối đa 0xFFFFFFFF).
+        for (let i = 0; i < want; i++) {
+          this.setByte(r.addr, r.sym, i, Math.floor(v / (256 ** i)) % 256, line);
+        }
         return r;
       }
       case 'sizeof': {
@@ -1843,8 +1870,9 @@ class Codegen {
         if (sz === null) { this.err(line, 'không tính được sizeof'); return this.dummyTemp(want); }
         const r = this.allocTemp(want);
         r.signed = false;
-        this.setByte(r.addr, r.sym, 0, sz & 0xff, line);
-        if (want === 2) this.setByte(r.addr, r.sym, 1, (sz >> 8) & 0xff, line);
+        for (let i = 0; i < want; i++) {
+          this.setByte(r.addr, r.sym, i, Math.floor(sz / (256 ** i)) % 256, line);
+        }
         return r;
       }
       case 'str': {
@@ -1935,8 +1963,7 @@ class Codegen {
         if (['&&', '||', '<', '>', '<=', '>=', '==', '!='].includes(node.op)) {
           const r = this.allocTemp(want);
           r.signed = false;
-          this.emitClrf(r.addr, r.sym, 0, line);
-          if (want === 2) this.emitClrf(r.addr, r.sym, 1, line);
+          for (let i = 0; i < want; i++) this.emitClrf(r.addr, r.sym, i, line);
           const lset = this.newLabel();
           const lend = this.newLabel();
           this.genCond(node, lset, lend);
@@ -1955,20 +1982,34 @@ class Codegen {
         if ((node.op === '+' || node.op === '-') && (lt.isPointer || rt.isPointer)) {
           if (lt.isPointer && rt.isPointer) {
             if (node.op === '-') {
-              // p - q: trừ 16-bit rồi chia cho elemWidth (dịch phải số học).
+              // p - q: trừ 16-bit rồi chia cho elemWidth. elemWidth là lũy
+              // thừa của 2 (1/2/4) thì dịch phải số học; còn lại (phần tử
+              // struct rộng 3/5/6 byte...) thì chia thật bằng __C_DIV16.
               const a = this.genExpr(node.left, 2, true);
               const b = this.genExpr(node.right, 2, true);
               this.computeBinary('-', a, b, line);
               this.freeTemp(b.width);
-              if (lt.elemWidth === 2) {
-                this.emit('BCF STATUS, C', line);
-                this.ensureBank(a.addr + 1, a.sym, line);
-                this.emit(`BTFSC ${a.sym}+1, 7`, line);
-                this.emit('BSF STATUS, C', line);
-                this.ensureBank(a.addr + 1, a.sym, line);
-                this.emit(`RRF ${a.sym}+1, F`, line);
-                this.ensureBank(a.addr, a.sym, line);
-                this.emit(`RRF ${a.sym}, F`, line);
+              const ew = lt.elemWidth || 1;
+              if (ew === 2 || ew === 4) {
+                const shifts = ew === 2 ? 1 : 2;
+                for (let s = 0; s < shifts; s++) {
+                  this.emit('BCF STATUS, C', line);
+                  this.ensureBank(a.addr + 1, a.sym, line);
+                  this.emit(`BTFSC ${a.sym}+1, 7`, line);
+                  this.emit('BSF STATUS, C', line);
+                  this.ensureBank(a.addr + 1, a.sym, line);
+                  this.emit(`RRF ${a.sym}+1, F`, line);
+                  this.ensureBank(a.addr, a.sym, line);
+                  this.emit(`RRF ${a.sym}, F`, line);
+                }
+              } else if (ew !== 1) {
+                const k = this.allocTemp(2);
+                k.signed = true;
+                this.setByte(k.addr, k.sym, 0, ew & 0xff, line);
+                this.setByte(k.addr, k.sym, 1, (ew >> 8) & 0xff, line);
+                a.signed = true;
+                this.computeBinary('/', a, k, line);
+                this.freeTemp(k.width);
               }
               a.signed = true;
               this.adjustTempWidth(a, want, line);
@@ -1981,13 +2022,24 @@ class Codegen {
             const elemW = (ptrIsLeft ? lt : rt).elemWidth || 1;
             const a = this.genExpr(ptrIsLeft ? node.left : node.right, 2, true);
             const b = this.genExpr(ptrIsLeft ? node.right : node.left, 2, true);
-            if (elemW === 2) {
-              // b <<= 1 (phần tử int rộng 2 byte)
-              this.emit('BCF STATUS, C', line);
-              this.ensureBank(b.addr, b.sym, line);
-              this.emit(`RLF ${b.sym}, F`, line);
-              this.ensureBank(b.addr + 1, b.sym, line);
-              this.emit(`RLF ${b.sym}+1, F`, line);
+            if (elemW === 2 || elemW === 4) {
+              // b *= elemW (dịch trái 1 hoặc 2 bit)
+              const shifts = elemW === 2 ? 1 : 2;
+              for (let s = 0; s < shifts; s++) {
+                this.emit('BCF STATUS, C', line);
+                this.ensureBank(b.addr, b.sym, line);
+                this.emit(`RLF ${b.sym}, F`, line);
+                this.ensureBank(b.addr + 1, b.sym, line);
+                this.emit(`RLF ${b.sym}+1, F`, line);
+              }
+            } else if (elemW !== 1) {
+              // Phần tử struct rộng 3/5/6 byte...: nhân thật bằng __C_MUL16.
+              const k = this.allocTemp(2);
+              k.signed = false;
+              this.setByte(k.addr, k.sym, 0, elemW & 0xff, line);
+              this.setByte(k.addr, k.sym, 1, (elemW >> 8) & 0xff, line);
+              this.computeBinary('*', b, k, line);
+              this.freeTemp(k.width);
             }
             this.computeBinary(node.op, a, b, line);
             this.freeTemp(b.width);
@@ -1998,8 +2050,12 @@ class Codegen {
           // n - p vô nghĩa: rơi xuống đường số học thường.
         }
         let cw = want;
-        if (node.op === '/' || node.op === '%') cw = 2;
-        else if (node.op === '>>') cw = Math.max(want, this.naturalWidth(node.left));
+        // Chia/mod: tính ở độ rộng lớn nhất giữa đích và 2 toán hạng
+        // (tối thiểu 16-bit theo thăng cấp C) — vd `int x = 100000L / 7`
+        // phải chia 32-bit rồi mới cắt về int, chia 16-bit sẽ sai.
+        if (node.op === '/' || node.op === '%') {
+          cw = Math.max(want, 2, this.naturalWidth(node.left), this.naturalWidth(node.right));
+        } else if (node.op === '>>') cw = Math.max(want, this.naturalWidth(node.left));
         const a = this.genExpr(node.left, cw, true);
         const b = this.genExpr(node.right, cw, true);
         a.signed = this.signedOf(node.left);
@@ -2025,8 +2081,7 @@ class Codegen {
             this.freeTemp(p0.width);
             const r0 = this.allocTemp(want);
             r0.signed = false;
-            this.emitClrf(r0.addr, r0.sym, 0, line);
-            if (want === 2) this.emitClrf(r0.addr, r0.sym, 1, line);
+            for (let i = 0; i < want; i++) this.emitClrf(r0.addr, r0.sym, i, line);
             return r0;
           }
           // Kết quả r cấp phát TRƯỚC, temp địa chỉ p nằm trên r: free p
@@ -2101,8 +2156,7 @@ class Codegen {
             this.freeTemp(t.width);
             const r = this.allocTemp(want);
             r.signed = false;
-            this.emitClrf(r.addr, r.sym, 0, line);
-            if (want === 2) this.emitClrf(r.addr, r.sym, 1, line);
+            for (let i = 0; i < want; i++) this.emitClrf(r.addr, r.sym, i, line);
             return r;
           }
           const cw = this.typeWidth(node.castType);
@@ -2117,14 +2171,13 @@ class Codegen {
         if (node.op === '!') {
           const r = this.allocTemp(want);
           r.signed = false;
-          this.emitClrf(r.addr, r.sym, 0, line);
-          if (want === 2) this.emitClrf(r.addr, r.sym, 1, line);
+          for (let i = 0; i < want; i++) this.emitClrf(r.addr, r.sym, i, line);
           const nw = this.naturalWidth(node.expr);
           const a = this.genExpr(node.expr, nw, true);
           this.emitMovfW(a.addr, a.sym, 0, line);
-          if (a.width === 2) {
-            this.ensureBank(a.addr + 1, a.sym, line);
-            this.emit(`IORWF ${a.sym}+1, W`, line);
+          for (let i = 1; i < a.width; i++) {
+            this.ensureBank(a.addr + i, a.sym, line);
+            this.emit(`IORWF ${this.ref(a.sym, i)}, W`, line);
           }
           this.ensureBank(r.addr, r.sym, line);
           this.emit('BTFSC STATUS, Z', line);
@@ -2216,19 +2269,18 @@ class Codegen {
     return r;
   }
 
-  // Tăng/giảm 1 biến tạm tại chỗ (delta = +1, -1, +2 hoặc -2;
-  // ±2 dùng cho p++ với con trỏ int*).
+  // Tăng/giảm 1 biến tạm tại chỗ (delta = +1, -1, ±2 hoặc ±4;
+  // ±2/±4 dùng cho p++ với con trỏ int*/long* — biến tạm con trỏ luôn
+  // 2 byte nên nhánh đó chỉ lan truyền sang byte 1).
   incDecTemp(t, delta, line) {
     if (delta === 1) {
-      if (t.width === 1) {
-        this.ensureBank(t.addr, t.sym, line);
-        this.emit(`INCF ${t.sym}, F`, line);
-      } else {
-        this.ensureBank(t.addr, t.sym, line);
-        this.emit(`INCF ${t.sym}, F`, line);
-        this.ensureBank(t.addr + 1, t.sym, line);
+      this.ensureBank(t.addr, t.sym, line);
+      this.emit(`INCF ${t.sym}, F`, line);
+      // INCF đặt Z=1 khi byte vừa tăng tràn về 0 -> tăng byte kế tiếp.
+      for (let i = 1; i < t.width; i++) {
+        this.ensureBank(t.addr + i, t.sym, line);
         this.emit('BTFSC STATUS, Z', line);
-        this.emit(`INCF ${t.sym}+1, F`, line);
+        this.emit(`INCF ${this.ref(t.sym, i)}, F`, line);
       }
       return;
     }
@@ -2236,17 +2288,24 @@ class Codegen {
       if (t.width === 1) {
         this.ensureBank(t.addr, t.sym, line);
         this.emit(`DECF ${t.sym}, F`, line);
-      } else {
-        this.emitMovlw(1, line);
-        this.ensureBank(t.addr, t.sym, line);
-        this.emit(`SUBWF ${t.sym}, F`, line);
-        this.ensureBank(t.addr + 1, t.sym, line);
+        return;
+      }
+      // Trừ 1 rồi lan truyền mượn: byte i trừ (1 - C), tức trừ 0 khi
+      // không mượn (C=1), trừ 1 khi có mượn (C=0). DECF không đổi cờ C
+      // nên không dùng được cho chuỗi mượn — phải dùng SUBWF như ở đây.
+      this.emitMovlw(1, line);
+      this.ensureBank(t.addr, t.sym, line);
+      this.emit(`SUBWF ${t.sym}, F`, line);
+      for (let i = 1; i < t.width; i++) {
+        this.emitMovlw(0, line);
         this.emit('BTFSS STATUS, C', line);
-        this.emit(`DECF ${t.sym}+1, F`, line);
+        this.emit('ADDLW 1', line);
+        this.ensureBank(t.addr + i, t.sym, line);
+        this.emit(`SUBWF ${this.ref(t.sym, i)}, F`, line);
       }
       return;
     }
-    // delta = ±2 (chỉ gặp với biến tạm 2 byte: con trỏ int*).
+    // delta = ±2/±4 (chỉ gặp với biến tạm 2 byte: con trỏ int*/long*).
     const mag = Math.abs(delta);
     this.emitMovlw(mag, line);
     this.ensureBank(t.addr, t.sym, line);
@@ -2293,20 +2352,27 @@ class Codegen {
       this.adjustTempWidth(v, want, line);
       return v;
     }
-    // Gán hợp: đọc -> tính (luôn 16-bit) -> ghi lại.
-    const t = this.readLvalue(lv, 2, line);
+    // Gán hợp: đọc -> tính -> ghi lại, ở đúng độ rộng của vế trái
+    // (long thì tính 32-bit; char thì 8-bit — cộng/trừ/nhân/bit ở độ
+    // rộng hẹp cho cùng byte thấp như tính rộng rồi cắt; riêng / và %
+    // tính tối thiểu 16-bit theo thăng cấp C, như trong genExpr).
+    const cw = (op === '/=' || op === '%=') ? Math.max(lv.width, 2) : lv.width;
+    const t = this.readLvalue(lv, cw, line);
     t.signed = lv.signed;
-    const v = this.genExpr(node.value, 2, true);
+    const v = this.genExpr(node.value, cw, true);
     v.signed = this.signedOf(node.value);
     // p += n / p -= n (lv chính là biến con trỏ): n đếm theo phần tử,
-    // nhân với elemWidth trước khi cộng (int* thì n *= 2).
+    // nhân với elemWidth trước khi cộng (int* thì n *= 2, long* n *= 4).
     if (lv.kind === 'file' && lv.isPointer && (op === '+=' || op === '-=')
-      && lv.elemWidth === 2) {
-      this.emit('BCF STATUS, C', line);
-      this.ensureBank(v.addr, v.sym, line);
-      this.emit(`RLF ${v.sym}, F`, line);
-      this.ensureBank(v.addr + 1, v.sym, line);
-      this.emit(`RLF ${v.sym}+1, F`, line);
+      && (lv.elemWidth === 2 || lv.elemWidth === 4)) {
+      const shifts = lv.elemWidth === 2 ? 1 : 2;
+      for (let s = 0; s < shifts; s++) {
+        this.emit('BCF STATUS, C', line);
+        this.ensureBank(v.addr, v.sym, line);
+        this.emit(`RLF ${v.sym}, F`, line);
+        this.ensureBank(v.addr + 1, v.sym, line);
+        this.emit(`RLF ${v.sym}+1, F`, line);
+      }
     }
     this.computeBinary(op.slice(0, -1), t, v, line);
     this.storeLvalue(lv, t, line);
@@ -2322,42 +2388,67 @@ class Codegen {
     const top = w - 1;
     switch (op) {
       case '+': {
-        if (w === 1) {
-          this.emitMovfW(a.addr, a.sym, 0, line);
-          this.ensureBank(b.addr, b.sym, line);
-          this.emit(`ADDWF ${b.sym}, W`, line);
-          this.emitMovwf(a.addr, a.sym, 0, line);
-        } else {
-          this.emitMovfW(a.addr, a.sym, 0, line);
-          this.ensureBank(b.addr, b.sym, line);
-          this.emit(`ADDWF ${b.sym}, W`, line);
-          this.emitMovwf(a.addr, a.sym, 0, line);
-          this.emitMovfW(a.addr, a.sym, 1, line);
+        // Cộng từng byte, nhớ lan truyền qua cờ C.
+        // LƯU Ý: không dùng mẫu "MOVF a; BTFSC C; ADDLW 1; ADDWF b" cho
+        // byte giữa — khi a_i = 0xFF và có nhớ vào, ADDLW tràn về 0 và
+        // làm mất nhớ ra (ADDWF sau đó tính lại C từ 0 + b_i). Mẫu đó chỉ
+        // đúng ở byte cao nhất (nhớ ra bị bỏ). Ở đây mỗi byte i > 0 rẽ
+        // nhánh theo cờ nhớ: có nhớ thì cộng b_i rồi INCF thêm 1 (INCF
+        // không đổi cờ C nên nhớ ra từ ADDWF còn nguyên, trừ khi INCF
+        // tràn thì BSF C bù).
+        this.emitMovfW(a.addr, a.sym, 0, line);
+        this.ensureBank(b.addr, b.sym, line);
+        this.emit(`ADDWF ${b.sym}, W`, line);
+        this.emitMovwf(a.addr, a.sym, 0, line);
+        for (let i = 1; i < w; i++) {
+          const lcarry = this.newLabel();
+          const ldone = this.newLabel();
           this.emit('BTFSC STATUS, C', line);
-          this.emit('ADDLW 1', line);
-          this.ensureBank(b.addr + 1, b.sym, line);
-          this.emit(`ADDWF ${b.sym}+1, W`, line);
-          this.emitMovwf(a.addr, a.sym, 1, line);
+          this.emit(`GOTO ${lcarry}`, line);
+          this.emitMovfW(b.addr, b.sym, i, line);
+          this.ensureBank(a.addr + i, a.sym, line);
+          this.emit(`ADDWF ${this.ref(a.sym, i)}, F`, line);
+          this.emit(`GOTO ${ldone}`, line);
+          this.emitLabel(lcarry, line);
+          this.emitMovfW(b.addr, b.sym, i, line);
+          this.ensureBank(a.addr + i, a.sym, line);
+          this.emit(`ADDWF ${this.ref(a.sym, i)}, F`, line);
+          this.ensureBank(a.addr + i, a.sym, line);
+          this.emit(`INCF ${this.ref(a.sym, i)}, F`, line);
+          this.emit('BTFSC STATUS, Z', line);
+          this.emit('BSF STATUS, C', line);
+          this.emitLabel(ldone, line);
         }
         break;
       }
       case '-': {
-        if (w === 1) {
-          this.emitMovfW(b.addr, b.sym, 0, line);
-          this.ensureBank(a.addr, a.sym, line);
-          this.emit(`SUBWF ${a.sym}, W`, line);
-          this.emitMovwf(a.addr, a.sym, 0, line);
-        } else {
-          this.emitMovfW(b.addr, b.sym, 0, line);
-          this.ensureBank(a.addr, a.sym, line);
-          this.emit(`SUBWF ${a.sym}, W`, line);
-          this.emitMovwf(a.addr, a.sym, 0, line);
-          this.emitMovfW(b.addr, b.sym, 1, line);
+        // Trừ từng byte, mượn lan truyền qua cờ C (C=0 là có mượn).
+        // Cùng lưu ý như cộng: mẫu "ADDLW 1" mất mượn khi b_i = 0xFF.
+        // Byte i > 0 rẽ nhánh theo cờ mượn: có mượn thì trừ b_i rồi DECF
+        // thêm 1; mượn ra = 1 khi (a_i < b_i) hoặc (a_i == b_i, vì trừ
+        // thêm 1 nữa) — trường hợp sau nhận ra nhờ Z=1 sau SUBWF.
+        this.emitMovfW(b.addr, b.sym, 0, line);
+        this.ensureBank(a.addr, a.sym, line);
+        this.emit(`SUBWF ${a.sym}, W`, line);
+        this.emitMovwf(a.addr, a.sym, 0, line);
+        for (let i = 1; i < w; i++) {
+          const lborrow = this.newLabel();
+          const ldone = this.newLabel();
           this.emit('BTFSS STATUS, C', line);
-          this.emit('ADDLW 1', line);
-          this.ensureBank(a.addr + 1, a.sym, line);
-          this.emit(`SUBWF ${a.sym}+1, W`, line);
-          this.emitMovwf(a.addr, a.sym, 1, line);
+          this.emit(`GOTO ${lborrow}`, line);
+          this.emitMovfW(b.addr, b.sym, i, line);
+          this.ensureBank(a.addr + i, a.sym, line);
+          this.emit(`SUBWF ${this.ref(a.sym, i)}, F`, line);
+          this.emit(`GOTO ${ldone}`, line);
+          this.emitLabel(lborrow, line);
+          this.emitMovfW(b.addr, b.sym, i, line);
+          this.ensureBank(a.addr + i, a.sym, line);
+          this.emit(`SUBWF ${this.ref(a.sym, i)}, F`, line);
+          this.emit('BTFSC STATUS, Z', line);
+          this.emit('BCF STATUS, C', line);
+          this.ensureBank(a.addr + i, a.sym, line);
+          this.emit(`DECF ${this.ref(a.sym, i)}, F`, line);
+          this.emitLabel(ldone, line);
         }
         break;
       }
@@ -2372,55 +2463,82 @@ class Codegen {
         break;
       }
       case '*': {
-        this.usedMul = true;
-        const ma = HELPER.__C_MA, mb = HELPER.__C_MB, mr = HELPER.__C_MR;
-        this.copyValue(a, ma.addr, ma.name, 2, line);
-        this.copyValue(b, mb.addr, mb.name, 2, line);
-        this.emit('CALL __C_MUL16', line);
-        this.curBank = -1;
-        this.copyValue({ addr: mr.addr, sym: mr.name, width: 2, signed: false }, a.addr, a.sym, w, line);
+        if (w === 4) {
+          // Nhân 32-bit: chỉ cần 32 bit thấp (như C, tràn thì cắt) nên
+          // phép nhân có dấu/không dấu cho cùng kết quả ở đây.
+          this.usedMul32 = true;
+          const ea = HELPER.__C_EA, eb = HELPER.__C_EB, er = HELPER.__C_ER;
+          this.copyValue(a, ea.addr, ea.name, 4, line);
+          this.copyValue(b, eb.addr, eb.name, 4, line);
+          this.emit('CALL __C_MUL32', line);
+          this.curBank = -1;
+          this.copyValue({ addr: er.addr, sym: er.name, width: 4, signed: false }, a.addr, a.sym, w, line);
+        } else {
+          this.usedMul = true;
+          const ma = HELPER.__C_MA, mb = HELPER.__C_MB, mr = HELPER.__C_MR;
+          this.copyValue(a, ma.addr, ma.name, 2, line);
+          this.copyValue(b, mb.addr, mb.name, 2, line);
+          this.emit('CALL __C_MUL16', line);
+          this.curBank = -1;
+          this.copyValue({ addr: mr.addr, sym: mr.name, width: 2, signed: false }, a.addr, a.sym, w, line);
+        }
         break;
       }
       case '/': case '%': {
-        this.usedDiv = true;
+        // Chia có dấu CHỈ khi cả 2 toán hạng đều có dấu (luật thăng cấp C:
+        // ulong/int -> chia không dấu). Trước đây code luôn đi đường có
+        // dấu nên `unsigned int 40000 / 2` ra sai (0x9C40 bị coi là âm,
+        // kết quả 52768 thay vì 20000) — sửa luôn trong đợt này.
+        // w = 4 dùng slot 32-bit (EA/EB/EQ/ER + __C_DIV32), w <= 2 dùng
+        // slot 16-bit cũ (__C_DIV16); hw là độ rộng làm việc trong slot
+        // (tối thiểu 2 byte vì slot chia 16-bit rộng 2 byte).
+        const signedDiv = a.signed && b.signed;
+        const is32 = w === 4;
+        if (is32) this.usedDiv32 = true; else this.usedDiv = true;
+        const hw = Math.max(w, 2);
         const sg = HELPER.__C_SG;
-        const da = HELPER.__C_DA, db = HELPER.__C_DB;
-        const dq = HELPER.__C_DQ, dr = HELPER.__C_DR;
+        const da = is32 ? HELPER.__C_EA : HELPER.__C_DA;
+        const db = is32 ? HELPER.__C_EB : HELPER.__C_DB;
+        const dq = is32 ? HELPER.__C_EQ : HELPER.__C_DQ;
+        const dr = is32 ? HELPER.__C_ER : HELPER.__C_DR;
         this.emitClrf(sg.addr, sg.name, 0, line);
-        // Cờ dấu: SG bit0 = a âm, bit1 = b âm.
-        let l1 = this.newLabel();
-        this.ensureBank(a.addr + top, a.sym, line);
-        this.emit(`BTFSS ${this.ref(a.sym, top)}, 7`, line);
-        this.emit(`GOTO ${l1}`, line);
-        this.ensureBank(sg.addr, sg.name, line);
-        this.emit(`BSF ${sg.name}, 0`, line);
-        this.emitLabel(l1, line);
-        l1 = this.newLabel();
-        this.ensureBank(b.addr + top, b.sym, line);
-        this.emit(`BTFSS ${this.ref(b.sym, top)}, 7`, line);
-        this.emit(`GOTO ${l1}`, line);
-        this.ensureBank(sg.addr, sg.name, line);
-        this.emit(`BSF ${sg.name}, 1`, line);
-        this.emitLabel(l1, line);
-        // Trị tuyệt đối của a, b.
-        l1 = this.newLabel();
-        this.ensureBank(sg.addr, sg.name, line);
-        this.emit(`BTFSS ${sg.name}, 0`, line);
-        this.emit(`GOTO ${l1}`, line);
-        this.negateTemp(a, line);
-        this.emitLabel(l1, line);
-        l1 = this.newLabel();
-        this.ensureBank(sg.addr, sg.name, line);
-        this.emit(`BTFSS ${sg.name}, 1`, line);
-        this.emit(`GOTO ${l1}`, line);
-        this.negateTemp(b, line);
-        this.emitLabel(l1, line);
-        this.copyValue(a, da.addr, da.name, 2, line);
-        this.copyValue(b, db.addr, db.name, 2, line);
-        this.emit('CALL __C_DIV16', line);
+        if (signedDiv) {
+          // Cờ dấu: SG bit0 = a âm, bit1 = b âm.
+          let l1 = this.newLabel();
+          this.ensureBank(a.addr + top, a.sym, line);
+          this.emit(`BTFSS ${this.ref(a.sym, top)}, 7`, line);
+          this.emit(`GOTO ${l1}`, line);
+          this.ensureBank(sg.addr, sg.name, line);
+          this.emit(`BSF ${sg.name}, 0`, line);
+          this.emitLabel(l1, line);
+          l1 = this.newLabel();
+          this.ensureBank(b.addr + top, b.sym, line);
+          this.emit(`BTFSS ${this.ref(b.sym, top)}, 7`, line);
+          this.emit(`GOTO ${l1}`, line);
+          this.ensureBank(sg.addr, sg.name, line);
+          this.emit(`BSF ${sg.name}, 1`, line);
+          this.emitLabel(l1, line);
+          // Trị tuyệt đối của a, b.
+          l1 = this.newLabel();
+          this.ensureBank(sg.addr, sg.name, line);
+          this.emit(`BTFSS ${sg.name}, 0`, line);
+          this.emit(`GOTO ${l1}`, line);
+          this.negateTemp(a, line);
+          this.emitLabel(l1, line);
+          l1 = this.newLabel();
+          this.ensureBank(sg.addr, sg.name, line);
+          this.emit(`BTFSS ${sg.name}, 1`, line);
+          this.emit(`GOTO ${l1}`, line);
+          this.negateTemp(b, line);
+          this.emitLabel(l1, line);
+        }
+        this.copyValue(a, da.addr, da.name, hw, line);
+        this.copyValue(b, db.addr, db.name, hw, line);
+        this.emit(is32 ? 'CALL __C_DIV32' : 'CALL __C_DIV16', line);
         this.curBank = -1;
         const src = op === '/' ? dq : dr;
-        this.copyValue({ addr: src.addr, sym: src.name, width: 2, signed: false }, a.addr, a.sym, 2, line);
+        this.copyValue({ addr: src.addr, sym: src.name, width: hw, signed: false }, a.addr, a.sym, w, line);
+        if (!signedDiv) break;
         if (op === '/') {
           // Đổi dấu thương khi 2 dấu khác nhau.
           const l5 = this.newLabel(), l6 = this.newLabel(), l7 = this.newLabel();
@@ -2554,10 +2672,12 @@ class Codegen {
       this.emit(`GOTO ${labelTrue}`, line);
       return;
     }
-    const t = this.genExpr(node, 2, true);
+    const t = this.genExpr(node, this.naturalWidth(node), true);
     this.emitMovfW(t.addr, t.sym, 0, line);
-    this.ensureBank(t.addr + 1, t.sym, line);
-    this.emit(`IORWF ${t.sym}+1, W`, line);
+    for (let i = 1; i < t.width; i++) {
+      this.ensureBank(t.addr + i, t.sym, line);
+      this.emit(`IORWF ${this.ref(t.sym, i)}, W`, line);
+    }
     this.emit('BTFSC STATUS, Z', line);
     this.emit(`GOTO ${labelFalse}`, line);
     this.emit(`GOTO ${labelTrue}`, line);
@@ -2602,27 +2722,21 @@ class Codegen {
   }
 
   // A == B ? labelEq : labelNe (so sánh không dấu, W đã dùng xong).
+  // So từng byte từ thấp lên cao: byte nào khác là kết luận ngay.
   eqBranch(a, b, w, labelEq, labelNe, line) {
-    this.emitMovfW(b.addr, b.sym, 0, line);
-    this.ensureBank(a.addr, a.sym, line);
-    this.emit(`SUBWF ${a.sym}, W`, line);
-    if (w === 1) {
-      this.emit('BTFSC STATUS, Z', line);
-      this.emit(`GOTO ${labelEq}`, line);
+    for (let i = 0; i < w; i++) {
+      this.emitMovfW(b.addr, b.sym, i, line);
+      this.ensureBank(a.addr + i, a.sym, line);
+      this.emit(`SUBWF ${this.ref(a.sym, i)}, W`, line);
+      this.emit('BTFSS STATUS, Z', line);
       this.emit(`GOTO ${labelNe}`, line);
-      return;
     }
-    this.emit('BTFSS STATUS, Z', line);
-    this.emit(`GOTO ${labelNe}`, line);
-    this.emitMovfW(b.addr, b.sym, 1, line);
-    this.ensureBank(a.addr + 1, a.sym, line);
-    this.emit(`SUBWF ${a.sym}+1, W`, line);
-    this.emit('BTFSC STATUS, Z', line);
     this.emit(`GOTO ${labelEq}`, line);
-    this.emit(`GOTO ${labelNe}`, line);
   }
 
   // A < B (không dấu) ? labelLt : labelGe.
+  // So từng byte từ CAO xuống thấp: byte cao khác nhau thì kết luận ngay
+  // (C=1 sau SUBWF là A >= B ở byte đó), bằng nhau thì xuống byte dưới.
   ltBranch(a, b, w, labelLt, labelGe, line) {
     if (w === 1) {
       this.emitMovfW(b.addr, b.sym, 0, line);
@@ -2633,16 +2747,18 @@ class Codegen {
       this.emit(`GOTO ${labelGe}`, line);
       return;
     }
-    this.emitMovfW(b.addr, b.sym, 1, line);
-    this.ensureBank(a.addr + 1, a.sym, line);
-    this.emit(`SUBWF ${a.sym}+1, W`, line);
-    const leq = this.newLabel();
-    this.emit('BTFSC STATUS, Z', line);
-    this.emit(`GOTO ${leq}`, line);
-    this.emit('BTFSC STATUS, C', line);
-    this.emit(`GOTO ${labelGe}`, line);
-    this.emit(`GOTO ${labelLt}`, line);
-    this.emitLabel(leq, line);
+    for (let i = w - 1; i >= 1; i--) {
+      const lnext = this.newLabel();
+      this.emitMovfW(b.addr, b.sym, i, line);
+      this.ensureBank(a.addr + i, a.sym, line);
+      this.emit(`SUBWF ${this.ref(a.sym, i)}, W`, line);
+      this.emit('BTFSC STATUS, Z', line);
+      this.emit(`GOTO ${lnext}`, line);
+      this.emit('BTFSC STATUS, C', line);
+      this.emit(`GOTO ${labelGe}`, line);
+      this.emit(`GOTO ${labelLt}`, line);
+      this.emitLabel(lnext, line);
+    }
     this.emitMovfW(b.addr, b.sym, 0, line);
     this.ensureBank(a.addr, a.sym, line);
     this.emit(`SUBWF ${a.sym}, W`, line);
@@ -2676,8 +2792,7 @@ class Codegen {
       if (valueUsed) this.err(line, 'hàm void không trả về giá trị');
       const r = this.allocTemp(want);
       r.signed = false;
-      this.emitClrf(r.addr, r.sym, 0, line);
-      if (want === 2) this.emitClrf(r.addr, r.sym, 1, line);
+      for (let i = 0; i < want; i++) this.emitClrf(r.addr, r.sym, i, line);
       return r;
     }
     // strlen(s): đếm byte tới '\0' lúc chạy (đúng với mọi chuỗi, kể cả
@@ -2780,8 +2895,7 @@ class Codegen {
       // Quy ước: W = byte thấp của giá trị trả.
       this.emitMovfW(fn.retAddr, fn.retSym, 0, line);
     } else {
-      this.emitClrf(r.addr, r.sym, 0, line);
-      if (want === 2) this.emitClrf(r.addr, r.sym, 1, line);
+      for (let i = 0; i < want; i++) this.emitClrf(r.addr, r.sym, i, line);
     }
     return r;
   }
@@ -3237,23 +3351,24 @@ class Codegen {
         break;
       }
       case 'switch': {
-        // Tính giá trị switch ở 16-bit để case 300 không khớp nhầm char 44.
-        const sw = this.genExpr(stmt.expr, 2, true);
+        // Tính giá trị switch ở độ rộng tự nhiên của biểu thức, tối thiểu
+        // 16-bit (để case 300 không khớp nhầm char 44); switch trên long
+        // thì so đủ 4 byte.
+        const swWidth = Math.max(2, this.naturalWidth(stmt.expr));
+        const sw = this.genExpr(stmt.expr, swWidth, true);
         const lend = this.newLabel();
         const ldefault = stmt.defaultStmts ? this.newLabel() : lend;
         const caseLabels = stmt.cases.map(() => this.newLabel());
         stmt.cases.forEach((c, i) => {
-          const v = c.value & 0xffff;
+          const v = c.value;
           const lnext = this.newLabel();
-          this.emitMovlw(v & 0xff, line);
-          this.ensureBank(sw.addr, sw.sym, line);
-          this.emit(`SUBWF ${sw.sym}, W`, line);
-          this.emit('BTFSS STATUS, Z', line);
-          this.emit(`GOTO ${lnext}`, line);
-          this.emitMovlw((v >> 8) & 0xff, line);
-          this.ensureBank(sw.addr + 1, sw.sym, line);
-          this.emit(`SUBWF ${sw.sym}+1, W`, line);
-          this.emit('BTFSC STATUS, Z', line);
+          for (let k = 0; k < swWidth; k++) {
+            this.emitMovlw(Math.floor(v / (256 ** k)) % 256, line);
+            this.ensureBank(sw.addr + k, sw.sym, line);
+            this.emit(`SUBWF ${this.ref(sw.sym, k)}, W`, line);
+            this.emit('BTFSS STATUS, Z', line);
+            this.emit(`GOTO ${lnext}`, line);
+          }
           this.emit(`GOTO ${caseLabels[i]}`, line);
           this.emitLabel(lnext, line);
         });
@@ -3492,6 +3607,8 @@ class Codegen {
     for (const fnInfo of this.funcs.values()) this.genFunction(fnInfo);
     if (this.usedMul) this.emitMul16();
     if (this.usedDiv) this.emitDiv16();
+    if (this.usedMul32) this.emitMul32();
+    if (this.usedDiv32) this.emitDiv32();
     this.emit('END');
   }
 
@@ -3615,6 +3732,140 @@ class Codegen {
     this.emit('RETURN', line);
   }
 
+  // __C_MUL32: ER = EA * EB, không dấu 32-bit (chỉ cần 32 bit thấp nên
+  // có dấu/không dấu cho cùng kết quả), cộng-dịch 32 vòng.
+  // EA, EB bị hủy; ER giữ kết quả; MC là bộ đếm (tái dùng của MUL16).
+  emitMul32() {
+    const ea = HELPER.__C_EA, eb = HELPER.__C_EB, er = HELPER.__C_ER, mc = HELPER.__C_MC;
+    const line = null;
+    this.emitLabel('__C_MUL32');
+    this.emit('; __C_MUL32: ER = EA * EB (32-bit, cong-dich 32 vong)', null);
+    for (let i = 0; i < 4; i++) this.emitClrf(er.addr, er.name, i, line);
+    this.emitMovlw(32, line);
+    this.emitMovwf(mc.addr, mc.name, 0, line);
+    const lloop = this.newLabel(), lnoadd = this.newLabel();
+    this.emitLabel(lloop, line, true);
+    this.ensureBank(eb.addr, eb.name, line);
+    this.emit(`BTFSS ${eb.name}, 0`, line);
+    this.emit(`GOTO ${lnoadd}`, line);
+    // ER += EA (cộng 32-bit qua computeBinary — mẫu ADDLW 1 inline
+    // sẽ mất nhớ ở byte giữa).
+    this.computeBinary('+', { addr: er.addr, sym: er.name, width: 4, signed: false }, { addr: ea.addr, sym: ea.name, width: 4, signed: false }, line);
+    this.emitLabel(lnoadd, line, true);
+    // EA <<= 1 (32-bit).
+    this.emit('BCF STATUS, C', line);
+    for (let i = 0; i < 4; i++) {
+      this.ensureBank(ea.addr + i, ea.name, line);
+      this.emit(`RLF ${this.ref(ea.name, i)}, F`, line);
+    }
+    // EB >>= 1 (32-bit, dịch logic).
+    this.emit('BCF STATUS, C', line);
+    for (let i = 3; i >= 0; i--) {
+      this.ensureBank(eb.addr + i, eb.name, line);
+      this.emit(`RRF ${this.ref(eb.name, i)}, F`, line);
+    }
+    this.ensureBank(mc.addr, mc.name, line);
+    this.emit(`DECFSZ ${mc.name}, F`, line);
+    this.emit(`GOTO ${lloop}`, line);
+    this.emit('RETURN', line);
+  }
+
+  // __C_DIV32: EQ = EA / EB, ER = EA % EB, không dấu 32-bit, trừ-dịch
+  // 32 vòng. EA bị hủy; EB giữ nguyên. EB == 0 -> EQ = 0, ER = EA.
+  // DC là bộ đếm (tái dùng của DIV16).
+  emitDiv32() {
+    const ea = HELPER.__C_EA, eb = HELPER.__C_EB;
+    const eq = HELPER.__C_EQ, er = HELPER.__C_ER, dc = HELPER.__C_DC;
+    const line = null;
+    this.emitLabel('__C_DIV32');
+    this.emit('; __C_DIV32: EQ = EA / EB, ER = EA % EB (khong dau 32-bit)', null);
+    // EB == 0 ?
+    this.emitMovfW(eb.addr, eb.name, 0, line);
+    for (let i = 1; i < 4; i++) {
+      this.ensureBank(eb.addr + i, eb.name, line);
+      this.emit(`IORWF ${this.ref(eb.name, i)}, W`, line);
+    }
+    const lzero = this.newLabel();
+    this.emit('BTFSC STATUS, Z', line);
+    this.emit(`GOTO ${lzero}`, line);
+    for (let i = 0; i < 4; i++) {
+      this.emitClrf(eq.addr, eq.name, i, line);
+      this.emitClrf(er.addr, er.name, i, line);
+    }
+    this.emitMovlw(32, line);
+    this.emitMovwf(dc.addr, dc.name, 0, line);
+    const lloop = this.newLabel(), lge = this.newLabel(), llt = this.newLabel();
+    const leq = [this.newLabel(), this.newLabel(), this.newLabel()];
+    this.emitLabel(lloop, line, true);
+    // Dịch trái EA -> ER (bit cao nhất của EA vào bit thấp nhất của ER),
+    // rồi dịch trái EQ (bit vào là 0, lát nữa BSF nếu ER >= EB).
+    this.emit('BCF STATUS, C', line);
+    for (let i = 0; i < 4; i++) {
+      this.ensureBank(ea.addr + i, ea.name, line);
+      this.emit(`RLF ${this.ref(ea.name, i)}, F`, line);
+    }
+    for (let i = 0; i < 4; i++) {
+      this.ensureBank(er.addr + i, er.name, line);
+      this.emit(`RLF ${this.ref(er.name, i)}, F`, line);
+    }
+    this.emit('BCF STATUS, C', line);
+    for (let i = 0; i < 4; i++) {
+      this.ensureBank(eq.addr + i, eq.name, line);
+      this.emit(`RLF ${this.ref(eq.name, i)}, F`, line);
+    }
+    // So sánh ER >= EB ? (từ byte cao xuống thấp)
+    this.emitMovfW(eb.addr, eb.name, 3, line);
+    this.ensureBank(er.addr + 3, er.name, line);
+    this.emit(`SUBWF ${er.name}+3, W`, line);
+    this.emit('BTFSC STATUS, Z', line);
+    this.emit(`GOTO ${leq[0]}`, line);
+    this.emit('BTFSC STATUS, C', line);
+    this.emit(`GOTO ${lge}`, line);
+    this.emit(`GOTO ${llt}`, line);
+    this.emitLabel(leq[0], line, true);
+    this.emitMovfW(eb.addr, eb.name, 2, line);
+    this.ensureBank(er.addr + 2, er.name, line);
+    this.emit(`SUBWF ${er.name}+2, W`, line);
+    this.emit('BTFSC STATUS, Z', line);
+    this.emit(`GOTO ${leq[1]}`, line);
+    this.emit('BTFSC STATUS, C', line);
+    this.emit(`GOTO ${lge}`, line);
+    this.emit(`GOTO ${llt}`, line);
+    this.emitLabel(leq[1], line, true);
+    this.emitMovfW(eb.addr, eb.name, 1, line);
+    this.ensureBank(er.addr + 1, er.name, line);
+    this.emit(`SUBWF ${er.name}+1, W`, line);
+    this.emit('BTFSC STATUS, Z', line);
+    this.emit(`GOTO ${leq[2]}`, line);
+    this.emit('BTFSC STATUS, C', line);
+    this.emit(`GOTO ${lge}`, line);
+    this.emit(`GOTO ${llt}`, line);
+    this.emitLabel(leq[2], line, true);
+    this.emitMovfW(eb.addr, eb.name, 0, line);
+    this.ensureBank(er.addr, er.name, line);
+    this.emit(`SUBWF ${er.name}, W`, line);
+    this.emit('BTFSC STATUS, C', line);
+    this.emit(`GOTO ${lge}`, line);
+    this.emit(`GOTO ${llt}`, line);
+    this.emitLabel(lge, line, true);
+    // ER -= EB (trừ 32-bit qua computeBinary); đặt bit 0 của thương.
+    this.computeBinary('-', { addr: er.addr, sym: er.name, width: 4, signed: false }, { addr: eb.addr, sym: eb.name, width: 4, signed: false }, line);
+    this.ensureBank(eq.addr, eq.name, line);
+    this.emit(`BSF ${eq.name}, 0`, line);
+    this.emitLabel(llt, line, true);
+    this.ensureBank(dc.addr, dc.name, line);
+    this.emit(`DECFSZ ${dc.name}, F`, line);
+    this.emit(`GOTO ${lloop}`, line);
+    this.emit('RETURN', line);
+    this.emitLabel(lzero, line, true);
+    for (let i = 0; i < 4; i++) this.emitClrf(eq.addr, eq.name, i, line);
+    for (let i = 0; i < 4; i++) {
+      this.emitMovfW(ea.addr, ea.name, i, line);
+      this.emitMovwf(er.addr, er.name, i, line);
+    }
+    this.emit('RETURN', line);
+  }
+
   // =========================================================================
   // LẮP RÁP VĂN BẢN ASM HOÀN CHỈNH + BẢN ĐỒ DÒNG
   // =========================================================================
@@ -3622,7 +3873,7 @@ class Codegen {
     const lines = [];
     const push = (text, line = null) => lines.push({ text, line });
     push('; c-codegen.js: hop ngu sinh tu C (XC8 subset) cho PIC16F877A');
-    push('; Kieu: int/uint 16-bit little-endian; char/uchar 8-bit.');
+    push('; Kieu: int/uint 16-bit, long/ulong 32-bit, little-endian; char/uchar 8-bit.');
     push('; Tham so: slot __P_<ham>_<i>; tra ve: slot __R_<ham> (+ W = byte thap).');
     push('; Bien tam: pool __C_T0..47 (bank 0). Quy uoc bank sau CALL: khong biet.');
     push('; Program < 2048 tu lenh (CALL/GOTO 11-bit, PCLATH luon 0).');
