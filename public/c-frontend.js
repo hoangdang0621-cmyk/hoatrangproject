@@ -163,19 +163,22 @@ const TYPE_KEYWORDS = new Set([
 const QUALIFIERS = new Set(['const', 'static', 'volatile']);
 const UNSUPPORTED_TYPES = new Set(['short', 'long', 'float', 'double']);
 
-// Kiểu số nguyên độ rộng cố định của <stdint.h> (XC8): ánh xạ về kiểu nội
-// bộ sẵn có ('char' 8-bit có dấu, 'uchar' 8-bit không dấu, 'int' 16-bit có
-// dấu, 'uint' 16-bit không dấu). Nhận cả khi không có #include <stdint.h>
-// (theo cách compiler này vẫn nhận sẵn tên thanh ghi/bit của <xc.h>).
+// Kiểu số nguyên độ rộng cố định của <stdint.h> (XC8) + kiểu chuẩn của
+// <stdbool.h>/<stddef.h>: ánh xạ về kiểu nội bộ sẵn có ('char' 8-bit có
+// dấu, 'uchar' 8-bit không dấu, 'int' 16-bit có dấu, 'uint' 16-bit không
+// dấu). Nhận cả khi không có #include tương ứng (theo cách compiler này
+// vẫn nhận sẵn tên thanh ghi/bit của <xc.h>).
 // - int_least*_t / int_fast*_t: ánh xạ theo đúng độ rộng (đơn giản hoá:
 //   XC8 thật định nghĩa int_fast8_t là int 16-bit vì truy cập 8-bit chậm
 //   hơn trên PIC, nhưng ở đây giữ đúng độ rộng để sizeof/kiểu không gây
 //   bất ngờ cho sinh viên).
 // - intptr_t/uintptr_t: con trỏ của cx8 là 16-bit nên ánh xạ về int/uint.
+// - bool/_Bool (stdbool.h): XC8 định nghĩa _Bool là 1 byte -> 'uchar'.
+// - size_t (stddef.h): XC8 trên PIC16 định nghĩa là unsigned int -> 'uint'.
 // - Kiểu 32-bit (int32_t/uint32_t, *32_t, intmax_t/uintmax_t): cx8 chưa
 //   có kiểu 32-bit (long chưa hỗ trợ) nên báo lỗi rõ ràng, KHÔNG ánh xạ
 //   lén về 16-bit (sai lặng giá trị).
-const STDINT_TYPES = new Map([
+const TYPE_ALIASES = new Map([
   ['int8_t', 'char'], ['uint8_t', 'uchar'],
   ['int16_t', 'int'], ['uint16_t', 'uint'],
   ['int_least8_t', 'char'], ['uint_least8_t', 'uchar'],
@@ -183,6 +186,7 @@ const STDINT_TYPES = new Map([
   ['int_fast8_t', 'char'], ['uint_fast8_t', 'uchar'],
   ['int_fast16_t', 'int'], ['uint_fast16_t', 'uint'],
   ['intptr_t', 'int'], ['uintptr_t', 'uint'],
+  ['bool', 'uchar'], ['_Bool', 'uchar'], ['size_t', 'uint'],
 ]);
 const STDINT_32BIT = new Set([
   'int32_t', 'uint32_t',
@@ -190,6 +194,10 @@ const STDINT_32BIT = new Set([
   'int_fast32_t', 'uint_fast32_t',
   'intmax_t', 'uintmax_t',
 ]);
+
+// Hằng chuẩn của C (là macro trong C thật, ở đây nhận sẵn như hằng số):
+// true/false (<stdbool.h>), NULL (<stddef.h>, con trỏ null = 0).
+const STD_CONSTANTS = new Map([['true', 1], ['false', 0], ['NULL', 0]]);
 
 // ===========================================================================
 // TIỀN XỬ LÝ — xử lý theo dòng để GIỮ NGUYÊN số dòng (lỗi báo đúng dòng C gốc)
@@ -937,7 +945,7 @@ class Parser {
   isTypeStart(tok) {
     return (tok.type === 'keyword'
       && (TYPE_KEYWORDS.has(tok.value) || QUALIFIERS.has(tok.value)))
-      || (tok.type === 'ident' && (STDINT_TYPES.has(tok.value) || STDINT_32BIT.has(tok.value)));
+      || (tok.type === 'ident' && (TYPE_ALIASES.has(tok.value) || STDINT_32BIT.has(tok.value)));
   }
 
   // --- Chương trình ---
@@ -951,8 +959,9 @@ class Parser {
   }
 
   // Kiểu dữ liệu -> chuỗi 'void'|'char'|'uchar'|'int'|'uint'.
-  // 'signed' bỏ qua; short/long/float/double -> lỗi. Tên kiểu <stdint.h>
-  // (uint16_t, int8_t, ...) ánh xạ theo STDINT_TYPES; kiểu 32-bit -> lỗi rõ.
+  // 'signed' bỏ qua; short/long/float/double -> lỗi. Tên kiểu chuẩn
+  // (<stdint.h>/<stdbool.h>/<stddef.h>: uint16_t, bool, size_t, ...)
+  // ánh xạ theo TYPE_ALIASES; kiểu 32-bit -> lỗi rõ.
   parseType() {
     while (this.peek().type === 'keyword' && QUALIFIERS.has(this.peek().value)) this.next();
     let unsigned = false;
@@ -960,14 +969,14 @@ class Parser {
     let aliasType = null;
     while (true) {
       const t = this.peek();
-      if (t.type === 'ident' && (STDINT_TYPES.has(t.value) || STDINT_32BIT.has(t.value))) {
+      if (t.type === 'ident' && (TYPE_ALIASES.has(t.value) || STDINT_32BIT.has(t.value))) {
         if (unsigned || base || aliasType) {
           throw this.err(t, `kiểu "${t.value}" không dùng chung với unsigned/signed hay kiểu khác`);
         }
         if (STDINT_32BIT.has(t.value)) {
           throw this.err(t, `kiểu 32-bit chưa hỗ trợ ("${t.value}") — cx8 chỉ có số 8-bit và 16-bit`);
         }
-        aliasType = STDINT_TYPES.get(t.value);
+        aliasType = TYPE_ALIASES.get(t.value);
         this.next();
         break;
       }
@@ -1457,6 +1466,12 @@ class Parser {
     }
     if (t.type === 'ident') {
       this.next();
+      // Hằng chuẩn của C (true/false/NULL): nhận sẵn như hằng số, không
+      // phải tên biến — nếu không, kiểm tra ngữ nghĩa sẽ báo "biến chưa
+      // khai báo".
+      if (STD_CONSTANTS.has(t.value)) {
+        return { kind: 'num', value: STD_CONSTANTS.get(t.value), type: 'int', line: t.line };
+      }
       return { kind: 'ident', name: t.value, line: t.line };
     }
     if (t.type === 'op' && t.value === '(') {

@@ -8658,6 +8658,28 @@ void main(void) {
         r.ok && lines()[1].startsWith('Delay: 0300 ms'), `dòng 2=${JSON.stringify(lines()[1])}`);
     }
   }
+  // (bp-f) Cùng họ kiểu chuẩn còn thiếu (Điệp 01/12 hỏi "sao vẫn lỗi" sau
+  // lần rà 30/11): bool/_Bool/size_t/true/false/NULL cũng lỗi y hệt
+  // uint16_t vì hệ kiểu chưa từng được rà — sửa chung trong lần này.
+  {
+    const { r, cpu } = runC(`#include <stdbool.h>
+#include <stddef.h>
+bool isReady(void) { return true; }
+void main(void) {
+  TRISB = 0; TRISD = 0;
+  bool b = true;
+  _Bool c = false;
+  size_t n = 300;
+  char *p = NULL;
+  if (b && !c && isReady() && p == NULL) PORTB = 0xA5;
+  PORTD = n >> 8;   // 300 >> 8 = 1
+  while (1) { }
+}
+`, 5000);
+    check('(bp-f) bool/_Bool/size_t/true/false/NULL: biên dịch ok, chạy đúng (PORTB=0xA5, PORTD=1)',
+      r.ok && cpu.readPort(1) === 0xA5 && cpu.readPort(3) === 1,
+      r.ok ? `PORTB=0x${cpu.readPort(1).toString(16)} PORTD=0x${cpu.readPort(3).toString(16)}` : JSON.stringify(r.errors));
+  }
 }
 
 console.log(`\nKết quả: ${pass} pass, ${fail} fail`);
