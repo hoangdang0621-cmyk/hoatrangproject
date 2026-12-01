@@ -7991,15 +7991,16 @@ function runLab2Code(state, targetCycles = 200000) {
   check('(lp-h) bench.js: vẽ LCD trống khi powered===false (key + điều kiện vẽ có powered)',
     benchSrc2.includes("lcd.powered === false") && benchSrc2.includes('inspLcdPower')
     && benchSrc2.includes('Chưa nối nguồn'), '');
-  // (lp-i) Nhấn giữ >2 giây mới kéo di chuyển linh kiện (tránh di chuyển
-  // không như ý khi bấm chọn): pointerdown tạo drag 'hold' + hẹn 2s
-  // chuyển sang 'move'/'move-psu'; pointermove bỏ qua khi 'hold';
-  // pointerup nhả trước 2s thì hủy hẹn, không di chuyển.
-  check('(lp-i) bench.js: giữ 2s mới kéo di chuyển (HOLD_TO_MOVE_MS=2000 + mode hold + setTimeout + pointermove/pointerup xử lý hold)',
-    benchSrc2.includes('HOLD_TO_MOVE_MS = 2000')
+  // (lp-i) Nhấn giữ >0,5 giây mới kéo di chuyển linh kiện (tránh di chuyển
+  // không như ý khi bấm chọn, kể cả click chậm — Điệp 01/12: 0,5s là đủ):
+  // pointerdown tạo drag 'hold' + hẹn 0,5s chuyển sang 'move'; pointermove
+  // bỏ qua khi 'hold' (chỉ ghi triedMove); pointerup nhả trước 0,5s thì
+  // hủy hẹn, không di chuyển.
+  check('(lp-i) bench.js: giữ 0,5s mới kéo di chuyển (HOLD_TO_MOVE_MS=500 + mode hold + setTimeout + pointermove/pointerup xử lý hold)',
+    benchSrc2.includes('HOLD_TO_MOVE_MS = 500')
     && benchSrc2.includes("mode: 'hold'") && benchSrc2.includes('setTimeout')
     && benchSrc2.includes('drag.mode = drag.moveMode')
-    && benchSrc2.includes("if (drag.mode === 'hold') return;")
+    && benchSrc2.includes("if (drag.mode === 'hold')")
     && benchSrc2.includes("if (d.mode === 'hold')") && benchSrc2.includes('clearTimeout(d.holdTimer)'), '');
   // (lp-j) Đang chạy code thì bấm linh kiện chỉ để tác động (nhấn nút/
   // phím), KHÔNG mở popup Inspector (Điệp 30/11): onCanvasPointerDown
@@ -8063,23 +8064,24 @@ function runLab2Code(state, targetCycles = 200000) {
   // tí nào + nguồn/đồng hồ trước kéo thả tự do giờ cũng không được):
   // - dụng cụ ngoài board (psu/oscilloscope/serial/multimeter) kéo thả tự
   //   do, không cần giữ 2s (chúng không cắm lỗ);
-  // - linh kiện trên board giữ 2s có pill đếm ngược trên canvas (nhìn thấy
+  // - linh kiện trên board giữ 0,5s có pill đếm ngược trên canvas (nhìn thấy
   //   ở mọi tab — dòng trạng thái ở tab Linh kiện bị ẩn khi ở tab code);
   // - thả lệch khỏi lỗ vẫn đậu xuống lỗ trống hợp lệ gần nhất đã đi qua
   //   (resolveMoveDrop + lastValidPos), không trả về chỗ cũ;
-  // - nhả trước 2s (giữ >=0,5s) thì báo rõ luật giữ 2s; popup không tự tắt
-  //   đúng lúc vừa giữ đủ 2s (disarmInspAutoClose lúc giữ, arm lại lúc nhả).
+  // - nhả trước 0,5s mà đã kéo thử (triedMove) thì báo rõ luật giữ 0,5s;
+  //   popup không tự tắt đúng lúc vừa giữ đủ 0,5s (disarmInspAutoClose lúc
+  //   giữ, arm lại lúc nhả).
   check('(lp-r) bench.js: dụng cụ ngoài board kéo tự do, không cần giữ (nhánh move-psu trực tiếp ở pointerdown)',
     benchSrc2.includes("if (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial' || comp.type === 'multimeter') {")
     && benchSrc2.includes("drag = { mode: 'move-psu', id: comp.id, startX: e.clientX, startY: e.clientY,")
     && benchSrc2.includes('origTx: comp.tx, origTz: comp.tz, tx: comp.tx, tz: comp.tz, moved: false, valid: true, lastValidPos: null }'), '');
-  check('(lp-r) bench.js: pill đếm ngược giữ 2s trên canvas (showHoldHint + benchHoldHint + đếm ngược còn Xs)',
+  check('(lp-r) bench.js: pill đếm ngược giữ 0,5s trên canvas (showHoldHint + benchHoldHint + đếm ngược còn Xs)',
     benchSrc2.includes('showHoldHint') && benchSrc2.includes("const holdHintEl = $('benchHoldHint')")
     && benchSrc2.includes('còn ') && benchSrc2.includes("disarmInspAutoClose();")
     && benchSrc2.includes('holdInterval') && benchSrc2.includes('holdStart'), '');
   check('(lp-r) bench.js: thả lệch vẫn đậu lỗ hợp lệ gần nhất (lastValidPos + resolveMoveDrop ở pointerup move/move-psu)',
     benchSrc2.includes('lastValidPos') && benchSrc2.includes('resolveMoveDrop({ moved: d.moved')
-    && benchSrc2.includes('Giữ chưa đủ 2 giây'), '');
+    && benchSrc2.includes('Giữ chưa đủ 0,5 giây') && benchSrc2.includes('triedMove'), '');
   // resolveMoveDrop thuần (bench-model.js): ưu tiên vị trí hiện tại nếu
   // hợp lệ, nếu không lấy vị trí hợp lệ gần nhất đã đi qua; chưa di
   // chuyển hoặc chưa qua vị trí hợp lệ nào thì null (về chỗ cũ).

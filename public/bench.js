@@ -80,7 +80,7 @@ function main() {
   let placementMode = null;     // type đang chờ bấm lỗ để đặt (bấm khay, không kéo)
   let placementRot = 0;         // góc xoay khi đặt bằng bấm (0..3, R để xoay)
   let drag = null;              // {mode:'palette'|'move'|'move-psu'|'orbit'|'wire-end'|'hold', ...}
-  const HOLD_TO_MOVE_MS = 2000; // nhấn giữ đủ 2 giây mới được kéo di chuyển linh kiện
+  const HOLD_TO_MOVE_MS = 500; // nhấn giữ đủ 0,5 giây mới được kéo di chuyển linh kiện (Điệp 01/12: 0,5s là đủ, tránh click chậm thành kéo thả)
   let pressedBtn = null;        // id nút đang nhấn giữ trên bàn
   let pressedKeypad = null;     // phím bàn phím đang nhấn giữ {id, row, col} hoặc null
   let wireAddrError = '';       // lỗi nhập địa chỉ lỗ trong Inspector dây
@@ -3070,26 +3070,27 @@ void main() {
         e.preventDefault();
         return;
       }
-      // Chỉ di chuyển khi nhấn và giữ đủ 2 giây rồi mới kéo (tránh di
-      // chuyển không như ý khi bấm chọn linh kiện). Nhấn giữ đủ 2s thì
-      // drag chuyển sang 'move' và hiện khung sáng + trạng thái báo đã giữ;
-      // nhả trước 2s chỉ là bấm chọn, linh kiện đứng yên.
+      // Chỉ di chuyển khi nhấn và giữ đủ 0,5 giây rồi mới kéo (tránh di
+      // chuyển không như ý khi bấm chọn linh kiện, kể cả click chậm — Điệp
+      // 01/12: 0,5s là đủ). Nhấn giữ đủ 0,5s thì drag chuyển sang 'move' và
+      // hiện khung sáng + trạng thái báo đã giữ; nhả trước 0,5s chỉ là bấm
+      // chọn, linh kiện đứng yên.
       // Pill đếm ngược hiện ngay trên canvas (nhìn thấy ở mọi tab — dòng
       // trạng thái ở tab Linh kiện bị ẩn khi đang ở tab code, Điệp 01/12
       // giữ mà không thấy gì nên tưởng kéo hỏng); popup cũng không tự tắt
-      // đúng lúc vừa giữ đủ 2s.
+      // đúng lúc vừa giữ đủ 0,5s.
       disarmInspAutoClose();
       const moveMode = 'move';
       const holdStart = performance.now();
       drag = { mode: 'hold', id: comp.id, startX: e.clientX, startY: e.clientY, moveMode,
         origAnchor: comp.anchor, origRot: comp.rot || 0, rot: comp.rot || 0, anchor: comp.anchor, valid: true,
-        origTx: comp.tx, origTz: comp.tz, moved: false, holdTimer: null, holdInterval: null, holdStart, lastValidPos: null };
-      showHoldHint('Giữ để di chuyển ' + compLabel(comp) + '… còn 2,0s', 0);
-      setStatus('Đang giữ ' + compLabel(comp) + ' — giữ yên 2 giây rồi kéo.');
+        origTx: comp.tx, origTz: comp.tz, moved: false, triedMove: false, holdTimer: null, holdInterval: null, holdStart, lastValidPos: null };
+      showHoldHint('Giữ để di chuyển ' + compLabel(comp) + '… còn 0,5s', 0);
+      setStatus('Đang giữ ' + compLabel(comp) + ' — giữ yên 0,5 giây rồi kéo.');
       const holdIv = setInterval(() => {
         if (!drag || drag.mode !== 'hold' || drag.id !== comp.id) { clearInterval(holdIv); return; }
         const left = Math.max(0, (HOLD_TO_MOVE_MS - (performance.now() - drag.holdStart)) / 1000);
-        showHoldHint('Giữ để di chuyển ' + compLabel(comp) + '… còn ' + left.toFixed(1).replace('.', ',') + 's', 1 - left / 2);
+        showHoldHint('Giữ để di chuyển ' + compLabel(comp) + '… còn ' + left.toFixed(1).replace('.', ',') + 's', 1 - left / (HOLD_TO_MOVE_MS / 1000));
       }, 100);
       drag.holdInterval = holdIv;
       drag.holdTimer = setTimeout(() => {
@@ -3098,8 +3099,8 @@ void main() {
         drag.mode = drag.moveMode;
         const c = state.components.find((x) => x.id === comp.id);
         if (c) showHighlight(c.anchor, c.type, c.rot || 0, true);
-        showHoldHint('Đã giữ 2 giây — kéo để di chuyển!', 1, 'ready');
-        setStatus('Đã giữ 2 giây — kéo để di chuyển ' + compLabel(comp) + '.');
+        showHoldHint('Đã giữ 0,5 giây — kéo để di chuyển!', 1, 'ready');
+        setStatus('Đã giữ 0,5 giây — kéo để di chuyển ' + compLabel(comp) + '.');
       }, HOLD_TO_MOVE_MS);
       renderer.domElement.setPointerCapture(e.pointerId);
       e.preventDefault();
@@ -3137,7 +3138,14 @@ void main() {
       return;
     }
     if (!drag) return;
-    if (drag.mode === 'hold') return; // chưa đủ 2 giây giữ: linh kiện đứng yên, kéo chưa có tác dụng
+    if (drag.mode === 'hold') {
+      // Chưa đủ 0,5 giây giữ: linh kiện đứng yên, kéo chưa có tác dụng.
+      // Nhưng ghi lại là đã thử kéo (chuột di chuyển >4px trong lúc giữ) để
+      // lúc nhả còn báo rõ luật giữ 0,5s; bấm-nhả yên (click, kể cả click
+      // chậm) thì im lặng như cũ.
+      if (Math.abs(e.clientX - drag.startX) + Math.abs(e.clientY - drag.startY) > 4) drag.triedMove = true;
+      return;
+    }
     if (drag.mode === 'wire-end') {
       if (Math.abs(e.clientX - drag.startX) + Math.abs(e.clientY - drag.startY) > 4) drag.moved = true;
       const w = state.wires.find((x) => x.id === drag.wireId);
@@ -3240,16 +3248,15 @@ void main() {
       if (d.holdTimer) clearTimeout(d.holdTimer);
       if (d.holdInterval) clearInterval(d.holdInterval);
       hideHoldHint();
-      // Nhả trước 2 giây: chỉ là bấm chọn (đã select ở pointerdown), không
-      // di chuyển. Nhưng nếu đã giữ một lúc rồi mới nhả (đang cố kéo mà
-      // chưa đủ 2s) thì báo rõ luật giữ 2s, thay vì im lặng như trước.
-      const heldMs = performance.now() - (d.holdStart || performance.now());
-      if (heldMs >= 500) {
+      // Nhả trước 0,5 giây: chỉ là bấm chọn (đã select ở pointerdown),
+      // không di chuyển. Nhưng nếu đã kéo thử trong lúc giữ (đang cố kéo mà
+      // chưa đủ 0,5s) thì báo rõ luật giữ 0,5s, thay vì im lặng như trước.
+      if (d.triedMove) {
         const c0 = state.components.find((c) => c.id === d.id);
-        setStatus('Giữ chưa đủ 2 giây — nhấn giữ ' + (c0 ? compLabel(c0) : 'linh kiện') + ' đủ 2 giây rồi kéo.');
+        setStatus('Giữ chưa đủ 0,5 giây — nhấn giữ ' + (c0 ? compLabel(c0) : 'linh kiện') + ' đủ 0,5 giây rồi kéo.');
       }
       if (selected) armInspAutoClose();
-      return; // nhả trước 2 giây: chỉ là bấm chọn, linh kiện đứng yên
+      return; // nhả trước 0,5 giây: chỉ là bấm chọn, linh kiện đứng yên
     }
     if (d.mode === 'wire-end') {
       if (ghostLine) ghostLine.visible = false;
