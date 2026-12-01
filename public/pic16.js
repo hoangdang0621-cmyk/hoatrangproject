@@ -307,6 +307,17 @@ const MNEMONICS = new Set(['NOP', 'RETURN', 'RETFIE', 'RETLW', 'CALL', 'GOTO',
   'ANDWF', 'ANDLW', 'IORWF', 'IORLW', 'XORWF', 'XORLW', 'INCF', 'DECFSZ',
   'INCFSZ', 'DECF', 'COMF', 'RLF', 'RRF', 'SWAPF', 'BSF', 'BCF', 'BTFSS',
   'BTFSC', 'SLEEP', 'CLRWDT']);
+// Mọi từ khoá đứng đầu dòng mà assembler tự xử lý (lệnh + chỉ thị): một
+// dòng bắt đầu bằng các từ này là lệnh/chỉ thị trọn vẹn, KHÔNG phải dạng
+// "nhãn + lệnh" (xem khối tách nhãn bên dưới). Dùng để tránh nhầm toán hạng
+// trùng tên chỉ thị thành nhãn, vd "BANKSEL res" bị tách thành nhãn
+// BANKSEL + chỉ thị RES (biến toàn cục tên res, data, db... đều dính).
+const DIRECTIVES = new Set([...MNEMONICS, 'DB', 'DW', 'DATA', 'DT', 'DA', 'RES',
+  'FILL', 'BANKSEL', 'PAGESEL', 'EQU', 'VARIABLE', 'CONSTANT', 'ORG', 'END',
+  '__CONFIG', 'CONFIG', 'LIST', '#INCLUDE', 'INCLUDE', 'PROCESSOR', 'ERRORLEVEL',
+  'TITLE', 'PAGE', 'SUBTITLE', 'MESSG', 'EXPAND', 'NOEXPAND', 'NOLIST', 'SET',
+  'RADIX', 'MACRO', 'IF', 'WHILE', '#IFDEF', '#IFNDEF', 'ENDM', 'ENDIF', 'ENDW',
+  '#ENDIF', 'ELSE', '#ELSE', 'DE', 'ERROR', 'CBLOCK', 'ENDC']);
 
 function splitOperands(s) {
   // Tách theo dấu phẩy, giữ nguyên 'x' trong ngoặc đơn
@@ -379,12 +390,13 @@ function encodeInstruction(mn, ops, symbols, lineNo, radix = 10, curAddr = null)
     if (ops.length !== 2) return err(`${mn} cần dạng: ${mn} f, bit`);
     const f = num(ops[0]);
     if (f === undefined) return err(`Không hiểu thanh ghi "${ops[0]}"`);
-    let b = num(ops[1]);
-    if (b === undefined) {
-      const bn = ops[1].toUpperCase();
-      if (bn in BIT_NAMES) b = BIT_NAMES[bn];
-      else return err(`Không hiểu bit "${ops[1]}"`);
-    }
+    // Tên bit (C/Z/...) luôn ưu tiên trước tên biến: một biến toàn cục
+    // tên `c` không được 'ăn' mất cờ Carry trong `BTFSC STATUS, C`
+    // (trước đây num('C') trả về địa chỉ của biến c -> lỗi 'Số bit
+    // phải 0..7' khó hiểu mỗi khi code dùng nhân/chia/dịch).
+    const bn = ops[1].toUpperCase();
+    let b = bn in BIT_NAMES ? BIT_NAMES[bn] : num(ops[1]);
+    if (b === undefined) return err(`Không hiểu bit "${ops[1]}"`);
     if (b < 0 || b > 7) return err(`Số bit phải 0..7, nhận ${b}`);
     return { code: bitBase[mn] | (b << 7) | (f & 0x7f), size: 1 };
   }
@@ -511,7 +523,11 @@ export function assemble(source) {
     // (EQU / VARIABLE / CONSTANT giữ nguyên dạng "TÊN <từ khoá> giá trị" nên
     // không tách ở đây, chúng tự lấy tên từ parts[0] bên dưới.)
     {
-      const mLbl = rest.match(/^([A-Za-z_][A-Za-z0-9_]*)\s+(.+)$/);
+      // Chỉ tách "nhãn + lệnh" khi từ ĐẦU TIÊN không phải lệnh/chỉ thị:
+      // "BANKSEL res" là lệnh BANKSEL với toán hạng là biến res, không phải
+      // nhãn BANKSEL + chỉ thị RES (từ thứ hai trùng tên chỉ thị).
+      const firstTok = rest.split(/\s+/)[0].toUpperCase();
+      const mLbl = !DIRECTIVES.has(firstTok) && rest.match(/^([A-Za-z_][A-Za-z0-9_]*)\s+(.+)$/);
       if (mLbl) {
         const second = mLbl[2].split(/\s+/)[0].toUpperCase();
         const isDirOrMn = MNEMONICS.has(second) || second === 'DB' || second === 'DW' || second === 'DATA'

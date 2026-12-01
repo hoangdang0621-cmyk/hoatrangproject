@@ -3,14 +3,14 @@
 // chưa nạp chương trình nào; code mẫu nằm sẵn trong tab "Nạp viết code",
 // người dùng bấm "Nạp & chạy" thì chip mới chạy. ProgramRunner điều khiển
 // chạy/tạm dừng/chạy từng lệnh/breakpoint.
-import { createCPU, ProgramRunner, cyclesForElapsedMs, applySolvedVoltages, parsePicPinId, cpuStateSnapshot } from './pic16.js?v=20261125cd';
+import { createCPU, ProgramRunner, cyclesForElapsedMs, applySolvedVoltages, parsePicPinId, cpuStateSnapshot } from './pic16.js?v=20261125cf';
 import {
   resolvePeripherals, ledStates, buzzerStates, sevenSegStates,
   applyButtonToCpu, applyPotToCpu, applyKeypadToCpu,
 } from './wiring.js?v=20261125by';
 import { defaultBenchState, benchToNetlist, crystalFreq } from './bench-model.js?v=20261125ck';
 import { meterReadings, motorReadings, scopeVoltages, pushScopeSample, SCOPE_MAX_SAMPLES, solveCircuit, serialWiringMap } from './circuit-solver.js?v=20261125cl';
-import { compileC } from './c-compiler.js?v=20261125cj';
+import { compileC } from './c-compiler.js?v=20261125cl';
 
 const cpu = createCPU();
 cpu.clockHz = 4000000;

@@ -1410,14 +1410,24 @@ class Parser {
       this.next(); // extern
       isExtern = true;
     }
+    // Hàm ngắt có thể viết từ hạn định TRƯỚC kiểu trả về:
+    // `__interrupt void isr(void) { ... }` (ít gặp, XC8 vẫn nhận).
+    let isr = this.parseIsrQualifier();
     const line = t.line;
     const type = this.parseType();
     const td = this._typedefInfo;
     // Khai báo trần (không có declarator): vd `enum Color {A,B};` hay
     // `int;` — hợp lệ trong C, chỉ là định nghĩa/đăng ký kiểu.
     if (this.checkOp(';')) {
+      if (isr) throw this.err(t, '__interrupt chỉ dùng cho định nghĩa hàm, không dùng cho khai báo trần');
       this.next();
       return [];
+    }
+    // Dạng chuẩn: từ hạn định SAU kiểu trả về, trước tên hàm:
+    // `void __interrupt() isr(void) { ... }`.
+    if (!isr) isr = this.parseIsrQualifier();
+    if (isr && this.checkOp(';')) {
+      throw this.err(this.peek(), `'${isr.keyword}' là từ khóa dành riêng cho hàm ngắt, không dùng làm tên biến — đổi tên biến khác`);
     }
     const pointer = this.parsePointerStars() + (td?.pointer || 0);
     const nameTok = this.expectIdent('cần tên hàm hoặc tên biến');
@@ -1430,13 +1440,17 @@ class Parser {
         // field pointer để khỏi mất thông tin kiểu trả về là con trỏ).
         const proto = { kind: 'func', name: nameTok.value, returnType: type, params, body: null, line };
         if (pointer) proto.pointer = pointer;
+        if (isr) { proto.isr = true; proto.isrPriority = isr.priority; }
         return [proto];
       }
       const body = this.parseBlock();
       const node = { kind: 'func', name: nameTok.value, returnType: type, params, body, line };
       if (pointer) node.pointer = pointer;
+      if (isr) { node.isr = true; node.isrPriority = isr.priority; }
       return [node];
     }
+    // Biến toàn cục: __interrupt không dùng cho biến.
+    if (isr) throw this.err(nameTok, '__interrupt chỉ dùng cho định nghĩa hàm, không dùng cho biến');
     // Biến toàn cục (có thể nhiều biến 1 dòng: int a, b = 2;)
     const first = this.parseDeclaratorRest(type, nameTok, pointer, td);
     // extern có khởi tạo (extern int x = 5;) là định nghĩa thật trong C,
@@ -1489,6 +1503,33 @@ class Parser {
     }
     this.typedefs.set(nameTok.value, { type, pointer, isArray, arraySize, arrayDims });
     return null;
+  }
+
+  // Từ hạn định hàm ngắt XC8: __interrupt[(high_priority|low_priority)]
+  // hoặc interrupt (kiểu HI-TECH, XC8 vẫn nhận; cũng nhận ngoặc đơn tùy
+  // chọn cho đồng nhất). Chỉ dùng trước tên hàm: sau kiểu trả về
+  // (`void __interrupt() isr(void)`) hoặc trước kiểu trả về
+  // (`__interrupt void isr(void)`). PIC16 chỉ có 1 vector nên mức ưu
+  // tiên chỉ được nhận rồi bỏ qua (code PIC18 copy từ mạng vẫn biên dịch
+  // được). Trả {priority, keyword} hoặc null nếu token hiện tại không
+  // phải từ hạn định ngắt. Nội dung khác trong ngoặc -> lỗi rõ.
+  parseIsrQualifier() {
+    const t = this.peek();
+    if (t.type !== 'ident' || (t.value !== '__interrupt' && t.value !== 'interrupt')) return null;
+    this.next();
+    let priority = null;
+    if (this.checkOp('(')) {
+      this.next();
+      if (!this.checkOp(')')) {
+        const p = this.expectIdent('cần high_priority hoặc low_priority trong __interrupt(...)');
+        if (p.value !== 'high_priority' && p.value !== 'low_priority') {
+          throw this.err(p, `__interrupt chỉ nhận (high_priority) hoặc (low_priority), không phải (${p.value})`);
+        }
+        priority = p.value;
+      }
+      this.expectOp(')', 'thiếu dấu ) sau __interrupt(...)');
+    }
+    return { priority, keyword: t.value };
   }
 
   parseParams() {
@@ -2070,6 +2111,10 @@ function checkSemantics(ast) {
         errors.push({ line: d.line, message: `hàm ${d.name} đã định nghĩa` });
       } else if (!prev) {
         funcs.set(d.name, d);
+      } else if (!prev.body && d.body) {
+        // Định nghĩa thật thay thế khai báo mẫu (để cờ isr và thân hàm
+        // của định nghĩa được dùng khi kiểm tra lệnh gọi).
+        funcs.set(d.name, d);
       }
     } else if (d.kind === 'vardecl') {
       globals.push(d);
@@ -2077,6 +2122,24 @@ function checkSemantics(ast) {
   }
   if (!funcs.has('main')) {
     errors.push({ line: 1, message: 'hàm main không có' });
+  }
+
+  // --- Kiểm tra hàm ngắt: PIC16 chỉ có 1 vector nên chỉ được 1 ISR;
+  // ISR phải trả void và không có tham số (luật XC8).
+  const isrDefs = ast.decls.filter((d) => d.kind === 'func' && d.body && d.isr);
+  // Tên các hàm ngắt (kể cả prototype) — checkExpr dùng để chặn gọi
+  // trực tiếp hàm ngắt; gắn lên Map funcs để khỏi đổi chữ ký checkExpr.
+  funcs.isrNames = new Set(ast.decls.filter((d) => d.kind === 'func' && d.isr).map((d) => d.name));
+  if (isrDefs.length > 1) {
+    errors.push({ line: isrDefs[1].line, message: `chỉ được có 1 hàm ngắt (__interrupt) — đã có ${isrDefs[0].name} (dòng ${isrDefs[0].line}) và ${isrDefs[1].name}` });
+  }
+  for (const fn of isrDefs) {
+    if (fn.returnType !== 'void' || fn.pointer) {
+      errors.push({ line: fn.line, message: `hàm ngắt ${fn.name} phải trả về void` });
+    }
+    if (fn.params.length > 0) {
+      errors.push({ line: fn.line, message: `hàm ngắt ${fn.name} không được có tham số` });
+    }
   }
 
   // Phạm vi toàn cục "gốc": chỉ chứa tên SFR/bit (dòng 0 = luôn thấy được).
@@ -2287,6 +2350,9 @@ function checkExpr(expr, scopes, errors, funcs) {
       if (expr.base) checkExpr(expr.base, scopes, errors, funcs);
       break;
     case 'call':
+      if (funcs.isrNames && funcs.isrNames.has(expr.name)) {
+        errors.push({ line: expr.line, message: `không được gọi trực tiếp hàm ngắt ${expr.name} — nó chỉ chạy khi ngắt xảy ra` });
+      }
       if (!funcs.has(expr.name) && !BUILTIN_FUNCS.has(expr.name)) {
         errors.push({ line: expr.line, message: `chưa khai báo hàm ${expr.name}` });
       }

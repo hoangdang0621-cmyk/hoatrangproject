@@ -9296,6 +9296,337 @@ void main(void) { while (1) { } }
   }
 }
 
+{
+  // (bp-k) __interrupt() ISR (cx8 đợt 5, Điệp 01/12 'làm hết'): vector
+  // 0x04, prologue/epilogue lưu W/STATUS/PCLATH/FSR, RETFIE, pool tạm
+  // riêng __C_I0..15 cho ngữ cảnh ngắt, 1 ISR duy nhất, void + không
+  // tham số, gọi trực tiếp ISR báo lỗi, helper gọi từ cả 2 nơi báo lỗi.
+  // TMR0 chạy clock nội khi OPTION_REG=0x08 (T0CS=0, PSA=1 -> tăng mỗi
+  // chu kỳ, tràn mỗi 256 chu kỳ); OPTION reset 0xFF có T0CS=1 (clock
+  // ngoài) nên TMR0 đứng yên — test phải ghi OPTION_REG trước.
+  // Cờ TMR0IF là 1 bit nên 2 lần tràn trong lúc ISR chưa kịp xoá cờ chỉ
+  // đếm 1 lần (đúng phần cứng thật) — số lần ngắt chỉ khẳng định bằng
+  // khoảng, không bằng số chính xác. Đọc gộp 2 cổng có thể dở giữa 2
+  // lần ghi của ISR nên dung sai thêm ±256.
+  const run = (src, cycles = 300000) => runC(src, cycles);
+  const combined = (cpu) => (cpu.readPort(2) << 8) | cpu.readPort(1);
+  const tmr0Prog = (head, body) => [
+    'int count;',
+    head + ' {',
+    '  if (TMR0IF) {',
+    '    TMR0IF = 0;',
+    ...body,
+    '  }',
+    '}',
+    'void main(void) {',
+    '  TRISB = 0;',
+    '  TRISC = 0;',
+    '  OPTION_REG = 0x08;',
+    '  GIE = 1;',
+    '  TMR0IE = 1;',
+    '  while (1) { }',
+    '}',
+    '',
+  ].join('\n');
+  const countBody = ['    count++;', '    PORTB = count;', '    PORTC = count >> 8;'];
+  // ISR TMR0 cơ bản: ~1162 lần / 300k chu kỳ (tràn mỗi 256 chu kỳ).
+  {
+    const t = run(tmr0Prog('void __interrupt() isr(void)', countBody));
+    const c = combined(t.cpu);
+    check('(bp-k) ISR TMR0: đếm vào khoảng 800-1180', t.r.ok && c >= 800 && c <= 1180, `combined=${c} errors=${JSON.stringify(t.r.errors)}`);
+  }
+  // (high_priority) / (low_priority) được nhận rồi bỏ qua (PIC16 1 vector).
+  {
+    const t1 = run(tmr0Prog('void __interrupt(high_priority) isr(void)', countBody));
+    const c1 = combined(t1.cpu);
+    check('(bp-k) ISR (high_priority): chạy như ISR thường', t1.r.ok && c1 >= 800 && c1 <= 1180, `combined=${c1} errors=${JSON.stringify(t1.r.errors)}`);
+    const t2 = run(tmr0Prog('void __interrupt(low_priority) isr(void)', countBody));
+    const c2 = combined(t2.cpu);
+    check('(bp-k) ISR (low_priority): chạy như ISR thường', t2.r.ok && c2 >= 800 && c2 <= 1180, `combined=${c2} errors=${JSON.stringify(t2.r.errors)}`);
+  }
+  // Kiểu HI-TECH: void interrupt isr(void) (không có __interrupt).
+  {
+    const t = run(tmr0Prog('void interrupt isr(void)', countBody));
+    const c = combined(t.cpu);
+    check('(bp-k) ISR kiểu interrupt trần: chạy như ISR thường', t.r.ok && c >= 800 && c <= 1180, `combined=${c} errors=${JSON.stringify(t.r.errors)}`);
+  }
+  // Từ hạn định viết trước kiểu trả về: __interrupt void isr(void).
+  {
+    const t = run([
+      'int count;',
+      '__interrupt void isr(void) {',
+      '  if (TMR0IF) {',
+      '    TMR0IF = 0;',
+      '    count++;',
+      '    PORTC = count;',
+      '  }',
+      '}',
+      'void main(void) {',
+      '  TRISC = 0;',
+      '  OPTION_REG = 0x08;',
+      '  GIE = 1;',
+      '  TMR0IE = 1;',
+      '  while (1) { }',
+      '}',
+      '',
+    ].join('\n'));
+    check('(bp-k) ISR __interrupt đứng trước void: chạy, PORTC vào khoảng 70-160', t.r.ok && t.cpu.readPort(2) >= 70 && t.cpu.readPort(2) <= 160, `PORTC=${t.cpu.readPort(2)} errors=${JSON.stringify(t.r.errors)}`);
+  }
+  // Giữ ngữ cảnh 16-bit + FSR: main điền mảng qua con trỏ (p++/a[i] dùng
+  // FSR), cộng dồn qua STATUS (vòng for + cộng có nhớ), ISR xen vào giữa
+  // lúc tính toán — kết quả vẫn đúng, ticks vẫn đếm.
+  {
+    const t = run([
+      'int a[4];',
+      'int s;',
+      'int ticks;',
+      'void __interrupt() isr(void) {',
+      '  if (TMR0IF) {',
+      '    TMR0IF = 0;',
+      '    ticks++;',
+      '  }',
+      '}',
+      'void main(void) {',
+      '  int i;',
+      '  int *p;',
+      '  TRISB = 0;',
+      '  TRISC = 0;',
+      '  TRISD = 0;',
+      '  OPTION_REG = 0x08;',
+      '  GIE = 1;',
+      '  TMR0IE = 1;',
+      '  p = a;',
+      '  for (i = 0; i < 4; i++) {',
+      '    *p = i * 3 + 1;',
+      '    p++;',
+      '  }',
+      '  s = a[0] + a[1] + a[2] + a[3];',
+      '  PORTB = s;',
+      '  PORTC = s >> 8;',
+      '  while (1) {',
+      '    PORTD = ticks;',
+      '  }',
+      '}',
+      '',
+    ].join('\n'));
+    check('(bp-k) giữ ngữ cảnh: mảng qua con trỏ a={1,4,7,10} cộng đúng 22', t.r.ok && t.cpu.readPort(1) === 0x16 && t.cpu.readPort(2) === 0x00, `PORTB=${t.cpu.readPort(1).toString(16)} PORTC=${t.cpu.readPort(2).toString(16)} errors=${JSON.stringify(t.r.errors)}`);
+    check('(bp-k) giữ ngữ cảnh: ISR vẫn đếm ticks trong lúc main tính', t.r.ok && t.cpu.readPort(3) >= 70 && t.cpu.readPort(3) <= 160, `PORTD=${t.cpu.readPort(3)}`);
+  }
+  // Giữ ngữ cảnh 32-bit: main tính long nhân/chia 50 lần trong lúc TMR0
+  // ngắt liên tục (~470 lần ngắt trong lúc tính); r và q phải đúng từng
+  // byte, ticks ở PORTD chứng tỏ ngắt đã xảy ra trong lúc tính.
+  // (50 lần ~110k chu kỳ; 200 lần cần ~480k chu kỳ, vượt 300k của runC.)
+  {
+    const prog32 = (out) => [
+      'long r;',
+      'long q;',
+      'int ticks;',
+      'void __interrupt() isr(void) {',
+      '  if (TMR0IF) {',
+      '    TMR0IF = 0;',
+      '    ticks++;',
+      '  }',
+      '}',
+      'void main(void) {',
+      '  int k;',
+      '  TRISB = 0;',
+      '  TRISC = 0;',
+      '  TRISD = 0;',
+      '  TRISA = 0;',
+      '  OPTION_REG = 0x08;',
+      '  GIE = 1;',
+      '  TMR0IE = 1;',
+      '  for (k = 0; k < 50; k++) {',
+      '    r = 12345L * 6789L;',
+      '    q = 100000L / 7;',
+      '  }',
+      ...out,
+      '  while (1) { }',
+      '}',
+      '',
+    ].join('\n');
+    const ta = run(prog32(['  PORTB = r;', '  PORTC = r >> 8;', '  PORTD = ticks;', '  PORTA = q;']));
+    check('(bp-k) giữ ngữ cảnh 32-bit: r=12345*6789=83810205, byte thấp đúng', ta.r.ok && ta.cpu.readPort(1) === 0x9d && ta.cpu.readPort(2) === 0xd7, `PORTB=${ta.cpu.readPort(1).toString(16)} PORTC=${ta.cpu.readPort(2).toString(16)} errors=${JSON.stringify(ta.r.errors)}`);
+    check('(bp-k) giữ ngữ cảnh 32-bit: q=100000/7=14285, byte thấp đúng', ta.r.ok && (ta.cpu.readPort(0) & 0x3f) === 0x0d, `PORTA=${(ta.cpu.readPort(0) & 0x3f).toString(16)}`);
+    check('(bp-k) giữ ngữ cảnh 32-bit: ngắt đã xảy ra trong lúc tính (PORTD=ticks)', ta.r.ok && ta.cpu.readPort(3) >= 140 && ta.cpu.readPort(3) <= 190, `PORTD=${ta.cpu.readPort(3)}`);
+    const tb = run(prog32(['  PORTB = r >> 16;', '  PORTC = r >> 24;', '  PORTD = ticks;', '  PORTA = q >> 8;']));
+    check('(bp-k) giữ ngữ cảnh 32-bit: r byte cao đúng (0xFE/0x04)', tb.r.ok && tb.cpu.readPort(1) === 0xfe && tb.cpu.readPort(2) === 0x04, `PORTB=${tb.cpu.readPort(1).toString(16)} PORTC=${tb.cpu.readPort(2).toString(16)} errors=${JSON.stringify(tb.r.errors)}`);
+    check('(bp-k) giữ ngữ cảnh 32-bit: q byte cao đúng (0x37)', tb.r.ok && (tb.cpu.readPort(0) & 0x3f) === 0x37, `PORTA=${(tb.cpu.readPort(0) & 0x3f).toString(16)}`);
+  }
+  // Ngắt ngoài RB0/INT: cạnh lên (INTEDG=1) ngắt 1 lần, cạnh xuống không
+  // ngắt, cạnh lên lần 2 ngắt tiếp; main vẫn chạy (INTE/GIE đã bật).
+  {
+    const src = [
+      'int count;',
+      'void __interrupt() isr(void) {',
+      '  if (INTF) {',
+      '    INTF = 0;',
+      '    count++;',
+      '    PORTC = count;',
+      '  }',
+      '}',
+      'void main(void) {',
+      '  TRISB = 0x01;',
+      '  TRISC = 0;',
+      '  OPTION_REG = 0x48;',
+      '  INTE = 1;',
+      '  GIE = 1;',
+      '  while (1) { }',
+      '}',
+      '',
+    ].join('\n');
+    const r = compileC(src);
+    const cpu = createCPU();
+    if (r.ok) cpu.loadProgram(r.program);
+    runUntil(cpu, 2000);
+    cpu.setPinInput(1, 0, 0);
+    runUntil(cpu, 4000);
+    cpu.setPinInput(1, 0, 1); // cạnh lên -> INTF
+    runUntil(cpu, 20000);
+    check('(bp-k) ngắt RB0/INT: cạnh lên đếm 1', r.ok && cpu.readPort(2) === 1, `PORTC=${cpu.readPort(2)} errors=${JSON.stringify(r.errors)}`);
+    cpu.setPinInput(1, 0, 0); // cạnh xuống: INTEDG=1 nên không ngắt
+    runUntil(cpu, 40000);
+    check('(bp-k) ngắt RB0/INT: cạnh xuống không đếm thêm', r.ok && cpu.readPort(2) === 1, `PORTC=${cpu.readPort(2)}`);
+    cpu.setPinInput(1, 0, 1); // cạnh lên lần 2
+    runUntil(cpu, 60000);
+    check('(bp-k) ngắt RB0/INT: cạnh lên lần 2 đếm 2, main vẫn chạy', r.ok && cpu.readPort(2) === 2, `PORTC=${cpu.readPort(2)}`);
+  }
+  // ISR gọi hàm thường (chỉ gọi từ ISR): hàm dùng pool tạm ngắt, CALL /
+  // RETURN cân bằng, RETFIE về main đúng.
+  {
+    const t = run([
+      'int count;',
+      'void bump(void) { count++; }',
+      'void __interrupt() isr(void) {',
+      '  if (TMR0IF) {',
+      '    TMR0IF = 0;',
+      '    bump();',
+      '    PORTB = count;',
+      '    PORTC = count >> 8;',
+      '  }',
+      '}',
+      'void main(void) {',
+      '  TRISB = 0;',
+      '  TRISC = 0;',
+      '  OPTION_REG = 0x08;',
+      '  GIE = 1;',
+      '  TMR0IE = 1;',
+      '  while (1) { }',
+      '}',
+      '',
+    ].join('\n'));
+    const c = combined(t.cpu);
+    check('(bp-k) ISR gọi hàm thường: bump() đếm đúng, về main đúng', t.r.ok && c >= 800 && c <= 1180, `combined=${c} errors=${JSON.stringify(t.r.errors)}`);
+  }
+  // ISR tăng biến toàn cục, main đọc liên tục (đọc 16-bit không nguyên tử
+  // trên CPU 8-bit nên dung sai +256 cho lần đọc dở).
+  {
+    const t = run([
+      'int ticks;',
+      'void __interrupt() isr(void) {',
+      '  if (TMR0IF) {',
+      '    TMR0IF = 0;',
+      '    ticks++;',
+      '  }',
+      '}',
+      'void main(void) {',
+      '  TRISB = 0;',
+      '  TRISC = 0;',
+      '  OPTION_REG = 0x08;',
+      '  GIE = 1;',
+      '  TMR0IE = 1;',
+      '  while (1) {',
+      '    PORTB = ticks;',
+      '    PORTC = ticks >> 8;',
+      '  }',
+      '}',
+      '',
+    ].join('\n'));
+    const c = combined(t.cpu);
+    check('(bp-k) ISR đổi biến toàn cục, main đọc: ticks vào khoảng 900-1450', t.r.ok && c >= 900 && c <= 1450, `combined=${c} errors=${JSON.stringify(t.r.errors)}`);
+  }
+  // Lỗi rõ: 2 ISR, ISR có tham số, ISR trả non-void, gọi trực tiếp ISR,
+  // helper gọi từ cả 2 nơi, mức ưu tiên lạ, __interrupt cho biến,
+  // __delay_ms trong ISR thì biên dịch được.
+  {
+    const r2 = compileC('void __interrupt() isr1(void) { }\nvoid __interrupt() isr2(void) { }\nvoid main(void) { }\n');
+    check('(bp-k) 2 ISR: báo lỗi rõ, nêu cả 2 tên', !r2.ok && r2.errors.some((e) => e.message.includes('isr1') && e.message.includes('isr2')), JSON.stringify(r2.errors));
+    const r3 = compileC('void __interrupt() isr(int x) { }\nvoid main(void) { }\n');
+    check('(bp-k) ISR có tham số: báo lỗi rõ', !r3.ok && r3.errors.some((e) => e.message.includes('không được có tham số')), JSON.stringify(r3.errors));
+    const r4 = compileC('int __interrupt() isr(void) { return 0; }\nvoid main(void) { }\n');
+    check('(bp-k) ISR trả non-void: báo lỗi rõ', !r4.ok && r4.errors.some((e) => e.message.includes('phải trả về void')), JSON.stringify(r4.errors));
+    const r5 = compileC('void __interrupt() isr(void) { }\nvoid main(void) { isr(); }\n');
+    check('(bp-k) gọi trực tiếp ISR: báo lỗi rõ', !r5.ok && r5.errors.some((e) => e.message.includes('không được gọi trực tiếp')), JSON.stringify(r5.errors));
+    const r6 = compileC('int count;\nvoid bump(void) { count++; }\nvoid __interrupt() isr(void) {\n  if (TMR0IF) { TMR0IF = 0; bump(); }\n}\nvoid main(void) {\n  GIE = 1;\n  TMR0IE = 1;\n  bump();\n  while (1) { }\n}\n');
+    check('(bp-k) helper gọi từ cả ISR và main: báo lỗi rõ, nêu tên hàm', !r6.ok && r6.errors.some((e) => e.message.includes('bump')), JSON.stringify(r6.errors));
+    const r7 = compileC('void __interrupt(foo) isr(void) { }\nvoid main(void) { }\n');
+    check('(bp-k) __interrupt(foo): báo lỗi rõ, nêu high/low_priority', !r7.ok && r7.errors.some((e) => e.message.includes('high_priority')), JSON.stringify(r7.errors));
+    const r8 = compileC('__interrupt int x;\nvoid main(void) { }\n');
+    check('(bp-k) __interrupt cho biến: báo lỗi rõ', !r8.ok && r8.errors.some((e) => e.message.includes('__interrupt')), JSON.stringify(r8.errors));
+    const r9 = compileC('void __interrupt() isr(void) {\n  if (TMR0IF) { TMR0IF = 0; __delay_ms(1); }\n}\nvoid main(void) {\n  GIE = 1;\n  TMR0IE = 1;\n  while (1) { }\n}\n');
+    check('(bp-k) __delay_ms trong ISR: biên dịch được', r9.ok, JSON.stringify(r9.errors));
+  }
+  // Không có ISR: không phát vector — asm không có ORG 4 / RETFIE.
+  // (Lưu ý: program[4] KHÔNG phải 0 — khi không có vector, code
+  // __C_START chảy thẳng qua địa chỉ 1..4; kiểm tra đúng là không có
+  // lệnh ORG 4 trong asm.)
+  {
+    const r = compileC('void main(void) { TRISB = 0; PORTB = 0xA5; while (1) { } }\n');
+    check('(bp-k) không ISR: asm không có ORG 4 / RETFIE', r.ok && !r.asm.includes('ORG 4') && !r.asm.includes('RETFIE'), `ORG4=${r.asm.includes('ORG 4')} RETFIE=${r.asm.includes('RETFIE')}`);
+    const rp = compileC('void __interrupt() isr(void);\nvoid main(void) { while (1) { } }\n');
+    check('(bp-k) chỉ có prototype ISR: biên dịch được, không phát vector', rp.ok && !rp.asm.includes('ORG 4'), JSON.stringify(rp.errors));
+  }
+  // Phát hiện kèm theo khi test ISR 32-bit: biến toàn cục tên `c` +
+  // nhân/chia/dịch từng biên dịch LỖI 'Số bit phải 0..7' — assembler
+  // giải `C` trong `BTFSC STATUS, C` thành địa chỉ của biến c thay vì
+  // cờ Carry. Đã sửa ở pic16.js (tên bit ưu tiên trước tên biến);
+  // `c` giờ là tên biến bình thường như mọi tên khác.
+  {
+    const tc = run([
+      'int a = 6, b = 5, c = 7, r;',
+      'void main(void) {',
+      '  TRISB = 0;',
+      '  r = a * b + c;',
+      '  PORTB = r;',
+      '  while (1) { }',
+      '}',
+      '',
+    ].join('\n'), 100000);
+    check('(bp-k) biến toàn cục tên c + nhân int: biên dịch và chạy đúng 37', tc.r.ok && tc.cpu.readPort(1) === 37, `PORTB=${tc.cpu.readPort(1)} errors=${JSON.stringify(tc.r.errors)}`);
+    const tl = run([
+      'long a = 2, b = 3, c = 4, d = 5, e = 6, f = 7, g = 8, h = 9, r;',
+      'void main(void) {',
+      '  TRISB = 0;',
+      '  r = a * b + c * d + e * f + g * h;',
+      '  PORTB = r;',
+      '  while (1) { }',
+      '}',
+      '',
+    ].join('\n'), 100000);
+    check('(bp-k) biến toàn cục tên c + 4 phép nhân long: đúng 140', tl.r.ok && tl.cpu.readPort(1) === 140, `PORTB=${tl.cpu.readPort(1)} errors=${JSON.stringify(tl.r.errors)}`);
+  }
+}
+
+// (bp-l) Assembler: tên biến trùng từ khoá/chỉ thị (phát hiện khi kiểm
+// chứng đợt 5, 01/12). Gốc: khối tách "nhãn + lệnh" trong assemble() chỉ
+// xem từ THỨ HAI có phải lệnh/chỉ thị không — "BANKSEL res" bị tách thành
+// nhãn BANKSEL + chỉ thị RES rỗng, nên biến toàn cục tên res/data/db/call
+// đều biên dịch lỗi "RES không hiểu". Đã sửa: chỉ tách nhãn khi từ ĐẦU
+// TIÊN không phải lệnh/chỉ thị (bảng DIRECTIVES trong pic16.js).
+{
+  const tRes = runC('int c;\nint a;\nint b;\nint res;\nvoid main(void) {\nTRISB = 0;\nTRISD = 0;\na = 6;\nb = 7;\nc = 5;\nres = a * b + c;\nPORTB = res;\nPORTD = res >> 8;\nwhile (1) { }\n}\n', 20000);
+  check('(bp-l) biến toàn cục res + nhân: 6*7+5=47', tRes.r.ok && tRes.cpu.readPort(1) === 47, `PORTB=${tRes.cpu.readPort(1)} errors=${JSON.stringify(tRes.r.errors)}`);
+  const tData = runC('int data;\nvoid main(void) {\nTRISB = 0;\nTRISD = 0;\ndata = 0x1234;\nPORTB = data;\nPORTD = data >> 8;\nwhile (1) { }\n}\n', 20000);
+  check('(bp-l) biến toàn cục data = 0x1234', tData.r.ok && tData.cpu.readPort(1) === 0x34 && tData.cpu.readPort(3) === 0x12, `PORTB=${tData.cpu.readPort(1)} PORTD=${tData.cpu.readPort(3)} errors=${JSON.stringify(tData.r.errors)}`);
+  const tDb = runC('int db;\nvoid main(void) {\nTRISB = 0;\ndb = 0x55;\nPORTB = db;\nwhile (1) { }\n}\n', 20000);
+  check('(bp-l) biến toàn cục db = 0x55', tDb.r.ok && tDb.cpu.readPort(1) === 0x55, `PORTB=${tDb.cpu.readPort(1)} errors=${JSON.stringify(tDb.r.errors)}`);
+  const tCall = runC('int call;\nvoid main(void) {\nTRISB = 0;\ncall = 3;\nPORTB = call;\nwhile (1) { }\n}\n', 20000);
+  check('(bp-l) biến toàn cục call = 3 (trùng tên lệnh CALL)', tCall.r.ok && tCall.cpu.readPort(1) === 3, `PORTB=${tCall.cpu.readPort(1)} errors=${JSON.stringify(tCall.r.errors)}`);
+  // Nhãn không dấu hai chấm vẫn tách đúng sau khi thêm guard.
+  const tLbl = assemble(' ORG 0\nLOOP MOVLW 0x01\n GOTO LOOP\n');
+  check('(bp-l) nhãn không dấu hai chấm "LOOP MOVLW 1" vẫn tách đúng', tLbl.errors.length === 0 && tLbl.program[0] === 0x3001 && tLbl.program[1] === 0x2800, `errors=${JSON.stringify(tLbl.errors)} prog=${tLbl.program[0]?.toString(16)}/${tLbl.program[1]?.toString(16)}`);
+}
+
 console.log(`\nKết quả: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 

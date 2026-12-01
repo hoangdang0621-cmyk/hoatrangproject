@@ -29,12 +29,19 @@
 //     cấp phát theo ngăn xếp lúc biên dịch biểu thức (allocTemp/freeTemp),
 //     giải phóng ngay sau khi dùng xong. Mọi genExpr() trả về 1 biến tạm
 //     đúng bằng độ rộng yêu cầu (want), bên gọi phải freeTemp() sau khi dùng.
+//     Code chạy trong ngữ cảnh ngắt (ISR + hàm nó gọi) dùng pool RIÊNG
+//     __C_I0..__C_I15 ở cuối bank 3 (0x1E0-0x1EF, 16 byte) để không đè
+//     biến tạm của code thường đang dở dang lúc ngắt ập tới (xem mục Ngắt).
 //   - Slot trợ giúp runtime ở bank 0 (0x50-0x64): __C_MA/__C_MB/__C_MR/
 //     __C_MC (nhân), __C_DA/__C_DB/__C_DQ/__C_DR/__C_DC (chia), __C_SH
 //     (đếm dịch), __C_SG (cờ dấu cho chia có dấu), __C_D0/__C_D1/__C_D2
-//     (đếm delay).
+//     (đếm delay); bộ 32-bit ở 0x65-0x74 (__C_EA/__C_EB/__C_ER/__C_EQ);
+//     4 slot lưu ngữ cảnh ngắt ở 0x75-0x78 (__C_ISW/__C_ISS/__C_ISP/
+//     __C_ISF: W/STATUS/PCLATH/FSR).
 //   - Biến người dùng (toàn cục + cục bộ + tham số + trả về) bắt đầu ở
-//     bank 1 (0xA0-0xEF), rồi bank 2 (0x110-0x16F), bank 3 (0x190-0x1EF).
+//     bank 1 (0xA0-0xEF), rồi bank 2 (0x110-0x16F), bank 3 (0x190-0x1DF);
+//     cuối bank 3 (0x1E0-0x1EF) dành cho pool tạm của ngắt, không cấp
+//     cho biến người dùng.
 //     Biến 16-bit và mảng KHÔNG BAO GIỜ cắt qua ranh giới bank (hết chỗ thì
 //     nhảy sang bank sau). Hết RAM -> lỗi "tràn bộ nhớ RAM".
 //   - Tham số hàm: slot __P_<tên hàm>_<i> (riêng từng hàm). Giá trị trả:
@@ -63,7 +70,24 @@
 //   trả từ slot __R_... Hàm kết thúc bằng RETURN (nhãn __C_FN_<tên>_RET).
 //   Chương trình: ORG 0; GOTO __C_START; __C_START khởi tạo biến toàn cục
 //   rồi CALL __C_FN_MAIN; sau main là __C_HALT: GOTO __C_HALT để CPU
-//   không chạy lạc. Không dùng ngắt nên vector 0x04 không cần.
+//   không chạy lạc. Có ISR thì chèn thêm vector: ORG 4; GOTO __C_FN_isr
+//   (giữa GOTO __C_START và nhãn __C_START); không có ISR thì vùng
+//   0x01-0x04 giữ 0 như trước.
+//
+// Ngắt (__interrupt, đợt 5): PIC16 chỉ có 1 vector 0x04 nên chỉ được 1
+//   ISR, phải trả void và không tham số (frontend kiểm tra). CPU khi ngắt
+//   chỉ push PC + clear GIE rồi nhảy 0x04 (pic16.js step(), giống phần
+//   cứng thật) — KHÔNG lưu ngữ cảnh — nên prologue của ISR tự lưu W,
+//   STATUS, PCLATH, FSR vào 4 slot chung 0x75-0x78 rồi epilogue khôi
+//   phục ngược lại và kết bằng RETFIE (pop PC + set GIE). ISR và hàm nó
+//   gọi dùng pool tạm riêng __C_I0..15 (xem trên). GIỚI HẠN (giống XC8,
+//   chưa nhân đôi hàm/thư viện cho 2 ngữ cảnh): (a) hàm vừa được gọi từ
+//   ISR vừa từ code thường -> lỗi biên dịch rõ (phải tách thành 2 hàm);
+//   (b) hàm trợ giúp dùng slot cố định chung (__C_MA... nhân/chia,
+//   __C_D0... delay) — ISR mà nhân/chia/delay trong lúc code thường đang
+//   dở phép nhân/chia/delay thì phép của code thường bị sai (cùng cảnh báo
+//   như hàm thư viện không tái nhập của XC8); giữ thân ISR ngắn, chỉ
+//   xoá cờ + đếm + bật/tắt chân thì an toàn tuyệt đối.
 //
 // Nhân/chia/modulo 16-bit: PIC không có lệnh nhân/chia nên dùng hàm trợ
 //   giúp __C_MUL16 (cộng-dịch 16 vòng) và __C_DIV16 (trừ-dịch không dấu
@@ -100,7 +124,7 @@
 //     thống (thanh ghi, lệnh, __C_*).
 // ---------------------------------------------------------------------------
 
-import { REGISTERS, FIELD_NAMES } from './pic16.js?v=20261125cd';
+import { REGISTERS, FIELD_NAMES } from './pic16.js?v=20261125cf';
 
 // Số bit của tên bit (sao chép từ BIT_NAMES trong pic16.js — bảng đó không
 // export nên codegen giữ 1 bản riêng; chỉ dùng để tra số bit, không ảnh
@@ -144,10 +168,12 @@ const BIT_NAMES = {
 // --- Vùng nhớ cố định -------------------------------------------------------
 const TEMP_BASE = 0x20;        // pool biến tạm __C_T0..__C_T47 (bank 0)
 const TEMP_POOL_SIZE = 48;     // 0x20-0x4F
+const ISR_TEMP_BASE = 0x1E0;   // pool biến tạm RIÊNG cho ngữ cảnh ngắt
+const ISR_TEMP_POOL_SIZE = 16; // __C_I0..__C_I15 (cuối bank 3)
 const USER_BANKS = [           // bank GPR cho biến người dùng
   [0xA0, 0xF0],                // bank 1: 0xA0-0xEF
   [0x110, 0x170],              // bank 2: 0x110-0x16F
-  [0x190, 0x1F0],              // bank 3: 0x190-0x1EF
+  [0x190, 0x1E0],              // bank 3: 0x190-0x1DF (0x1E0-0x1EF dành cho pool ngắt)
 ];
 
 // Slot trợ giúp runtime (bank 0, sau pool tạm): tên -> {addr, size}
@@ -159,12 +185,16 @@ const USER_BANKS = [           // bank GPR cho biến người dùng
 //     nên ensureBank không chèn BANKSEL) — đều an toàn cho slot cố định.
 //   Bộ đếm vòng lặp tái dùng __C_MC (nhân) / __C_DC (chia), cờ dấu tái
 //   dùng __C_SG như bản 16-bit.
+//   0x75-0x78: 4 slot lưu ngữ cảnh ngắt — __C_ISW (W), __C_ISS (STATUS),
+//     __C_ISP (PCLATH), __C_ISF (FSR). Nằm trong RAM chung 0x70-0x7F nên
+//     prologue/epilogue không cần BANKSEL (bankOf() trả -1).
 const HELPER_SLOTS = [
   ['__C_MA', 0x50, 2], ['__C_MB', 0x52, 2], ['__C_MR', 0x54, 2], ['__C_MC', 0x56, 1],
   ['__C_DA', 0x57, 2], ['__C_DB', 0x59, 2], ['__C_DQ', 0x5B, 2], ['__C_DR', 0x5D, 2], ['__C_DC', 0x5F, 1],
   ['__C_SH', 0x60, 1], ['__C_SG', 0x61, 1],
   ['__C_D0', 0x62, 1], ['__C_D1', 0x63, 1], ['__C_D2', 0x64, 1],
   ['__C_EA', 0x65, 4], ['__C_EB', 0x69, 4], ['__C_ER', 0x6D, 4], ['__C_EQ', 0x71, 4],
+  ['__C_ISW', 0x75, 1], ['__C_ISS', 0x76, 1], ['__C_ISP', 0x77, 1], ['__C_ISF', 0x78, 1],
 ];
 const HELPER = {};
 for (const [name, addr, size] of HELPER_SLOTS) HELPER[name] = { name, addr, size };
@@ -344,6 +374,10 @@ class Codegen {
     this.addrToSym = new Map(); // addr -> tên symbol đầu tiên ở đó
     this.labelN = 0;
     this.tempTop = 0;           // byte đã dùng trong pool tạm (0..48)
+    this.tempBase = TEMP_BASE;  // pool tạm đang dùng (main: 0x20, ISR: 0x1E0)
+    this.tempPrefix = '__C_T';  // tiền tố symbol của pool tạm đang dùng
+    this.tempPoolSize = TEMP_POOL_SIZE;
+    this.isrFunc = null;        // funcInfo của hàm ngắt (nếu có)
     this.curBank = -1;          // bank hiện tại: 0..3, -1 = không biết
     this.curFunc = null;        // func info đang sinh code
     this.scopes = [];           // ngăn xếp Map tên biến -> varInfo
@@ -546,6 +580,12 @@ class Codegen {
       this.allocs.push({ name: `__C_T${i}`, addr: TEMP_BASE + i, size: 1 });
       if (!this.addrToSym.has(TEMP_BASE + i)) this.addrToSym.set(TEMP_BASE + i, `__C_T${i}`);
     }
+    // Pool tạm riêng cho ngữ cảnh ngắt (cuối bank 3): ISR + hàm nó gọi
+    // dùng __C_I0..15 thay cho __C_T0..47.
+    for (let i = 0; i < ISR_TEMP_POOL_SIZE; i++) {
+      this.allocs.push({ name: `__C_I${i}`, addr: ISR_TEMP_BASE + i, size: 1 });
+      if (!this.addrToSym.has(ISR_TEMP_BASE + i)) this.addrToSym.set(ISR_TEMP_BASE + i, `__C_I${i}`);
+    }
     for (const [name, addr, size] of HELPER_SLOTS) {
       this.allocs.push({ name, addr, size });
       if (!this.addrToSym.has(addr)) this.addrToSym.set(addr, name);
@@ -589,6 +629,7 @@ class Codegen {
       const retWidth = fn.pointer ? 2 : fn.returnType === 'void' ? 0 : this.typeWidth(fn.returnType);
       const info = {
         def: fn, name: fn.name, returnType: fn.returnType,
+        isr: !!fn.isr, isrContext: false,
         retWidth, retSigned: fn.pointer ? false : this.typeSigned(fn.returnType),
         retIsPointer: !!fn.pointer,
         retElemWidth: fn.pointer ? this.typeWidth(fn.returnType) : 1,
@@ -649,7 +690,44 @@ class Codegen {
     }
 
     // Đồ thị gọi hàm -> phát hiện đệ quy (trực tiếp/gián tiếp).
-    this.checkRecursion(funcDefs);
+    const callGraph = this.checkRecursion(funcDefs);
+    // --- Ngữ cảnh ngắt (tái dùng đồ thị gọi hàm) ---
+    // ISR (checkSemantics đã chặn 2 ISR; đây chỉ chọn ISR để sinh vector).
+    const isrDefs = funcDefs.filter((fn) => fn.isr);
+    if (isrDefs.length > 0) {
+      const info = this.funcs.get(isrDefs[0].name);
+      if (info) this.isrFunc = info;
+    }
+    // Hàm nào chạy trong ISR (ISR + hàm nó gọi, bắc cầu) dùng pool tạm
+    // riêng __C_I0..15. Hàm vừa được gọi từ ISR vừa từ code thường thì
+    // KHÔNG an toàn (XC8 nhân đôi hàm cho 2 ngữ cảnh, cx8 chưa làm) nên
+    // báo lỗi rõ thay vì chạy sai lặng. Hàm thư viện (__delay_ms, strlen,
+    // ...) không có trong this.funcs nên tự bỏ qua ở vòng kiểm tra.
+    const reachableFrom = (roots) => {
+      const seen = new Set();
+      const q = [...roots];
+      while (q.length) {
+        const n = q.pop();
+        if (seen.has(n)) continue;
+        seen.add(n);
+        const next = callGraph.get(n);
+        if (next) for (const m of next) if (!seen.has(m)) q.push(m);
+      }
+      return seen;
+    };
+    const isrReachable = this.isrFunc ? reachableFrom([this.isrFunc.name]) : new Set();
+    const mainReachable = reachableFrom(['main']);
+    const isrNamesSet = new Set(isrDefs.map((fn) => fn.name));
+    for (const name of isrReachable) {
+      if (isrNamesSet.has(name)) continue; // gọi trực tiếp ISR đã có lỗi riêng
+      const info = this.funcs.get(name);
+      if (!info || !mainReachable.has(name)) continue;
+      this.err(info.def.line, `hàm ${name} được gọi cả từ hàm ngắt và từ code thường — cx8 chưa nhân đôi hàm cho 2 ngữ cảnh (biến tạm sẽ bị đè), hãy tách thành 2 hàm riêng (một cho ngắt, một cho code thường)`);
+    }
+    for (const fn of funcDefs) {
+      const info = this.funcs.get(fn.name);
+      if (info) info.isrContext = isrReachable.has(fn.name);
+    }
     // case trùng giá trị trong mỗi switch.
     for (const fn of funcDefs) this.walkStmtForSwitch(fn.body);
   }
@@ -994,6 +1072,7 @@ class Codegen {
         this.err(s.line, 'gọi hàm đệ quy (chưa hỗ trợ)');
       }
     }
+    return graph; // prepass tái dùng cho phân tích ngữ cảnh ngắt
   }
 
   walkStmtForSwitch(stmt) {
@@ -1049,20 +1128,22 @@ class Codegen {
     this.curBank = b;
   }
 
-  // --- Biến tạm (pool __C_T0..47, ngăn xếp) --------------------------------
+  // --- Biến tạm (pool __C_T0..47, ngăn xếp; ngữ cảnh ngắt dùng pool
+  // riêng __C_I0..15 — xem tempBase/tempPrefix/tempPoolSize, genFunction
+  // chuyển pool khi sinh code cho ISR và hàm nó gọi) ----------------------
   allocTemp(n) {
-    if (this.tempTop + n > TEMP_POOL_SIZE) {
+    if (this.tempTop + n > this.tempPoolSize) {
       this.err(1, 'biểu thức quá phức tạp (hết biến tạm)');
-      return { addr: TEMP_BASE, sym: '__C_T0', width: n, signed: false };
+      return { addr: this.tempBase, sym: `${this.tempPrefix}0`, width: n, signed: false };
     }
     const off = this.tempTop;
     this.tempTop += n;
-    return { addr: TEMP_BASE + off, sym: `__C_T${off}`, width: n, signed: false };
+    return { addr: this.tempBase + off, sym: `${this.tempPrefix}${off}`, width: n, signed: false };
   }
   freeTemp(n) { this.tempTop = Math.max(0, this.tempTop - n); }
   // Biến tạm đang ở đỉnh ngăn xếp, đổi độ rộng tại chỗ (dùng cho ++/cast).
   resizeTopTemp(t, newWidth) {
-    const base = t.addr - TEMP_BASE;
+    const base = t.addr - this.tempBase;
     this.tempTop = base + newWidth;
     t.width = newWidth;
   }
@@ -2772,6 +2853,13 @@ class Codegen {
   // =========================================================================
   genCall(node, want, valueUsed, line) {
     const name = node.name;
+    // Gọi trực tiếp hàm ngắt: frontend đã chặn ở checkSemantics; đây là
+    // lưới an toàn khi generateC được gọi thẳng không qua parseC.
+    const callee = this.funcs.get(name);
+    if (callee && callee.isr) {
+      this.err(line, `không được gọi trực tiếp hàm ngắt ${name} — nó chỉ chạy khi ngắt xảy ra`);
+      return this.dummyTemp(want);
+    }
     if (name === '__delay_ms' || name === '__delay_us') {
       if (node.args.length !== 1) {
         this.err(line, `${name} cần 1 đối số`);
@@ -3546,6 +3634,14 @@ class Codegen {
   // =========================================================================
   genFunction(fnInfo) {
     this.curFunc = fnInfo;
+    // Hàm chạy trong ngữ cảnh ngắt (ISR + hàm nó gọi) dùng pool tạm riêng
+    // __C_I0..15 để không đè biến tạm của code thường đang dở dang lúc
+    // ngắt ập tới; xong thì trả lại pool thường.
+    const inIsrCtx = !!(fnInfo.isr || fnInfo.isrContext);
+    const savedPool = { base: this.tempBase, prefix: this.tempPrefix, size: this.tempPoolSize, top: this.tempTop };
+    if (inIsrCtx) {
+      this.tempBase = ISR_TEMP_BASE; this.tempPrefix = '__C_I'; this.tempPoolSize = ISR_TEMP_POOL_SIZE; this.tempTop = 0;
+    }
     const globalScope = new Map();
     for (const { decl, info } of this.globals) {
       if (decl.line < fnInfo.def.line) globalScope.set(decl.name, info);
@@ -3556,11 +3652,60 @@ class Codegen {
     }
     this.scopes = [globalScope, paramScope];
     this.emitLabel(fnInfo.label);
+    if (fnInfo.isr) this.emitIsrPrologue(fnInfo.def.line);
     this.genBlock(fnInfo.def.body);
     this.emitLabel(fnInfo.retLabel);
-    this.emit('RETURN');
+    if (fnInfo.isr) {
+      // Mọi `return;` trong thân ISR nhảy tới đây (genStmt 'return' phát
+      // GOTO retLabel); rơi khỏi cuối thân cũng tới đây. Khôi phục ngữ
+      // cảnh rồi RETFIE (pop PC + set GIE) thay vì RETURN.
+      this.emitIsrEpilogue(fnInfo.def.line);
+      this.emit('RETFIE', fnInfo.def.line);
+    } else {
+      this.emit('RETURN');
+    }
     this.scopes = [];
     this.curFunc = null;
+    if (inIsrCtx) {
+      this.tempBase = savedPool.base; this.tempPrefix = savedPool.prefix;
+      this.tempPoolSize = savedPool.size; this.tempTop = savedPool.top;
+    }
+  }
+
+  // Prologue/epilogue hàm ngắt (kiểu XC8): CPU khi ngắt chỉ push PC +
+  // clear GIE, KHÔNG lưu ngữ cảnh (pic16.js step(), giống phần cứng
+  // thật) nên ISR phải tự lưu/khôi phục W, STATUS, PCLATH, FSR vào 4 slot
+  // chung 0x75-0x78 (không cần BANKSEL).
+  //   Lưu: W trước (MOVWF không đổi cờ), rồi STATUS qua SWAPF (không đổi
+  //   cờ), rồi PCLATH/FSR qua MOVF (đổi cờ Z nhưng Z đã lưu xong).
+  //   Khôi phục ngược: FSR/PCLATH trước (MOVF làm lệch Z nhưng STATUS
+  //   chưa khôi phục nên không sao), rồi STATUS (MOVWF không đổi cờ),
+  //   rồi W qua SWAPF kép (không đổi cờ).
+  // LƯU Ý TÁI NHẬP (giống XC8): hàm trợ giúp dùng slot cố định chung
+  // (__C_MA... nhân/chia, __C_D0... delay) KHÔNG được tách riêng cho
+  // ngắt — ISR mà nhân/chia/__delay_ms trong lúc code thường đang dở
+  // phép nhân/chia/delay thì phép của code thường bị sai. Giữ thân ISR
+  // ngắn (xoá cờ, đếm, bật/tắt chân) thì an toàn tuyệt đối.
+  emitIsrPrologue(line) {
+    const isw = HELPER.__C_ISW, iss = HELPER.__C_ISS, isp = HELPER.__C_ISP, isf = HELPER.__C_ISF;
+    this.emit(`MOVWF ${isw.name}`, line);
+    this.emit('SWAPF STATUS, W', line);
+    this.emit(`MOVWF ${iss.name}`, line);
+    this.emitMovfW(0x0a, 'PCLATH', 0, line);
+    this.emit(`MOVWF ${isp.name}`, line);
+    this.emitMovfW(0x04, 'FSR', 0, line);
+    this.emit(`MOVWF ${isf.name}`, line);
+  }
+  emitIsrEpilogue(line) {
+    const isw = HELPER.__C_ISW, iss = HELPER.__C_ISS, isp = HELPER.__C_ISP, isf = HELPER.__C_ISF;
+    this.emitMovfW(isf.addr, isf.name, 0, line);
+    this.emitMovwf(0x04, 'FSR', 0, line);
+    this.emitMovfW(isp.addr, isp.name, 0, line);
+    this.emitMovwf(0x0a, 'PCLATH', 0, line);
+    this.emit(`SWAPF ${iss.name}, W`, line);
+    this.emit('MOVWF STATUS', line);
+    this.emit(`SWAPF ${isw.name}, F`, line);
+    this.emit(`SWAPF ${isw.name}, W`, line);
   }
 
   emitCode() {
@@ -3570,6 +3715,13 @@ class Codegen {
     }
     this.emit('ORG 0');
     this.emit('GOTO __C_START');
+    if (this.isrFunc) {
+      // Vector ngắt 0x04: CPU nhảy tới đây khi ngắt được phép xảy ra
+      // (pic16.js step(): push PC, GIE=0, pc=0x04). Không có ISR thì
+      // vùng 0x01-0x04 giữ 0 như trước (program[4] === 0).
+      this.emit('ORG 4');
+      this.emit(`GOTO ${this.isrFunc.label}`);
+    }
     this.emitLabel('__C_START');
     // Khởi tạo biến toàn cục (chạy 1 lần trước main).
     const globalScope = new Map();
