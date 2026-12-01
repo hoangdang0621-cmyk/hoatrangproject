@@ -264,7 +264,7 @@ button { cursor: pointer; }
 .bench-insp-hole { width: 100%; font-family: "Fira Code", monospace; margin: 4px 0 8px; }
 .bench-insp-err { color: var(--color-destructive); font-size: 0.9rem; min-height: 1.2em; margin: 4px 0 8px; }
 .bench-insp-err:empty { display: none; }
-.bench-insp-foot { padding: 12px 16px; border-top: 1px solid var(--color-border); flex-shrink: 0; }
+.bench-insp-foot { padding: 12px 16px; border-top: 1px solid var(--color-border); flex-shrink: 0; display: flex; gap: 8px; }
 .bench-conns { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
 .bench-conn {
   display: flex; justify-content: space-between; gap: 8px;

@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { assemble, createCPU, parseIntelHex, exportHex, disassemble, ProgramRunner, cyclesForElapsedMs, LCD, applySolvedVoltages, configFoscMode, cpuStateSnapshot, REGISTERS, FIELD_NAMES } from './public/pic16.js';
 import { defaultNetlist, resolvePeripherals, checkWiring, ledStates, buzzerStates, sevenSegStates, SEVEN_SEG_TERMS, applyButtonToCpu, applyPotToCpu, applyKeypadToCpu, KEYPAD_KEYS, PIC_PINS, netLevel, SIGNAL_COLORS } from './public/wiring.js';
-import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picAnchor, legsFor, canPlace, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps } from './public/bench-model.js';
+import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picAnchor, legsFor, canPlace, rotateComponent, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps } from './public/bench-model.js';
 import { LABS, getLab, buildLabState } from './public/labs.js';
 import { buildSolverNets, solveLinear, solveCircuit, meterReadings, motorReadings, MOTOR_MAX_RPM, scopeVoltages, pushScopeSample, SCOPE_MAX_SAMPLES, formatVolts, formatAmps, formatCurrentDirection, LED_FORWARD_VOLTS, LED_SERIES_OHMS, PIC_OUTPUT_VOLTS, sevenSegReadings, sevenSegDigit, BUZZER_OHMS, BUZZER_ON_VOLTS, LED_MAX_VOLTS, serialWiringMap } from './public/circuit-solver.js';
 import { compileC, C_VERSION } from './public/c-compiler.js';
@@ -728,6 +728,41 @@ function rewire(netlist, a, b, a2, b2) {
   const s = sanitizeState({ components: [{ id: 'X', type: 'led', anchor: 'zzz' }], wires: 'rong' });
   check('(b-i) sanitize rác: có chip PIC + nguồn 5V', s.components.some((c) => c.type === 'pic') && s.components.some((c) => c.type === 'psu'), JSON.stringify(s.components.map((c) => c.type)));
   check('(b-i) sanitize rác: linh kiện lỗi bị loại', s.components.length === 2, `n=${s.components.length}`);
+}
+
+// (b-j) Nút "Xoay 90°" trong Inspector: xoay tại chỗ, mỗi lần 90°
+// (Điệp 01/12). Dây ở lỗ cũ không đi theo (như kéo di chuyển).
+{
+  const st = defaultBenchState();
+  st.components.push({ id: 'R1', type: 'resistor', anchor: 'e50', rot: 0, props: { value: 220 } });
+  const legs = () => legsFor(st.components.find((c) => c.id === 'R1'));
+  check('(b-j) điện trở e50 rot 0: chân e50, e54', JSON.stringify(legs().map((l) => l.hole)) === JSON.stringify(['e50', 'e54']), JSON.stringify(legs()));
+  const r1 = rotateComponent(st, 'R1');
+  check('(b-j) xoay 1 lần: rot 0 -> 1, chân e50, i50', r1.ok && r1.rot === 1 && JSON.stringify(legs().map((l) => l.hole)) === JSON.stringify(['e50', 'i50']), `r=${JSON.stringify(r1)} legs=${JSON.stringify(legs())}`);
+  rotateComponent(st, 'R1');
+  check('(b-j) xoay lần 2: rot 2, chân e50, e46', st.components.find((c) => c.id === 'R1').rot === 2 && JSON.stringify(legs().map((l) => l.hole)) === JSON.stringify(['e50', 'e46']), JSON.stringify(legs()));
+  st.components.find((c) => c.id === 'R1').rot = 3;
+  const r4 = rotateComponent(st, 'R1');
+  check('(b-j) xoay từ rot 3: quay về 0, chân e50, e54', r4.ok && r4.rot === 0 && JSON.stringify(legs().map((l) => l.hole)) === JSON.stringify(['e50', 'e54']), `r=${JSON.stringify(r4)} legs=${JSON.stringify(legs())}`);
+  // Từ chối: chân xoay tới đã có chân khác.
+  const st2 = defaultBenchState();
+  st2.components.push({ id: 'R1', type: 'resistor', anchor: 'e45', rot: 0, props: { value: 220 } });
+  st2.components.push({ id: 'LED0', type: 'led', anchor: 'i45', rot: 0, props: { color: '#DC2626' } });
+  const rOcc = rotateComponent(st2, 'R1');
+  check('(b-j) xoay vướng chân LED ở i45: từ chối, rot giữ 0', rOcc.ok === false && st2.components.find((c) => c.id === 'R1').rot === 0, JSON.stringify(rOcc));
+  // Từ chối: chân xoay tới nằm dưới thân chip.
+  const st3 = defaultBenchState();
+  st3.components.push({ id: 'R1', type: 'resistor', anchor: 'a30', rot: 0, props: { value: 220 } });
+  const rPic = rotateComponent(st3, 'R1');
+  check('(b-j) xoay đưa chân e30 xuống dưới thân chip: từ chối', rPic.ok === false && st3.components.find((c) => c.id === 'R1').rot === 0, JSON.stringify(rPic));
+  // Từ chối: chân xoay tới rơi ra ngoài board (hàng 10 không có trên 830).
+  const st4 = defaultBenchState();
+  st4.components.push({ id: 'R1', type: 'resistor', anchor: 'g55', rot: 0, props: { value: 220 } });
+  const rOut = rotateComponent(st4, 'R1');
+  check('(b-j) xoay đưa chân ra ngoài board: từ chối', rOut.ok === false && st4.components.find((c) => c.id === 'R1').rot === 0, JSON.stringify(rOut));
+  check('(b-j) chip PIC không xoay được', rotateComponent(st, 'PIC1').ok === false, '');
+  check('(b-j) nguồn PSU không xoay được', rotateComponent(st, 'PSU1').ok === false, '');
+  check('(b-j) id lạ không xoay được', rotateComponent(st, 'XXX').ok === false, '');
 }
 
 // ===========================================================================

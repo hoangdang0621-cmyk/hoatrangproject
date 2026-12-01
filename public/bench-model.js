@@ -528,6 +528,23 @@ export function canPlace(state, type, anchor, rot = 0, ignoreId = null) {
   return { ok: true, legs };
 }
 
+// Xoay linh kiện tại chỗ 90° (rot = (rot+1) % 4). Chỉ linh kiện cắm trên
+// board (có anchor); chip PIC và dụng cụ trên mặt bàn không xoay được.
+// Chân xoay sang lỗ mới phải đặt được (canPlace) — vướng chân khác, rơi
+// ra ngoài board hay nằm dưới thân chip thì giữ nguyên và trả lỗi.
+// Dây dẫn gắn ở lỗ cũ KHÔNG đi theo (như kéo di chuyển linh kiện: dây
+// vẫn nằm ở lỗ cũ, chân cắm sang lỗ mới — đúng board thật).
+export function rotateComponent(state, id) {
+  const comp = state.components.find((c) => c.id === id);
+  if (!comp || !comp.anchor) return { ok: false, reason: 'Linh kiện này không xoay được.' };
+  if (comp.type === 'pic') return { ok: false, reason: 'Chip PIC không xoay được.' };
+  const rot = ((comp.rot || 0) + 1) % 4;
+  const chk = canPlace(state, comp.type, comp.anchor, rot, comp.id);
+  if (!chk.ok) return { ok: false, reason: chk.reason };
+  comp.rot = rot;
+  return { ok: true, rot };
+}
+
 // Bật/tắt chế độ đặt linh kiện dính: bấm lại đúng thẻ đang chọn thì thoát.
 export function togglePlacement(current, clicked) {
   return current === clicked ? null : clicked;

@@ -7,7 +7,7 @@ import {
   PITCH, holeId, holePos, allHoles, parseHole, rowZ,
   HOLE_RADIUS, HOLE_HEIGHT, holeCenterY,
   SEGMENT_LINE_WIDTH_MM, segmentBoundaries,
-  legOffsets, legsFor, picLegs, picLegsForAnchor, canPlace, benchToNetlist,
+  legOffsets, legsFor, picLegs, picLegsForAnchor, canPlace, rotateComponent, benchToNetlist,
   describeTerminal, defaultBenchState, nextComponentId, compLabel,
   defaultProps, sanitizeState, boardSize, colsOf, rowsOf, railColsOf, picCol,
   picRows, picBodyDepthForRows, bodyDepth, rowLabel,
@@ -20,10 +20,10 @@ import {
   parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ,
   clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf,
   stripKey, buildBenchNets,
-} from './bench-model.js?v=20261125ck';
+} from './bench-model.js?v=20261125cl';
 import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261125by';
-import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125cl';
-import { LABS, getLab, buildLabState } from './labs.js?v=20261125ck';
+import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125cm';
+import { LABS, getLab, buildLabState } from './labs.js?v=20261125cl';
 
 const $ = (id) => document.getElementById(id);
 const benchView = $('benchView');
@@ -1319,11 +1319,12 @@ void main() {
         return `<div class="bench-conn"><span>${term}</span><span>${other ? esc(holeName(other)) : 'chưa nối dây'}</span></div>`;
       }).join('')}</div>` : '';
       const canDelete = comp.type !== 'pic' && comp.type !== 'psu';
+      const canRotate = !!comp.anchor && comp.type !== 'pic';
       inspectorEl.innerHTML = `
         <div class="bench-insp-head"><div><strong>${esc(compLabel(comp))}</strong><div class="bench-insp-pos">${esc(pos)}</div></div>
         <button type="button" class="bench-insp-close" data-act="close" aria-label="Đóng">×</button></div>
         <div class="bench-insp-body">${body}${conns}${pins}${posts}</div>
-        ${canDelete ? '<div class="bench-insp-foot"><button type="button" class="btn btn-danger-outline btn-small" data-act="del-comp">Xoá linh kiện</button></div>' : ''}`;
+        ${(canDelete || canRotate) ? `<div class="bench-insp-foot">${canRotate ? '<button type="button" class="btn btn-small" data-act="rotate-comp">Xoay 90°</button>' : ''}${canDelete ? '<button type="button" class="btn btn-danger-outline btn-small" data-act="del-comp">Xoá linh kiện</button>' : ''}</div>` : ''}`;
       const resInput = inspectorEl.querySelector('#inspResVal');
       if (resInput) resInput.addEventListener('change', () => {
         const v = Math.round(Number(resInput.value));
@@ -1502,6 +1503,15 @@ void main() {
     inspectorEl.classList.add('open');
     inspectorEl.querySelector('[data-act="close"]')?.addEventListener('click', () => select(null));
     inspectorEl.querySelector('[data-act="del-comp"]')?.addEventListener('click', () => deleteSelected());
+    inspectorEl.querySelector('[data-act="rotate-comp"]')?.addEventListener('click', () => {
+      const r = rotateComponent(state, comp.id);
+      if (r.ok) {
+        save(); rebuildAll(); syncToCpu(); renderInspector();
+        setStatus('Đã xoay ' + compLabel(comp) + ' sang ' + (r.rot * 90) + '°.');
+      } else {
+        setStatus('Không xoay được ' + compLabel(comp) + ': ' + r.reason);
+      }
+    });
     inspectorEl.querySelector('[data-act="del-wire"]')?.addEventListener('click', () => deleteSelected());
   }
   function holeName(e) {
