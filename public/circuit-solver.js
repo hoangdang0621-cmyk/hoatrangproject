@@ -22,7 +22,7 @@
 import {
   DEFAULT_SIZE, legsFor, stripKey, parseHole, parsePsuPost, parseScopePost, parseSerialPost, parseMeterPost, psuVolts,
   normalizeWireEnd, meterMode,
-} from './bench-model.js?v=20261125cl';
+} from './bench-model.js?v=20261125cm';
 import { netLevel, sevenSegStates, SEVEN_SEG_TERMS, PIC_PINS } from './wiring.js?v=20261125by';
 
 export const LED_FORWARD_VOLTS = 2.0;  // sụt áp thuận LED khi sáng

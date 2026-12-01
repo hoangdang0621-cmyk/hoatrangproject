@@ -20,10 +20,10 @@ import {
   parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ,
   clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf,
   stripKey, buildBenchNets,
-} from './bench-model.js?v=20261125cl';
+} from './bench-model.js?v=20261125cm';
 import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261125by';
-import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125cm';
-import { LABS, getLab, buildLabState } from './labs.js?v=20261125cl';
+import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125cn';
+import { LABS, getLab, buildLabState } from './labs.js?v=20261125cm';
 
 const $ = (id) => document.getElementById(id);
 const benchView = $('benchView');
@@ -1319,7 +1319,7 @@ void main() {
         return `<div class="bench-conn"><span>${term}</span><span>${other ? esc(holeName(other)) : 'chưa nối dây'}</span></div>`;
       }).join('')}</div>` : '';
       const canDelete = comp.type !== 'pic' && comp.type !== 'psu';
-      const canRotate = !!comp.anchor && comp.type !== 'pic';
+      const canRotate = !!comp.anchor; // chip PIC cũng xoay được (Điệp 01/12); dụng cụ ngoài bàn không có anchor nên vẫn không có nút
       inspectorEl.innerHTML = `
         <div class="bench-insp-head"><div><strong>${esc(compLabel(comp))}</strong><div class="bench-insp-pos">${esc(pos)}</div></div>
         <button type="button" class="bench-insp-close" data-act="close" aria-label="Đóng">×</button></div>
@@ -1922,17 +1922,30 @@ void main() {
       // giữa lại theo size — đổi size board không dời chip).
       // Chân treo ngoài board (Mini 170) vẫn vẽ nhưng nhô lên khỏi mặt board.
       // Thân chip nằm giữa 2 hàng chân (z = điểm giữa 2 hàng chân).
+      const rot = comp.rot || 0;
       const cols = colsOf(state.size);
       const rows = rowsOf(state.size);
       const pa = parseHole(comp.anchor, state.size);
       const rT = pa ? pa.r : picRows(state.size)[0];
       const rB = rT + 6;
       const c0 = pa ? pa.c : picCol(state.size);
+      // Chân chip theo rot (picLegsForAnchor đã xoay): thân chip căn giữa
+      // theo hình bao của chân (min/max hàng/cột), không theo rT/rB nữa.
+      // Xoay dọc (rot 1/3) thì chân dài theo hàng: thân vẫn dài 52,5mm
+      // như chip thật, 2 chân ngoài cùng hơi thò ra ngoài đầu thân vì 20
+      // hàng trên board dài hơn 52,5mm do khe đoạn.
+      const chipLegs = picLegsForAnchor(comp.anchor, state.size, rot);
+      const legs0 = chipLegs.length ? chipLegs : picLegs(state.size, rot);
+      const legRs = legs0.map((l) => l.r), legCs = legs0.map((l) => l.c);
+      const rMin = Math.min(...legRs), rMax = Math.max(...legRs);
+      const cMin = Math.min(...legCs), cMax = Math.max(...legCs);
       // Thân chip nằm giữa 2 hàng chân theo tọa độ Z thật (có khe hở đoạn);
       // sâu thân tính từ 2 hàng chân neo, không dùng picRows theo size.
-      const chipZ = (rowZ(rT, rows) + rowZ(rB, rows)) / 2;
-      const cx = (c0 + 9.5 - (cols + 1) / 2) * PITCH;
-      const depth = picBodyDepthForRows(rT, rB, rows);
+      const chipZ = (rowZ(rMin, rows) + rowZ(rMax, rows)) / 2;
+      const cx = ((cMin + cMax) / 2 - (cols + 1) / 2) * PITCH;
+      // Sâu thân: rot 0/2 đo theo hàng chân (có khe đoạn), rot 1/3 đo theo
+      // cột chân (cột đều 2,54mm, không khe).
+      const depth = (rot === 1 || rot === 3) ? 6 * PITCH + 3 : picBodyDepthForRows(rT, rB, rows);
       // Thân chip có khấc lõm bán nguyệt ở đầu trái (như chip thật, Điệp
       // 30/11): Shape có cung lõm vào ở cạnh trái, extrude lên 4.5mm.
       // KHÔNG còn chấm trắng đánh dấu chân 1 (chấm trắng không giống chip
@@ -1948,20 +1961,27 @@ void main() {
       shape.lineTo(-hw, -hd);
       const bodyGeo = new THREE.ExtrudeGeometry(shape, { depth: 4.5, bevelEnabled: false });
       bodyGeo.rotateX(-Math.PI / 2);
+      // Xoay thân theo chip: khấc đầu trái (-x) quay về đầu chân 1/40.
+      // rotateY(-rot*90°) đưa khấc về đúng đầu: rot 1 khấc lên trên (-z),
+      // rot 2 khấc sang phải (+x), rot 3 khấc xuống dưới (+z).
+      if (rot) bodyGeo.rotateY(-rot * Math.PI / 2);
       const body = new THREE.Mesh(bodyGeo, stdMat(0x0F172A, { roughness: 0.4 }));
       body.position.set(cx, BOARD_TOP + 3.95, chipZ);
       body.castShadow = true;
       g.add(body);
       // Mặt trên chip: tên + ký hiệu chân (MCLR/RA0/RD0...) viết dọc sát 2 hàng chân (Điệp 30/11).
+      // Mặt trên là một phần của thân nên xoay cùng thân (xoay geometry,
+      // không xoay mesh — mesh giữ rotation 0).
+      const topGeo = new THREE.PlaneGeometry(52.5, depth);
+      topGeo.rotateX(-Math.PI / 2);
+      if (rot) topGeo.rotateY(-rot * Math.PI / 2);
       const top = new THREE.Mesh(
-        new THREE.PlaneGeometry(52.5, depth),
+        topGeo,
         new THREE.MeshBasicMaterial({ map: makePicTopTexture(depth), transparent: true }));
-      top.rotation.x = -Math.PI / 2;
       top.position.set(cx, BOARD_TOP + 8.5, chipZ);
       g.add(top);
       const pinMat = stdMat(0xCBD5E1, { metalness: 0.7, roughness: 0.35 });
-      const chipLegs = picLegsForAnchor(comp.anchor, state.size);
-      for (const leg of (chipLegs.length ? chipLegs : picLegs(state.size))) {
+      for (const leg of legs0) {
         const px = (leg.c - (cols + 1) / 2) * PITCH;
         const pz = rowZ(leg.r, rows);
         const pin = new THREE.Mesh(new THREE.BoxGeometry(1.0, 4.5, 0.7), pinMat);
@@ -2151,16 +2171,25 @@ void main() {
     // thân; thân thấp nhất là điện trở, đỉnh y=7.65, mà chân điện trở ở
     // x=0/x=10.16 nằm ngoài thân nên không chọc xuyên đỉnh). Đồng hồ đo
     // và hiện sóng là linh kiện ngoài bàn, không vào nhánh này.
+    // CHÂN PHẢI XOAY THEO THÂN: offs đã xoay theo rot (legOffsets) nên
+    // vị trí chân ở trên là đúng lỗ logic; nhưng nhóm g cũng xoay -rot
+    // (để xoay thân) nên chân mà nằm thẳng trong g sẽ bị xoay 2 lần,
+    // lệch khỏi lỗ (dính 2026-12-01: thân dọc, chân ngang). Cho chân vào
+    // nhóm con xoay ngược +rot để triệt tiêu rotation của g — chân rơi
+    // đúng lỗ logic, thân vẫn xoay theo.
+    const legGroup = new THREE.Group();
+    legGroup.rotation.y = ((comp.rot || 0) * Math.PI) / 2;
+    g.add(legGroup);
     const legH = 7;
-    for (const o of offs) g.add(legMesh(o.dc * PITCH, rowZ(anchorR + o.dr, compRows) - rowZ(anchorR, compRows), legH));
+    for (const o of offs) legGroup.add(legMesh(o.dc * PITCH, rowZ(anchorR + o.dr, compRows) - rowZ(anchorR, compRows), legH));
     if (comp.type === 'led') {
       const color = comp.props?.color || '#DC2626';
       const mat = new THREE.MeshStandardMaterial({ color, emissive: new THREE.Color(color), emissiveIntensity: 0.15, roughness: 0.3 });
       // Vành đế (flange) rộng hơn thân, có một bên bị cắt vát — bên vát
       // là cathode, như LED thật (Điệp 01/12). Chân K ở +x (dc=1, chân A
       // ở x=0) nên mặt vát quay về +x, trong khung local của linh kiện
-      // (rot=0; rot khác chân/thân vốn đã lệch nhau — lỗi đã biết, không
-      // sửa ở đây). Hình: cung tròn lớn + dây cung thẳng bên phải.
+      // (chân đã xoay đúng lỗ từ bản sửa 01/12 nên vành/thân/chân thẳng
+      // hàng ở mọi rot). Hình: cung tròn lớn + dây cung thẳng bên phải.
       const flangeR = 3.0, flangeFlat = 1.2, flangeCx = 1.27;
       const flangeD = flangeR - flangeFlat; // tâm -> mặt vát = 1,8mm
       const flangeA = Math.acos(flangeD / flangeR); // ~53°

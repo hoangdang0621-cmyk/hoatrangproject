@@ -414,37 +414,51 @@ export const PIC_PIN_IDS_RIGHT = ['RD2', 'RD3', 'RC4', 'RC5', 'RC6', 'RC7', 'RD4
 // (mở thêm hàng/cột ở vùng trống) KHÔNG được dời chip: chip giữ nguyên
 // lỗ neo, mạch đã cắm (vd Lab 1) vẫn nguyên. picCol/picRows chỉ dùng để
 // tính lỗ neo MẶC ĐỊNH cho board mới (picAnchor), không dùng để đặt chân.
-export function picLegsForAnchor(anchor, size = DEFAULT_SIZE) {
+// Chân chip từ hàng chân trên (rT) + cột neo (c0), xoay theo rot quanh
+// lỗ neo (rotateOffset). rot=0: pin 1-20 ở hàng gần (rB=rT+6), pin 21-40
+// ở hàng xa (rT). rot=1: chip dựng dọc, pin 1-20 ở cột trái (c0-6),
+// pin 21-40 ở cột phải (c0); rot=2: ngược 180°; rot=3: dựng dọc ngược.
+function picLegsFrom(rT, c0, size, rot = 0) {
+  const out = [];
+  const push = (id, pin, dc, dr) => {
+    const o = rotateOffset(dc, dr, rot);
+    const r = rT + o.dr, c = c0 + o.dc;
+    out.push({ term: 'PIC.' + id, hole: holeId(r, c, size), pin, r, c });
+  };
+  // Pin 1-20 (cột trái datasheet) ở hàng GẦN (rB): pin 1 góc gần-trái.
+  PIC_PIN_IDS_LEFT.forEach((id, i) => push(id, i + 1, i, 6));
+  // Pin 21-40 (cột phải datasheet) ở hàng XA (rT): pin 40 góc xa-trái.
+  PIC_PIN_IDS_RIGHT.forEach((id, i) => push(id, 21 + i, 19 - i, 0));
+  return out;
+}
+export function picLegsForAnchor(anchor, size = DEFAULT_SIZE, rot = 0) {
   const a = typeof anchor === 'string' ? parseHole(anchor, size) : anchor;
   if (!a) return [];
-  const rT = a.r, rB = a.r + 6, c0 = a.c;
-  const out = [];
-  // Pin 1-20 (cột trái datasheet) ở hàng GẦN (rB): pin 1 góc gần-trái.
-  PIC_PIN_IDS_LEFT.forEach((id, i) => {
-    out.push({ term: 'PIC.' + id, hole: holeId(rB, c0 + i, size), pin: i + 1, r: rB, c: c0 + i });
-  });
-  // Pin 21-40 (cột phải datasheet) ở hàng XA (rT): pin 40 góc xa-trái.
-  PIC_PIN_IDS_RIGHT.forEach((id, i) => {
-    out.push({ term: 'PIC.' + id, hole: holeId(rT, c0 + 19 - i, size), pin: 21 + i, r: rT, c: c0 + 19 - i });
-  });
-  return out;
+  return picLegsFrom(a.r, a.c, size, rot);
 }
 // Chân chip trên board mới (chưa có chip): căn giữa board theo size.
 // Giữ nguyên công thức cũ (picCol có thể = 0 trên board hẹp như Mini 170,
 // chân 1/40 treo ngoài board) để test vị trí căn giữa không đổi.
 // Chân chip ĐÃ CẮM thì đi theo lỗ neo (picLegsForAnchor), không dùng hàm này.
-export function picLegs(size = DEFAULT_SIZE) {
+export function picLegs(size = DEFAULT_SIZE, rot = 0) {
   const pc = picCol(size);
-  const [rT, rB] = picRows(size);
-  const out = [];
-  // Pin 1-20 ở hàng GẦN (rB), pin 21-40 ở hàng XA (rT) — như picLegsForAnchor.
-  PIC_PIN_IDS_LEFT.forEach((id, i) => {
-    out.push({ term: 'PIC.' + id, hole: holeId(rB, pc + i, size), pin: i + 1, r: rB, c: pc + i });
-  });
-  PIC_PIN_IDS_RIGHT.forEach((id, i) => {
-    out.push({ term: 'PIC.' + id, hole: holeId(rT, pc + 19 - i, size), pin: 21 + i, r: rT, c: pc + 19 - i });
-  });
-  return out;
+  const [rT] = picRows(size);
+  return picLegsFrom(rT, pc, size, rot);
+}
+
+// Hình bao của chip PIC (min/max hàng/cột của chân) có vừa board không?
+// rot 0/2: hàng rT..rT+6, cột c0..c0+19; rot 1: hàng rT..rT+19, cột
+// c0-6..c0; rot 3: hàng rT-19..rT, cột c0..c0+6. Dùng cho sanitizeState
+// và pruneStateForSize để giữ rot của chip khi đổi board (rot 0 cho đúng
+// công thức cũ: rT+6 < rows, c0+19 <= cols).
+export function picFitsAt(anchor, size, rot = 0) {
+  const a = typeof anchor === 'string' ? parseHole(anchor, size) : anchor;
+  if (!a) return false;
+  const legs = picLegsFrom(a.r, a.c, size, rot);
+  const rs = legs.map((l) => l.r), cs = legs.map((l) => l.c);
+  const rMin = Math.min(...rs), rMax = Math.max(...rs);
+  const cMin = Math.min(...cs), cMax = Math.max(...cs);
+  return rMin >= 0 && rMax < rowsOf(size) && cMin >= 1 && cMax <= colsOf(size);
 }
 
 // Xoay offset (dc, dr) quanh lỗ neo theo rot (0..3, mỗi bước 90°).
@@ -470,9 +484,10 @@ export function legOffsets(type, rot = 0) {
 // size lấy từ state.size khi gọi qua các hàm nhận state, mặc định 830.
 export function legsFor(comp, size = DEFAULT_SIZE) {
   if (comp.type === 'pic') {
-    // Chân chip đi theo lỗ neo của chip (không theo size board).
+    // Chân chip đi theo lỗ neo của chip (không theo size board), xoay
+    // theo comp.rot — chân xoay cùng thân chip.
     const a = parseHole(comp.anchor, size);
-    return (a ? picLegsForAnchor(a, size) : picLegs(size)).map((l) => ({ term: l.term, hole: l.hole }));
+    return (a ? picLegsForAnchor(a, size, comp.rot || 0) : picLegs(size, comp.rot || 0)).map((l) => ({ term: l.term, hole: l.hole }));
   }
   if (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial' || comp.type === 'multimeter') return [];
   const anchor = parseHole(comp.anchor, size);
@@ -513,14 +528,24 @@ export function canPlace(state, type, anchor, rot = 0, ignoreId = null) {
   if (type !== 'pic') {
     // Vùng thân chip theo lỗ neo THẬT của chip trên bàn (không phải vị trí
     // căn giữa theo size), để đổi size board không làm lệch vùng cấm.
+    // Vùng cấm là hình bao của chân chip ĐÃ XOAY (chip dựng dọc thì vùng
+    // cấm dựng dọc theo).
     const pic = state.components.find((c) => c.type === 'pic');
     const pa = pic ? parseHole(pic.anchor, size) : null;
-    const pc = pa ? pa.c : picCol(size);
-    const rT = pa ? pa.r : picRows(size)[0];
-    const rB = rT + 6;
+    let rMin, rMax, cMin, cMax;
+    if (pa) {
+      const pl = picLegsForAnchor(pa, size, pic.rot || 0);
+      const rs = pl.map((l) => l.r), cs = pl.map((l) => l.c);
+      rMin = Math.min(...rs); rMax = Math.max(...rs);
+      cMin = Math.min(...cs); cMax = Math.max(...cs);
+    } else {
+      const pc = picCol(size);
+      const rT = picRows(size)[0];
+      rMin = rT; rMax = rT + 6; cMin = pc; cMax = pc + 19;
+    }
     for (const leg of legs) {
       const p = parseHole(leg.hole, size);
-      if (p.r >= rT && p.r <= rB && p.c >= pc && p.c < pc + 20) {
+      if (p.r >= rMin && p.r <= rMax && p.c >= cMin && p.c <= cMax) {
         return { ok: false, reason: 'Chân nằm dưới thân chip PIC.' };
       }
     }
@@ -529,16 +554,75 @@ export function canPlace(state, type, anchor, rot = 0, ignoreId = null) {
 }
 
 // Xoay linh kiện tại chỗ 90° (rot = (rot+1) % 4). Chỉ linh kiện cắm trên
-// board (có anchor); chip PIC và dụng cụ trên mặt bàn không xoay được.
+// board (có anchor); dụng cụ trên mặt bàn không xoay được.
+// Linh kiện thường xoay quanh lỗ neo (1 chân giữ nguyên, chân kia quay).
+// Chip PIC xoay quanh TÂM chip (Điệp 01/12): xoay quanh lỗ neo thì chip
+// văng khỏi chỗ cũ, và trên board lab 100x20 cũng không vừa (cần 20 hàng
+// dưới lỗ neo); xoay quanh tâm thì chip đứng yên tại chỗ, board 20 hàng
+// vừa đúng. Lỗ neo (lỗ chân 40) vì vậy DỜI theo mỗi lần xoay: làm tròn về
+// lỗ gần nhất rồi kẹp vào board. Xoay dọc cần board ít nhất 20 hàng —
+// board 830 (10 hàng) không xoay dọc được (chip dựng dọc không vừa board
+// 10 hàng là đúng board thật, không phải lỗi). Nút xoay đi từng bước 90°
+// nên trên 830 chip coi như không xoay được, báo rõ lý do.
 // Chân xoay sang lỗ mới phải đặt được (canPlace) — vướng chân khác, rơi
 // ra ngoài board hay nằm dưới thân chip thì giữ nguyên và trả lỗi.
-// Dây dẫn gắn ở lỗ cũ KHÔNG đi theo (như kéo di chuyển linh kiện: dây
-// vẫn nằm ở lỗ cũ, chân cắm sang lỗ mới — đúng board thật).
+// Với chip PIC còn kiểm thêm: thân chip mới không được đè lên chân của
+// linh kiện khác. Dây dẫn gắn ở lỗ cũ KHÔNG đi theo (như kéo di chuyển
+// linh kiện: dây vẫn nằm ở lỗ cũ, chân cắm sang lỗ mới — đúng board thật).
 export function rotateComponent(state, id) {
   const comp = state.components.find((c) => c.id === id);
   if (!comp || !comp.anchor) return { ok: false, reason: 'Linh kiện này không xoay được.' };
-  if (comp.type === 'pic') return { ok: false, reason: 'Chip PIC không xoay được.' };
+  const size = state.size ?? DEFAULT_SIZE;
   const rot = ((comp.rot || 0) + 1) % 4;
+  if (comp.type === 'pic') {
+    const a = parseHole(comp.anchor, size);
+    if (!a) return { ok: false, reason: 'Linh kiện này không xoay được.' };
+    const tall = rot === 1 || rot === 3;
+    const rows = rowsOf(size), cols = colsOf(size);
+    // Khoảng cho phép của lỗ neo (chân 40) để hình bao chip vừa board
+    // (cột hợp lệ 1..cols, hàng 0..rows-1).
+    const bounds = {
+      0: { rLo: 0, rHi: rows - 7, cLo: 1, cHi: cols - 19 },
+      1: { rLo: 0, rHi: rows - 20, cLo: 7, cHi: cols },
+      2: { rLo: 6, rHi: rows - 1, cLo: 20, cHi: cols },
+      3: { rLo: 19, rHi: rows - 1, cLo: 1, cHi: cols - 6 },
+    }[rot];
+    if (bounds.rHi < bounds.rLo || bounds.cHi < bounds.cLo) {
+      return { ok: false, reason: tall ? 'Chip dựng dọc cần board ít nhất 20 hàng và 7 cột (board này ' + rows + ' hàng × ' + cols + ' cột).' : 'Chip không vừa board này.' };
+    }
+    // Tâm hình bao chân hiện tại (có thể .5) — neo mới để hình bao sau
+    // khi xoay vẫn căn vào tâm đó.
+    const legs = picLegsForAnchor(a, size, comp.rot || 0);
+    const rs = legs.map((l) => l.r), cs = legs.map((l) => l.c);
+    const ctrR = (Math.min(...rs) + Math.max(...rs)) / 2;
+    const ctrC = (Math.min(...cs) + Math.max(...cs)) / 2;
+    let nr, nc;
+    if (rot === 1) { nr = ctrR - 9.5; nc = ctrC + 3; }
+    else if (rot === 2) { nr = ctrR + 3; nc = ctrC + 9.5; }
+    else if (rot === 3) { nr = ctrR + 9.5; nc = ctrC - 3; }
+    else { nr = ctrR - 3; nc = ctrC - 9.5; }
+    nr = Math.min(Math.max(Math.round(nr), bounds.rLo), bounds.rHi);
+    nc = Math.min(Math.max(Math.round(nc), bounds.cLo), bounds.cHi);
+    const newAnchor = holeId(nr, nc, size);
+    if (!newAnchor) return { ok: false, reason: 'Chip không vừa board này.' };
+    const chk = canPlace(state, 'pic', newAnchor, rot, comp.id);
+    if (!chk.ok) return { ok: false, reason: chk.reason };
+    // Thân chip mới không được đè lên chân linh kiện khác.
+    const newLegs = picLegsForAnchor(parseHole(newAnchor, size), size, rot);
+    const nRs = newLegs.map((l) => l.r), nCs = newLegs.map((l) => l.c);
+    const rMin = Math.min(...nRs), rMax = Math.max(...nRs);
+    const cMin = Math.min(...nCs), cMax = Math.max(...nCs);
+    const occ = occupancy(state, comp.id);
+    for (const hole of occ.keys()) {
+      const p = parseHole(hole, size);
+      if (p && p.r >= rMin && p.r <= rMax && p.c >= cMin && p.c <= cMax) {
+        return { ok: false, reason: 'Thân chip sau khi xoay sẽ đè lên chân ' + hole + '.' };
+      }
+    }
+    comp.anchor = newAnchor;
+    comp.rot = rot;
+    return { ok: true, rot };
+  }
   const chk = canPlace(state, comp.type, comp.anchor, rot, comp.id);
   if (!chk.ok) return { ok: false, reason: chk.reason };
   comp.rot = rot;
@@ -1299,10 +1383,12 @@ export function sanitizeState(raw) {
     if (c.type === 'pic') {
       // Chip GIỮ NGUYÊN lỗ neo đã lưu (đổi size board không dời chip).
       // Chỉ căn giữa lại khi lỗ neo cũ không còn vừa trên board này.
+      // Giữ nguyên rot đã lưu (chip xoay rồi thì load lại vẫn xoay); rot
+      // không vừa board mới thì về 0 + căn giữa lại.
       const migrated = migrate(c.anchor);
-      const a = parseHole(migrated, size);
-      const fits = a && a.r >= 0 && a.r + 6 < rowsOf(size) && a.c >= 1 && a.c + 19 <= colsOf(size);
-      components.push({ id: 'PIC1', type: 'pic', anchor: fits ? migrated : picAnchor(size), rot: 0, fixed: true, props: {} });
+      const rot = (c.rot || 0) % 4;
+      const fits = picFitsAt(migrated, size, rot);
+      components.push({ id: 'PIC1', type: 'pic', anchor: fits ? migrated : picAnchor(size), rot: fits ? rot : 0, fixed: true, props: {} });
       continue;
     }
     if (c.type === 'psu') {
@@ -1416,11 +1502,16 @@ export function pruneStateForSize(state, newSize) {
   // (board thu nhỏ quá, chip tràn ra ngoài).
   const oldPic = state.components.find((c) => c.type === 'pic');
   const oldAnchor = oldPic ? parseHole(oldPic.anchor, oldSize) : null;
-  const picFits = (a, s) => !!a && a.r >= 0 && a.r + 6 < rowsOf(s) && a.c >= 1 && a.c + 19 <= colsOf(s);
-  const keptAnchor = picFits(oldAnchor, size) ? oldPic.anchor : picAnchor(size);
-  const legs = picLegsForAnchor(parseHole(keptAnchor, size), size);
+  const oldRot = oldPic ? (oldPic.rot || 0) % 4 : 0;
+  // Giữ rot của chip khi đổi size nếu hình bao đã xoay vẫn vừa board;
+  // không vừa thì căn giữa lại + về rot 0 (như chip chưa xoay). Dây nối
+  // chân chip viết lại theo số pin nên rot phải đưa vào cả 2 phía.
+  const fitsRot = oldPic && picFitsAt(oldAnchor, size, oldRot);
+  const keptRot = fitsRot ? oldRot : 0;
+  const keptAnchor = fitsRot ? oldPic.anchor : picAnchor(size);
+  const legs = picLegsForAnchor(parseHole(keptAnchor, size), size, keptRot);
   const legByPin = new Map(legs.map((l) => [l.pin, l]));
-  const oldLegs = oldAnchor ? picLegsForAnchor(oldAnchor, oldSize) : picLegs(oldSize);
+  const oldLegs = oldAnchor ? picLegsForAnchor(oldAnchor, oldSize, oldRot) : picLegs(oldSize, oldRot);
   const pinOfHole = new Map(oldLegs.filter((l) => l.hole).map((l) => [l.hole, l.pin]));
   // Đầu rail 'T+40' -> kẹp cột về railCols của size mới (null nếu hết rail).
   const remapRail = (id) => {
@@ -1433,7 +1524,7 @@ export function pruneStateForSize(state, newSize) {
     return rowName + Math.min(p.c, rc);
   };
   const keptComponents = [
-    { id: 'PIC1', type: 'pic', anchor: keptAnchor, rot: 0, fixed: true, props: {} },
+    { id: 'PIC1', type: 'pic', anchor: keptAnchor, rot: keptRot, fixed: true, props: {} },
   ];
   const probe = { size, components: keptComponents, wires: [] };
   for (const comp of state.components) {

@@ -760,9 +760,79 @@ function rewire(netlist, a, b, a2, b2) {
   st4.components.push({ id: 'R1', type: 'resistor', anchor: 'g55', rot: 0, props: { value: 220 } });
   const rOut = rotateComponent(st4, 'R1');
   check('(b-j) xoay đưa chân ra ngoài board: từ chối', rOut.ok === false && st4.components.find((c) => c.id === 'R1').rot === 0, JSON.stringify(rOut));
-  check('(b-j) chip PIC không xoay được', rotateComponent(st, 'PIC1').ok === false, '');
+  const rPic830 = rotateComponent(st, 'PIC1');
+  check('(b-j) chip PIC trên board 830 không xoay dọc được (cần 20 hàng)', rPic830.ok === false && /20 hàng/.test(rPic830.reason || '') && st.components.find((c) => c.id === 'PIC1').rot === 0, JSON.stringify(rPic830));
   check('(b-j) nguồn PSU không xoay được', rotateComponent(st, 'PSU1').ok === false, '');
   check('(b-j) id lạ không xoay được', rotateComponent(st, 'XXX').ok === false, '');
+}
+
+// (b-m) Xoay chip PIC: chân xoay theo thân, xoay quanh tâm chip (Điệp 01/12).
+// Chân kim loại 3D cũng đã sửa (nhóm con xoay ngược để hết xoay 2 lần)
+// nhưng phần đó chỉ kiểm được bằng mắt trên live — test Node khóa phần model.
+{
+  const big = { cols: 100, rows: 100, rails: true };
+  // Chân chip theo rot, neo au41 (hàng 46, cột 41) trên board 100 hàng.
+  const pin = (legs, n) => legs.find((l) => l.pin === n);
+  const p1 = picLegsForAnchor('au41', big, 1);
+  check('(b-m) PIC rot 1: pin 1 au35, pin 40 au41, pin 20/21 hàng 65', pin(p1, 1).hole === 'au35' && pin(p1, 40).hole === 'au41' && pin(p1, 20).r === 65 && pin(p1, 20).c === 35 && pin(p1, 21).r === 65 && pin(p1, 21).c === 41, JSON.stringify(p1.filter((l) => [1, 20, 21, 40].includes(l.pin))));
+  const p2 = picLegsForAnchor('au41', big, 2);
+  check('(b-m) PIC rot 2: pin 1 ao41, pin 21 au22, pin 40 giữ au41', pin(p2, 1).hole === 'ao41' && pin(p2, 21).hole === 'au22' && pin(p2, 40).hole === 'au41', JSON.stringify(p2.filter((l) => [1, 21, 40].includes(l.pin))));
+  const p3 = picLegsForAnchor('au41', big, 3);
+  check('(b-m) PIC rot 3: pin 1 au47, pin 20 ab47', pin(p3, 1).hole === 'au47' && pin(p3, 20).hole === 'ab47', JSON.stringify(p3.filter((l) => [1, 20].includes(l.pin))));
+  // Xoay 1 vòng trên board to: neo dời theo tâm (b22 -> a35 -> n42 -> u30 -> i24).
+  const st = defaultBenchState();
+  st.size = big;
+  const pic = () => st.components.find((c) => c.id === 'PIC1');
+  const picPin1 = () => legsFor(pic(), st.size).find((l) => l.term === 'PIC.MCLR').hole;
+  const rr1 = rotateComponent(st, 'PIC1');
+  check('(b-m) xoay PIC 0->1 trên board to: neo a35, pin 1 a29', rr1.ok && rr1.rot === 1 && pic().anchor === 'a35' && picPin1() === 'a29', `r=${JSON.stringify(rr1)} anchor=${pic().anchor} pin1=${picPin1()}`);
+  const rr2 = rotateComponent(st, 'PIC1');
+  check('(b-m) xoay PIC 1->2: neo n42, pin 1 h42', rr2.ok && rr2.rot === 2 && pic().anchor === 'n42' && picPin1() === 'h42', `r=${JSON.stringify(rr2)} anchor=${pic().anchor} pin1=${picPin1()}`);
+  const rr3 = rotateComponent(st, 'PIC1');
+  check('(b-m) xoay PIC 2->3: neo u30, pin 1 u36', rr3.ok && rr3.rot === 3 && pic().anchor === 'u30' && picPin1() === 'u36', `r=${JSON.stringify(rr3)} anchor=${pic().anchor} pin1=${picPin1()}`);
+  const rr0 = rotateComponent(st, 'PIC1');
+  check('(b-m) xoay PIC 3->0: neo i24, pin 1 o24', rr0.ok && rr0.rot === 0 && pic().anchor === 'i24' && picPin1() === 'o24', `r=${JSON.stringify(rr0)} anchor=${pic().anchor} pin1=${picPin1()}`);
+  // Xoay trên board lab 100x20 (neo g41): vừa đúng 20 hàng.
+  const stLab = defaultBenchState();
+  stLab.size = { cols: 100, rows: 20, rails: true };
+  stLab.components.find((c) => c.id === 'PIC1').anchor = 'g41';
+  const picLab = () => stLab.components.find((c) => c.id === 'PIC1');
+  const pin1Lab = () => legsFor(picLab(), stLab.size).find((l) => l.term === 'PIC.MCLR').hole;
+  const rLab = rotateComponent(stLab, 'PIC1');
+  check('(b-m) xoay PIC trên board lab 100x20: neo a54, pin 1 a48', rLab.ok && rLab.rot === 1 && picLab().anchor === 'a54' && pin1Lab() === 'a48', `r=${JSON.stringify(rLab)} anchor=${picLab().anchor} pin1=${pin1Lab()}`);
+  // Từ chối: thân chip mới đè lên chân điện trở ở a30/a34.
+  const stBlock = defaultBenchState();
+  stBlock.size = big;
+  stBlock.components.push({ id: 'R1', type: 'resistor', anchor: 'a30', rot: 0, props: { value: 220 } });
+  const rBlock = rotateComponent(stBlock, 'PIC1');
+  check('(b-m) xoay PIC đè lên chân a30: từ chối, rot giữ 0', rBlock.ok === false && /đè lên/.test(rBlock.reason || '') && stBlock.components.find((c) => c.id === 'PIC1').rot === 0, JSON.stringify(rBlock));
+  // Vùng cấm dưới thân chip xoay theo chip.
+  const stZone = defaultBenchState();
+  stZone.size = big;
+  rotateComponent(stZone, 'PIC1');
+  check('(b-m) vùng cấm xoay theo PIC: a30 không đặt được sau khi xoay', canPlace(stZone, 'resistor', 'a30', 0).ok === false, JSON.stringify(canPlace(stZone, 'resistor', 'a30', 0)));
+  check('(b-m) cùng lỗ a30 đặt được khi PIC chưa xoay', canPlace(defaultBenchState(), 'resistor', 'a30', 0).ok === true, '');
+  // sanitizeState giữ rot của chip; rot không vừa board thì về 0.
+  const rawBig = { size: big, labelFormat: 'sheet', components: [{ id: 'PIC1', type: 'pic', anchor: 'a35', rot: 1, fixed: true, props: {} }, { id: 'PSU1', type: 'psu', tx: 0, tz: -150, fixed: true, props: { volts: 5 } }], wires: [] };
+  const sBig = sanitizeState(rawBig);
+  const picBig = sBig.components.find((c) => c.id === 'PIC1');
+  check('(b-m) sanitizeState giữ PIC rot 1 trên board to', picBig.rot === 1 && picBig.anchor === 'a35', JSON.stringify(picBig));
+  const rawSmall = { labelFormat: 'sheet', components: [{ id: 'PIC1', type: 'pic', anchor: 'a35', rot: 1, fixed: true, props: {} }, { id: 'PSU1', type: 'psu', tx: 0, tz: -150, fixed: true, props: { volts: 5 } }], wires: [] };
+  const sSmall = sanitizeState(rawSmall);
+  const picSmall = sSmall.components.find((c) => c.id === 'PIC1');
+  check('(b-m) sanitizeState: PIC rot 1 không vừa 830 -> về 0, neo b22', picSmall.rot === 0 && picSmall.anchor === 'b22', JSON.stringify(picSmall));
+  // pruneStateForSize giữ rot khi đổi size; dây theo chân chip qua số pin.
+  const stPrune = defaultBenchState();
+  stPrune.size = big;
+  rotateComponent(stPrune, 'PIC1');
+  stPrune.wires.push({ id: 'W-P1', a: 'a29', b: 'a40', color: '#DC2626' });
+  const pr = pruneStateForSize(stPrune, big);
+  const picPr = pr.state.components.find((c) => c.id === 'PIC1');
+  check('(b-m) prune giữ PIC rot 1 khi cùng size', picPr.rot === 1 && picPr.anchor === 'a35', JSON.stringify(picPr));
+  check('(b-m) prune: dây ở chân pin 1 (a29) giữ nguyên', pr.state.wires.some((w) => w.a === 'a29' || w.b === 'a29'), JSON.stringify(pr.state.wires));
+  const prSmall = pruneStateForSize(stPrune, 830);
+  const picPrSmall = prSmall.state.components.find((c) => c.id === 'PIC1');
+  check('(b-m) prune về 830: PIC về rot 0, neo b22', picPrSmall.rot === 0 && picPrSmall.anchor === 'b22', JSON.stringify(picPrSmall));
 }
 
 // ===========================================================================
