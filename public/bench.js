@@ -21,8 +21,8 @@ import {
   clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf,
   stripKey, buildBenchNets,
 } from './bench-model.js?v=20261125ck';
-import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261125bx';
-import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125ck';
+import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261125by';
+import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125cl';
 import { LABS, getLab, buildLabState } from './labs.js?v=20261125ck';
 
 const $ = (id) => document.getElementById(id);

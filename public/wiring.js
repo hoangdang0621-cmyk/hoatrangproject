@@ -57,7 +57,7 @@ export const PIC_PINS = [
 export const PIN_BY_ID = {};
 for (const p of PIC_PINS) if (!(p.id in PIN_BY_ID)) PIN_BY_ID[p.id] = p;
 
-export const SIGNAL_COLORS = ['#2563EB', '#059669', '#D97706', '#7C3AED', '#0891B2', '#DB2777', '#65A30D', '#EA580C'];
+export const SIGNAL_COLORS = ['#2563EB', '#059669', '#D97706', '#7C3AED', '#0891B2', '#DB2777', '#65A30D', '#EA580C', '#0F172A'];
 
 // ---------------------------------------------------------------------------
 // Định nghĩa linh kiện: mỗi loại có các đầu nối (terminal) riêng
