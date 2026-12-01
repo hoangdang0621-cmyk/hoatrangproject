@@ -533,6 +533,18 @@ export function togglePlacement(current, clicked) {
   return current === clicked ? null : clicked;
 }
 
+// Quyết định điểm đặt khi thả linh kiện đang kéo: ưu tiên vị trí hiện tại
+// nếu hợp lệ, nếu không thì lấy vị trí hợp lệ gần nhất đã đi qua trong lúc
+// kéo (thả lệch khỏi lỗ vẫn đậu xuống lỗ trống gần nhất, không trả về chỗ
+// cũ). pos/lastValidPos là {anchor, rot} (linh kiện trên board) hoặc
+// {tx, tz} (dụng cụ ngoài board). Trả về vị trí đặt, hoặc null nếu chưa
+// từng qua vị trí hợp lệ nào (gọi lại chỉ rebuildAll, về chỗ cũ).
+export function resolveMoveDrop({ moved, valid, pos, lastValidPos }) {
+  if (!moved) return null;
+  if (valid && pos) return pos;
+  return lastValidPos || null;
+}
+
 // ---------------------------------------------------------------------------
 // Net (union-find trên strip): dây và điện trở nối các strip với nhau.
 // ---------------------------------------------------------------------------

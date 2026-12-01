@@ -11,7 +11,7 @@ import {
   describeTerminal, defaultBenchState, nextComponentId, compLabel,
   defaultProps, sanitizeState, boardSize, colsOf, rowsOf, railColsOf, picCol,
   picRows, picBodyDepthForRows, bodyDepth, rowLabel,
-  pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement,
+  pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop,
   normalizeSize, holeCount, sizeLabel, sameSize,
   PIC_PIN_IDS_LEFT, PIC_PIN_IDS_RIGHT,
   psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ,
@@ -20,10 +20,10 @@ import {
   parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ,
   clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf,
   stripKey, buildBenchNets,
-} from './bench-model.js?v=20261125cj';
+} from './bench-model.js?v=20261125ck';
 import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261125bx';
-import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125cj';
-import { LABS, getLab, buildLabState } from './labs.js?v=20261125cj';
+import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125ck';
+import { LABS, getLab, buildLabState } from './labs.js?v=20261125ck';
 
 const $ = (id) => document.getElementById(id);
 const benchView = $('benchView');
@@ -38,6 +38,20 @@ const modeBanner = $('benchModeBanner');
 const modeText = $('benchModeText');
 const modeColors = $('benchModeColors');
 const errorEl = $('benchError');
+const holdHintEl = $('benchHoldHint');
+const holdHintTextEl = $('benchHoldText');
+const holdHintBarEl = $('benchHoldBar');
+// Pill đếm ngược lúc nhấn giữ linh kiện (nằm trên canvas nên nhìn thấy ở
+// mọi tab — dòng trạng thái ở tab Linh kiện bị ẩn khi đang ở tab code).
+function showHoldHint(text, frac, cls) {
+  if (!holdHintEl) return;
+  holdHintEl.hidden = false;
+  holdHintEl.classList.toggle('ready', cls === 'ready');
+  holdHintEl.classList.toggle('bad', cls === 'bad');
+  if (holdHintTextEl) holdHintTextEl.textContent = text;
+  if (holdHintBarEl) holdHintBarEl.style.width = Math.round(Math.max(0, Math.min(1, frac || 0)) * 100) + '%';
+}
+function hideHoldHint() { if (holdHintEl) holdHintEl.hidden = true; }
 if (!benchView || !wrap) {
   // Không có tab bàn (trang cũ): không làm gì.
 } else {
@@ -3046,23 +3060,45 @@ void main() {
         pressBenchButton(comp.id, true);
       }
       if (comp.type === 'pic') return; // chip cố định, chỉ chọn để xem
+      // Dụng cụ ngoài board (nguồn, đồng hồ đo, hiện sóng, Serial): kéo thả
+      // tự do như trước, KHÔNG cần nhấn giữ (chúng không cắm lỗ nên không sợ
+      // lệch lỗ khi bấm chọn — Điệp 01/12: trước đây kéo thả đi đâu cũng được).
+      if (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial' || comp.type === 'multimeter') {
+        drag = { mode: 'move-psu', id: comp.id, startX: e.clientX, startY: e.clientY,
+          origTx: comp.tx, origTz: comp.tz, tx: comp.tx, tz: comp.tz, moved: false, valid: true, lastValidPos: null };
+        renderer.domElement.setPointerCapture(e.pointerId);
+        e.preventDefault();
+        return;
+      }
       // Chỉ di chuyển khi nhấn và giữ đủ 2 giây rồi mới kéo (tránh di
       // chuyển không như ý khi bấm chọn linh kiện). Nhấn giữ đủ 2s thì
-      // drag chuyển sang 'move'/'move-psu' và hiện khung sáng + trạng
-      // thái báo đã giữ; nhả trước 2s chỉ là bấm chọn, linh kiện đứng yên.
-      const moveMode = (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial' || comp.type === 'multimeter') ? 'move-psu' : 'move';
+      // drag chuyển sang 'move' và hiện khung sáng + trạng thái báo đã giữ;
+      // nhả trước 2s chỉ là bấm chọn, linh kiện đứng yên.
+      // Pill đếm ngược hiện ngay trên canvas (nhìn thấy ở mọi tab — dòng
+      // trạng thái ở tab Linh kiện bị ẩn khi đang ở tab code, Điệp 01/12
+      // giữ mà không thấy gì nên tưởng kéo hỏng); popup cũng không tự tắt
+      // đúng lúc vừa giữ đủ 2s.
+      disarmInspAutoClose();
+      const moveMode = 'move';
+      const holdStart = performance.now();
       drag = { mode: 'hold', id: comp.id, startX: e.clientX, startY: e.clientY, moveMode,
         origAnchor: comp.anchor, origRot: comp.rot || 0, rot: comp.rot || 0, anchor: comp.anchor, valid: true,
-        origTx: comp.tx, origTz: comp.tz, moved: false, holdTimer: null };
+        origTx: comp.tx, origTz: comp.tz, moved: false, holdTimer: null, holdInterval: null, holdStart, lastValidPos: null };
+      showHoldHint('Giữ để di chuyển ' + compLabel(comp) + '… còn 2,0s', 0);
+      setStatus('Đang giữ ' + compLabel(comp) + ' — giữ yên 2 giây rồi kéo.');
+      const holdIv = setInterval(() => {
+        if (!drag || drag.mode !== 'hold' || drag.id !== comp.id) { clearInterval(holdIv); return; }
+        const left = Math.max(0, (HOLD_TO_MOVE_MS - (performance.now() - drag.holdStart)) / 1000);
+        showHoldHint('Giữ để di chuyển ' + compLabel(comp) + '… còn ' + left.toFixed(1).replace('.', ',') + 's', 1 - left / 2);
+      }, 100);
+      drag.holdInterval = holdIv;
       drag.holdTimer = setTimeout(() => {
         if (!drag || drag.mode !== 'hold' || drag.id !== comp.id) return;
+        if (drag.holdInterval) { clearInterval(drag.holdInterval); drag.holdInterval = null; }
         drag.mode = drag.moveMode;
         const c = state.components.find((x) => x.id === comp.id);
-        if (c) {
-          if (drag.mode === 'move') showHighlight(c.anchor, c.type, c.rot || 0, true);
-          else if (c.type === 'oscilloscope' || c.type === 'serial') showTableHighlight(c.tx, c.tz, true, 112, 62);
-          else showTableHighlight(c.tx, c.tz, true);
-        }
+        if (c) showHighlight(c.anchor, c.type, c.rot || 0, true);
+        showHoldHint('Đã giữ 2 giây — kéo để di chuyển!', 1, 'ready');
         setStatus('Đã giữ 2 giây — kéo để di chuyển ' + compLabel(comp) + '.');
       }, HOLD_TO_MOVE_MS);
       renderer.domElement.setPointerCapture(e.pointerId);
@@ -3169,10 +3205,13 @@ void main() {
       const chk = canPlace(state, state.components.find((c) => c.id === drag.id).type, hole, drag.rot, drag.id);
       drag.anchor = hole;
       drag.valid = chk.ok;
+      if (chk.ok) drag.lastValidPos = { anchor: hole, rot: drag.rot };
       const p = holePos(hole, state.size);
       g.position.set(p.x, BOARD_TOP, p.z);
       g.rotation.y = -((drag.rot || 0) * Math.PI) / 2;
       showHighlight(hole, state.components.find((c) => c.id === drag.id).type, drag.rot, chk.ok);
+      if (chk.ok) showHoldHint('Kéo để di chuyển — thả để đặt xuống lỗ ' + holeName(hole) + '.', 1, 'ready');
+      else showHoldHint('Lỗ này đã có linh kiện/dây — kéo sang lỗ khác.', 1, 'bad');
       return;
     }
     if (drag.mode === 'move-psu') {
@@ -3182,6 +3221,7 @@ void main() {
       if (!pt || !g) return;
       const blocked = Math.abs(pt.x) < 145 && Math.abs(pt.z) < 64;
       drag.valid = !blocked;
+      if (!blocked) drag.lastValidPos = { tx: pt.x, tz: pt.z };
       drag.tx = pt.x; drag.tz = pt.z;
       g.position.set(pt.x, 0, pt.z);
       const t = state.components.find((c) => c.id === drag.id)?.type;
@@ -3198,7 +3238,18 @@ void main() {
     drag = null;
     if (d.mode === 'hold') {
       if (d.holdTimer) clearTimeout(d.holdTimer);
-      return; // nhả trước 2 giây: chỉ là bấm chọn (đã select ở pointerdown), không di chuyển
+      if (d.holdInterval) clearInterval(d.holdInterval);
+      hideHoldHint();
+      // Nhả trước 2 giây: chỉ là bấm chọn (đã select ở pointerdown), không
+      // di chuyển. Nhưng nếu đã giữ một lúc rồi mới nhả (đang cố kéo mà
+      // chưa đủ 2s) thì báo rõ luật giữ 2s, thay vì im lặng như trước.
+      const heldMs = performance.now() - (d.holdStart || performance.now());
+      if (heldMs >= 500) {
+        const c0 = state.components.find((c) => c.id === d.id);
+        setStatus('Giữ chưa đủ 2 giây — nhấn giữ ' + (c0 ? compLabel(c0) : 'linh kiện') + ' đủ 2 giây rồi kéo.');
+      }
+      if (selected) armInspAutoClose();
+      return; // nhả trước 2 giây: chỉ là bấm chọn, linh kiện đứng yên
     }
     if (d.mode === 'wire-end') {
       if (ghostLine) ghostLine.visible = false;
@@ -3261,14 +3312,20 @@ void main() {
     }
     if (d.mode === 'move') {
       const comp = state.components.find((c) => c.id === d.id);
+      hideHoldHint();
+      if (selected) armInspAutoClose();
       if (!comp) return;
       if (!d.moved) return; // bấm chọn: đã select ở pointerdown
-      if (d.valid && d.anchor) {
-        comp.anchor = d.anchor;
-        comp.rot = d.rot;
+      // Thả lệch khỏi lỗ vẫn đậu xuống lỗ trống hợp lệ gần nhất đã đi qua
+      // (resolveMoveDrop), thay vì trả về chỗ cũ như trước.
+      const target = resolveMoveDrop({ moved: d.moved, valid: d.valid, pos: { anchor: d.anchor, rot: d.rot }, lastValidPos: d.lastValidPos });
+      if (target) {
+        const changed = target.anchor !== d.origAnchor || target.rot !== d.origRot;
+        comp.anchor = target.anchor;
+        comp.rot = target.rot;
         save(); rebuildAll(); syncToCpu();
         if (selected && selected.kind === 'comp' && selected.id === d.id) renderInspector();
-        setStatus('Đã di chuyển ' + compLabel(comp) + ' tới lỗ ' + d.anchor + '.');
+        if (changed) setStatus('Đã di chuyển ' + compLabel(comp) + ' tới lỗ ' + target.anchor + '.');
       } else {
         rebuildAll(); // về lại vị trí cũ
         setStatus('Không di chuyển được tới đó.');
@@ -3278,8 +3335,9 @@ void main() {
     if (d.mode === 'move-psu') {
       const comp = state.components.find((c) => c.id === d.id);
       if (!comp || !d.moved) return;
-      if (d.valid) {
-        comp.tx = d.tx; comp.tz = d.tz;
+      const target = resolveMoveDrop({ moved: d.moved, valid: d.valid, pos: { tx: d.tx, tz: d.tz }, lastValidPos: d.lastValidPos });
+      if (target) {
+        comp.tx = target.tx; comp.tz = target.tz;
         // Đầu dây nguồn mặc định dạng id cọc (PSU1.+/PSU1.-) tự theo vị trí
         // nguồn mới; chỉ cập nhật đầu {x,y,z} cũ (state lưu trước khi có id cọc).
         for (const w of state.wires) {
@@ -3791,6 +3849,11 @@ void main() {
     if (e.key === 'Escape') {
       if (drag?.mode === 'wire-end') { drag = null; if (ghostLine) ghostLine.visible = false; }
       else if (drag?.mode === 'palette') { window.removeEventListener('pointermove', onPaletteDragMove); removeGhost(); hideHighlight(); drag = null; }
+      else if (drag && (drag.mode === 'hold' || drag.mode === 'move' || drag.mode === 'move-psu')) {
+        if (drag.holdTimer) clearTimeout(drag.holdTimer);
+        if (drag.holdInterval) clearInterval(drag.holdInterval);
+        hideHoldHint(); hideHighlight(); rebuildAll(); drag = null;
+      }
       else if (wiringMode) setWiringMode(false);
       else if (placementMode) setPlacementMode(null);
       else if (selected) select(null);
@@ -3805,6 +3868,7 @@ void main() {
           const comp = state.components.find((c) => c.id === drag.id);
           const chk = canPlace(state, comp.type, drag.anchor, drag.rot, drag.id);
           drag.valid = chk.ok;
+          if (chk.ok) drag.lastValidPos = { anchor: drag.anchor, rot: drag.rot };
           showHighlight(drag.anchor, comp.type, drag.rot, chk.ok);
         }
       }

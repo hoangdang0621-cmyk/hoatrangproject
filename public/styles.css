@@ -211,6 +211,20 @@ button { cursor: pointer; }
   font-family: var(--font-heading); font-size: 0.85rem; font-weight: 600;
   padding: 6px 12px; border-radius: 999px; pointer-events: none;
 }
+/* Pill đếm ngược lúc nhấn giữ linh kiện để di chuyển: nằm trên canvas nên
+   nhìn thấy ở mọi tab (dòng trạng thái ở tab Linh kiện bị ẩn khi ở tab code). */
+.bench-hold-hint {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 30;
+  display: flex; align-items: center; gap: 10px; max-width: calc(100% - 24px);
+  background: #1E3A5F; color: #FFFFFF; border-radius: 999px; padding: 8px 14px;
+  font: 600 13px/1.4 "Fira Sans", system-ui, sans-serif; white-space: nowrap;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.3); pointer-events: none;
+}
+.bench-hold-hint[hidden] { display: none; }
+.bench-hold-hint.ready { background: #059669; }
+.bench-hold-hint.bad { background: #DC2626; }
+.bench-hold-hint .hold-bar { width: 90px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.28); overflow: hidden; flex: none; }
+.bench-hold-hint .hold-bar > i { display: block; height: 100%; width: 0%; background: #34D399; }
 .bench-error {
   position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center;
   background: #F8FAFC; color: var(--color-destructive); font-weight: 600; text-align: center; padding: 24px;

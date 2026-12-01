@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { assemble, createCPU, parseIntelHex, exportHex, disassemble, ProgramRunner, cyclesForElapsedMs, LCD, applySolvedVoltages, configFoscMode, cpuStateSnapshot, REGISTERS, FIELD_NAMES } from './public/pic16.js';
 import { defaultNetlist, resolvePeripherals, checkWiring, ledStates, buzzerStates, sevenSegStates, SEVEN_SEG_TERMS, applyButtonToCpu, applyPotToCpu, applyKeypadToCpu, KEYPAD_KEYS, PIC_PINS, netLevel } from './public/wiring.js';
-import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picAnchor, legsFor, canPlace, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps } from './public/bench-model.js';
+import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picAnchor, legsFor, canPlace, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps } from './public/bench-model.js';
 import { LABS, getLab, buildLabState } from './public/labs.js';
 import { buildSolverNets, solveLinear, solveCircuit, meterReadings, motorReadings, MOTOR_MAX_RPM, scopeVoltages, pushScopeSample, SCOPE_MAX_SAMPLES, formatVolts, formatAmps, formatCurrentDirection, LED_FORWARD_VOLTS, LED_SERIES_OHMS, PIC_OUTPUT_VOLTS, sevenSegReadings, sevenSegDigit, BUZZER_OHMS, BUZZER_ON_VOLTS, LED_MAX_VOLTS, serialWiringMap } from './public/circuit-solver.js';
 import { compileC, C_VERSION } from './public/c-compiler.js';
@@ -8059,6 +8059,40 @@ function runLab2Code(state, targetCycles = 200000) {
     benchSrc2.includes('pendingWireHole')
     && benchSrc2.includes("drag = { mode: 'orbit', pendingWireHole:")
     && benchSrc2.includes('if (d.pendingWireHole)'), '');
+  // (lp-r) Sửa giữ-kéo 01/12 (Điệp báo giữ linh kiện không di chuyển được
+  // tí nào + nguồn/đồng hồ trước kéo thả tự do giờ cũng không được):
+  // - dụng cụ ngoài board (psu/oscilloscope/serial/multimeter) kéo thả tự
+  //   do, không cần giữ 2s (chúng không cắm lỗ);
+  // - linh kiện trên board giữ 2s có pill đếm ngược trên canvas (nhìn thấy
+  //   ở mọi tab — dòng trạng thái ở tab Linh kiện bị ẩn khi ở tab code);
+  // - thả lệch khỏi lỗ vẫn đậu xuống lỗ trống hợp lệ gần nhất đã đi qua
+  //   (resolveMoveDrop + lastValidPos), không trả về chỗ cũ;
+  // - nhả trước 2s (giữ >=0,5s) thì báo rõ luật giữ 2s; popup không tự tắt
+  //   đúng lúc vừa giữ đủ 2s (disarmInspAutoClose lúc giữ, arm lại lúc nhả).
+  check('(lp-r) bench.js: dụng cụ ngoài board kéo tự do, không cần giữ (nhánh move-psu trực tiếp ở pointerdown)',
+    benchSrc2.includes("if (comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial' || comp.type === 'multimeter') {")
+    && benchSrc2.includes("drag = { mode: 'move-psu', id: comp.id, startX: e.clientX, startY: e.clientY,")
+    && benchSrc2.includes('origTx: comp.tx, origTz: comp.tz, tx: comp.tx, tz: comp.tz, moved: false, valid: true, lastValidPos: null }'), '');
+  check('(lp-r) bench.js: pill đếm ngược giữ 2s trên canvas (showHoldHint + benchHoldHint + đếm ngược còn Xs)',
+    benchSrc2.includes('showHoldHint') && benchSrc2.includes("const holdHintEl = $('benchHoldHint')")
+    && benchSrc2.includes('còn ') && benchSrc2.includes("disarmInspAutoClose();")
+    && benchSrc2.includes('holdInterval') && benchSrc2.includes('holdStart'), '');
+  check('(lp-r) bench.js: thả lệch vẫn đậu lỗ hợp lệ gần nhất (lastValidPos + resolveMoveDrop ở pointerup move/move-psu)',
+    benchSrc2.includes('lastValidPos') && benchSrc2.includes('resolveMoveDrop({ moved: d.moved')
+    && benchSrc2.includes('Giữ chưa đủ 2 giây'), '');
+  // resolveMoveDrop thuần (bench-model.js): ưu tiên vị trí hiện tại nếu
+  // hợp lệ, nếu không lấy vị trí hợp lệ gần nhất đã đi qua; chưa di
+  // chuyển hoặc chưa qua vị trí hợp lệ nào thì null (về chỗ cũ).
+  check('(lp-r) resolveMoveDrop: vị trí hiện tại hợp lệ -> lấy nó',
+    resolveMoveDrop({ moved: true, valid: true, pos: { anchor: 'g62', rot: 0 }, lastValidPos: { anchor: 'j34', rot: 0 } }).anchor === 'g62', '');
+  check('(lp-r) resolveMoveDrop: thả lệch (không hợp lệ) -> lấy lỗ hợp lệ gần nhất đã qua',
+    resolveMoveDrop({ moved: true, valid: false, pos: { anchor: 'g62', rot: 0 }, lastValidPos: { anchor: 'j34', rot: 0 } }).anchor === 'j34', '');
+  check('(lp-r) resolveMoveDrop: chưa qua vị trí hợp lệ nào -> null',
+    resolveMoveDrop({ moved: true, valid: false, pos: { anchor: 'g62', rot: 0 }, lastValidPos: null }) === null, '');
+  check('(lp-r) resolveMoveDrop: chưa di chuyển -> null',
+    resolveMoveDrop({ moved: false, valid: true, pos: { anchor: 'g62', rot: 0 }, lastValidPos: null }) === null, '');
+  check('(lp-r) resolveMoveDrop: dụng cụ ngoài board {tx, tz} cũng vậy',
+    resolveMoveDrop({ moved: true, valid: false, pos: { tx: 200, tz: -100 }, lastValidPos: { tx: 150, tz: -120 } }).tx === 150, '');
 }
 
 // (bn) Rà soát toàn bộ tên bit SFR PIC16F877A theo header XC8 pic16f877a.h
