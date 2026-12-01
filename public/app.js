@@ -10,7 +10,7 @@ import {
 } from './wiring.js?v=20261125bx';
 import { defaultBenchState, benchToNetlist, crystalFreq } from './bench-model.js?v=20261125ck';
 import { meterReadings, motorReadings, scopeVoltages, pushScopeSample, SCOPE_MAX_SAMPLES, solveCircuit, serialWiringMap } from './circuit-solver.js?v=20261125ck';
-import { compileC } from './c-compiler.js?v=20261125cg';
+import { compileC } from './c-compiler.js?v=20261125ch';
 
 const cpu = createCPU();
 cpu.clockHz = 4000000;

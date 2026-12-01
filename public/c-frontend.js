@@ -274,9 +274,13 @@ function parensMatch(s) {
 
 // Thay tên #define bằng giá trị trong 1 dòng code (chỉ thay toàn từ, không
 // chạm chuỗi "..." / ký tự '...'). Lặp để #define lồng nhau cũng thay được.
-function substituteDefines(line, defines) {
+// Macro hàm: thay lời gọi NAME(a, b) bằng thân macro sau khi thế đối số
+// (mỗi đối số bọc trong ngoặc). `disabled` là tập macro đang mở rộng trong
+// chính thân nó (chống đệ quy vô hạn: macro không tự mở rộng chính mình).
+function substituteDefines(line, defines, funcDefines = {}, errors = null, lineNo = 0, disabled = new Set()) {
   const names = Object.keys(defines);
-  if (!names.length) return line;
+  const funcNames = Object.keys(funcDefines);
+  if (!names.length && !funcNames.length) return line;
   const parts = line.split(/('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")/g);
   for (let p = 0; p < parts.length; p += 2) {
     let seg = parts[p];
@@ -287,6 +291,11 @@ function substituteDefines(line, defines) {
         const next = seg.replace(re, defines[name]);
         if (next !== seg) { seg = next; changed = true; }
       }
+      for (const name of funcNames) {
+        if (disabled.has(name)) continue;
+        const next = expandFuncMacro(seg, name, funcDefines[name], defines, funcDefines, errors, lineNo, disabled);
+        if (next !== seg) { seg = next; changed = true; }
+      }
       if (!changed) break;
     }
     parts[p] = seg;
@@ -294,17 +303,92 @@ function substituteDefines(line, defines) {
   return parts.join('');
 }
 
+// Mở rộng mọi lời gọi macro hàm NAME(...) trong seg. Trả seg mới (giữ
+// nguyên những chỗ không phải lời gọi: tên đứng 1 mình, thiếu ngoặc,
+// sai số đối số — lỗi sai số đối số được ghi vào errors).
+function expandFuncMacro(seg, name, macro, defines, funcDefines, errors, lineNo, disabled) {
+  const re = new RegExp(`\\b${escapeRegExp(name)}\\b`, 'g');
+  let out = '';
+  let last = 0;
+  let m;
+  while ((m = re.exec(seg)) !== null) {
+    let j = m.index + m[0].length;
+    while (j < seg.length && /\s/.test(seg[j])) j++;
+    if (seg[j] !== '(') continue; // tên đứng 1 mình: không phải lời gọi
+    const parsed = readMacroArgs(seg, j);
+    if (!parsed) {
+      if (errors) errors.push({ line: lineNo, message: `lời gọi macro ${name} thiếu dấu )` });
+      break;
+    }
+    if (parsed.args.length !== macro.params.length) {
+      if (errors) errors.push({ line: lineNo, message: `macro ${name} cần ${macro.params.length} đối số, đã cho ${parsed.args.length}` });
+      continue; // để nguyên, trình phân tích sẽ báo tiếp
+    }
+    let body = macro.body;
+    for (let k = 0; k < macro.params.length; k++) {
+      const param = macro.params[k];
+      body = body.replace(new RegExp(`\\b${escapeRegExp(param)}\\b`, 'g'), () => `(${parsed.args[k]})`);
+    }
+    // Mở rộng thân (macro này bị vô hiệu trong chính thân nó).
+    const newDisabled = new Set(disabled);
+    newDisabled.add(name);
+    body = substituteDefines(body, defines, funcDefines, errors, lineNo, newDisabled);
+    if (errors && new RegExp(`\\b${escapeRegExp(name)}\\b\\s*\\(`).test(body)) {
+      errors.push({ line: lineNo, message: `macro ${name} tự gọi chính mình (đệ quy macro không được phép)` });
+    }
+    out += seg.slice(last, m.index) + body;
+    last = parsed.endIndex;
+    re.lastIndex = parsed.endIndex;
+  }
+  out += seg.slice(last);
+  return out;
+}
+
+// Đọc danh sách đối số bắt đầu từ '(' tại seg[idx]. Trả {args, endIndex}
+// (endIndex là vị trí ngay sau ')'), hoặc null nếu ngoặc không cân bằng.
+// Dấu phẩy trong chuỗi/ký tự hoặc trong ngoặc lồng không tách đối số.
+function readMacroArgs(seg, idx) {
+  const args = [];
+  let depth = 0;
+  let cur = '';
+  let inStr = null;
+  for (let i = idx; i < seg.length; i++) {
+    const ch = seg[i];
+    if (inStr) {
+      cur += ch;
+      if (ch === '\\' && i + 1 < seg.length) cur += seg[++i];
+      else if (ch === inStr) inStr = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") { inStr = ch; cur += ch; continue; }
+    if (ch === '(') { depth++; if (depth > 1) cur += ch; continue; }
+    if (ch === ')') {
+      depth--;
+      if (depth === 0) {
+        if (args.length === 0 && cur.trim() === '') return { args: [], endIndex: i + 1 };
+        args.push(cur.trim());
+        return { args, endIndex: i + 1 };
+      }
+      cur += ch; continue;
+    }
+    if (ch === ',' && depth === 1) { args.push(cur.trim()); cur = ''; continue; }
+    cur += ch;
+  }
+  return null;
+}
+
 // --- Tính giá trị biểu thức hằng số đơn giản (dùng cho _XTAL_FREQ, #if,
 // kích thước mảng, giá trị case). Trả về số nguyên, hoặc null nếu không
 // tính được (vd còn tên chưa define). ---
-function evalConstString(str, defines) {
+function evalConstString(str, defines, funcDefines = {}) {
   let s = String(str);
-  // defined(TÊN) / defined TÊN -> 1 hoặc 0
+  // defined(TÊN) / defined TÊN -> 1 hoặc 0 (macro hàm cũng tính là đã define)
+  const isDefined = (n) => (n in defines) || (n in funcDefines);
   s = s.replace(/defined\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)/g,
-    (_, n) => (n in defines ? '1' : '0'));
+    (_, n) => (isDefined(n) ? '1' : '0'));
   s = s.replace(/defined\s+([A-Za-z_][A-Za-z0-9_]*)/g,
-    (_, n) => (n in defines ? '1' : '0'));
-  s = substituteDefines(s, defines);
+    (_, n) => (isDefined(n) ? '1' : '0'));
+  s = substituteDefines(s, defines, funcDefines);
   const tokens = tokenizeConstExpr(s);
   if (!tokens) return null;
   let pos = 0;
@@ -512,6 +596,7 @@ function unescapeString(body) {
 export function preprocessC(source) {
   const errors = [];
   const defines = {};
+  const funcDefines = {}; // macro hàm: TÊN -> {params, body}
   const noComment = stripComments(String(source));
   const lines = noComment.split('\n');
   const out = [];
@@ -521,7 +606,14 @@ export function preprocessC(source) {
 
   for (let i = 0; i < lines.length; i++) {
     const lineNo = i + 1;
-    const line = lines[i];
+    // Nối dòng tiếp nối bằng '\' ở cuối (macro nhiều dòng): giữ số dòng
+    // bằng cách biến các dòng đã nối thành dòng trống.
+    let line = lines[i];
+    while (line.endsWith('\\') && i + 1 < lines.length) {
+      line = line.slice(0, -1) + lines[i + 1];
+      i++;
+      lines[i] = '';
+    }
     const trimmed = line.trim();
     const dirMatch = trimmed.match(/^#\s*([A-Za-z]+)\b\s*(.*)$/);
     if (dirMatch) {
@@ -534,9 +626,9 @@ export function preprocessC(source) {
         if (parentActive) {
           if (dir === 'ifdef' || dir === 'ifndef') {
             const nm = (rest.trim().split(/\s+/)[0] || '');
-            cond = dir === 'ifdef' ? (nm in defines) : !(nm in defines);
+            cond = dir === 'ifdef' ? ((nm in defines) || (nm in funcDefines)) : !((nm in defines) || (nm in funcDefines));
           } else {
-            const v = evalConstString(rest, defines);
+            const v = evalConstString(rest, defines, funcDefines);
             cond = v !== null && v !== 0;
           }
         }
@@ -559,7 +651,7 @@ export function preprocessC(source) {
         }
         let cond = false;
         if (top.parentActive && !top.taken) {
-          const v = evalConstString(rest, defines);
+          const v = evalConstString(rest, defines, funcDefines);
           cond = v !== null && v !== 0;
         }
         top.active = top.parentActive && !top.taken && cond;
@@ -595,9 +687,33 @@ export function preprocessC(source) {
         const name = m[1];
         const afterName = rest.slice(name.length);
         if (afterName.startsWith('(')) {
-          // Macro hàm f(x)... — không hỗ trợ (không có khoảng trắng giữa
-          // tên và '(' mới tính là macro hàm; `#define X (1+2)` thì không).
-          errors.push({ line: lineNo, message: `macro hàm chưa hỗ trợ (${name})` });
+          // Macro hàm: #define TÊN(p1, p2) thân — '(' phải dính liền tên
+          // (không có khoảng trắng giữa tên và '(' mới tính là macro hàm;
+          // `#define X (1+2)` thì không).
+          const closeIdx = afterName.indexOf(')');
+          if (closeIdx === -1) {
+            errors.push({ line: lineNo, message: `#define ${name} thiếu dấu )` });
+            out.push(''); continue;
+          }
+          const paramList = afterName.slice(1, closeIdx).trim();
+          const params = paramList === '' ? [] : paramList.split(',').map((x) => x.trim());
+          const body = afterName.slice(closeIdx + 1).trim();
+          if (params.includes('...')) {
+            errors.push({ line: lineNo, message: `macro ${name} biến đối (...) chưa hỗ trợ` });
+            out.push(''); continue;
+          }
+          if (params.some((x) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(x))) {
+            errors.push({ line: lineNo, message: `#define ${name}: tham số macro không hợp lệ` });
+            out.push(''); continue;
+          }
+          // Toán tử # (chuỗi hoá) và ## (nối token) chưa hỗ trợ — kiểm tra
+          // ngoài chuỗi/ký tự (dấu # trong "..." không tính).
+          const bodyNoStr = body.split(/('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")/g).filter((_, k) => k % 2 === 0).join('');
+          if (bodyNoStr.includes('#')) {
+            errors.push({ line: lineNo, message: `macro ${name} dùng #/## (chưa hỗ trợ)` });
+            out.push(''); continue;
+          }
+          funcDefines[name] = { params, body };
           out.push(''); continue;
         }
         const value = (m[2] || '').trim();
@@ -606,7 +722,7 @@ export function preprocessC(source) {
       }
       if (dir === 'undef') {
         const nm = (rest.trim().split(/\s+/)[0] || '');
-        if (nm) delete defines[nm];
+        if (nm) { delete defines[nm]; delete funcDefines[nm]; }
         out.push(''); continue;
       }
       if (dir === 'include') { out.push(''); continue; } // <xc.h> hay khác: bỏ qua
@@ -620,7 +736,7 @@ export function preprocessC(source) {
     }
     // Dòng code thường: nhánh #if đang tắt -> thành dòng trống (giữ số dòng)
     if (!isActive()) { out.push(''); continue; }
-    out.push(substituteDefines(line, defines));
+    out.push(substituteDefines(line, defines, funcDefines, errors, lineNo));
   }
   if (condStack.length) {
     const f = condStack[condStack.length - 1];
@@ -629,7 +745,7 @@ export function preprocessC(source) {
   // _XTAL_FREQ: tính từ giá trị define (đã mở rộng các define khác)
   let xtalFreq = DEFAULT_XTAL_FREQ;
   if ('_XTAL_FREQ' in defines) {
-    const v = evalConstString(defines['_XTAL_FREQ'], defines);
+    const v = evalConstString(defines['_XTAL_FREQ'], defines, funcDefines);
     if (v !== null && Number.isFinite(v) && v > 0) xtalFreq = Math.trunc(v);
   }
   return { code: out.join('\n'), errors, defines, xtalFreq };
@@ -819,6 +935,7 @@ function evalConstExpr(node) {
   if (!node) return null;
   switch (node.kind) {
     case 'num': return Math.trunc(node.value);
+    case 'comma': return evalConstExpr(node.right); // (a, b) -> b
     case 'unary': {
       const v = evalConstExpr(node.expr);
       if (v === null) return null;
@@ -1011,7 +1128,7 @@ class Parser {
             if (this.peek().type === 'eof') throw this.err(this.peek(), 'thiếu dấu }');
             const nameTok = this.expectIdent('cần tên hằng enum');
             if (this.matchOp('=')) {
-              const e = this.parseExpression();
+              const e = this.parseAssign();
               const v = evalConstExpr(e);
               if (v === null || !Number.isFinite(v)) throw this.err(e, 'giá trị enum phải là hằng số');
               val = v;
@@ -1093,26 +1210,32 @@ class Parser {
       const nameTok = this.expectIdent('cần tên kiểu (sau typedef)');
       let isArray = false;
       let arraySize = null;
-      if (this.matchOp('[')) {
-        isArray = true;
+      let arrayDims = null;
+      while (this.matchOp('[')) {
+        if (!arrayDims) { arrayDims = []; isArray = true; }
         if (!this.matchOp(']')) {
-          const sz = this.parseExpression();
+          const sz = this.parseAssign();
           const v = evalConstExpr(sz);
           if (v === null || v < 0 || !Number.isFinite(v)) {
             throw this.err(sz, 'kích thước mảng phải là hằng số');
           }
-          arraySize = v;
+          arrayDims.push(v);
           this.expectOp(']', 'thiếu dấu ]');
+        } else {
+          throw this.err(nameTok, 'typedef mảng phải ghi đủ kích thước các chiều');
         }
-      } else if (td?.isArray) {
+      }
+      if (isArray) arraySize = arrayDims.reduce((a, b) => a * b, 1);
+      else if (td?.isArray) {
         isArray = true;
         arraySize = td.arraySize;
+        arrayDims = td.arrayDims || null;
       }
       this.expectSemicolon();
       if (this.typedefs.has(nameTok.value)) {
         throw this.err(nameTok, `kiểu typedef ${nameTok.value} đã định nghĩa`);
       }
-      this.typedefs.set(nameTok.value, { type, pointer, isArray, arraySize });
+      this.typedefs.set(nameTok.value, { type, pointer, isArray, arraySize, arrayDims });
       return [];
     }
     // extern <kiểu> <tên>; — khai báo toàn cục không cấp phát riêng: nếu
@@ -1176,26 +1299,32 @@ class Parser {
     const nameTok = this.expectIdent('cần tên kiểu (sau typedef)');
     let isArray = false;
     let arraySize = null;
-    if (this.matchOp('[')) {
-      isArray = true;
+    let arrayDims = null;
+    while (this.matchOp('[')) {
+      if (!arrayDims) { arrayDims = []; isArray = true; }
       if (!this.matchOp(']')) {
-        const sz = this.parseExpression();
+        const sz = this.parseAssign();
         const v = evalConstExpr(sz);
         if (v === null || v < 0 || !Number.isFinite(v)) {
           throw this.err(sz, 'kích thước mảng phải là hằng số');
         }
-        arraySize = v;
+        arrayDims.push(v);
         this.expectOp(']', 'thiếu dấu ]');
+      } else {
+        throw this.err(nameTok, 'typedef mảng phải ghi đủ kích thước các chiều');
       }
-    } else if (td?.isArray) {
+    }
+    if (isArray) arraySize = arrayDims.reduce((a, b) => a * b, 1);
+    else if (td?.isArray) {
       isArray = true;
       arraySize = td.arraySize;
+      arrayDims = td.arrayDims || null;
     }
     this.expectSemicolon();
     if (this.typedefs.has(nameTok.value)) {
       throw this.err(nameTok, `kiểu typedef ${nameTok.value} đã định nghĩa`);
     }
-    this.typedefs.set(nameTok.value, { type, pointer, isArray, arraySize });
+    this.typedefs.set(nameTok.value, { type, pointer, isArray, arraySize, arrayDims });
     return null;
   }
 
@@ -1216,25 +1345,40 @@ class Parser {
       let pointer = this.parsePointerStars() + (td?.pointer || 0);
       let name = '';
       if (this.peek().type === 'ident') name = this.next().value;
-      // Tham số mảng: void f(int a[]) hay f(int a[3]) — C decay thành con
-      // trỏ nên ghi pointer. (Trước đây chỉ nhận [] và không ghi pointer,
+      // Tham số mảng: void f(int a[]) hay f(int a[3]) hay f(int a[2][3]) —
+      // C decay thành con trỏ tới phần tử đầu (với mảng nhiều chiều, con
+      // trỏ trỏ tới HÀNG). (Trước đây chỉ nhận [] và không ghi pointer,
       // khiến a[i] trong thân hàm báo "a không phải mảng hay con trỏ".)
-      if (this.matchOp('[')) {
+      // dims ghi lại các chiều (chiều đầu null khi []) để codegen tính
+      // bước nhảy cho chỉ số thứ 2 trở đi; elemWidth = kích thước 1 hàng.
+      let paramDims = null;
+      while (this.matchOp('[')) {
+        if (!paramDims) paramDims = [];
         if (!this.matchOp(']')) {
-          const sz = this.parseExpression();
+          const sz = this.parseAssign();
           const v = evalConstExpr(sz);
           if (v === null || v < 0 || !Number.isFinite(v)) {
             throw this.err(sz, 'kích thước mảng phải là hằng số');
           }
+          paramDims.push(v);
           this.expectOp(']', 'thiếu dấu ]');
+        } else {
+          paramDims.push(null);
         }
-        pointer += 1;
       }
+      if (paramDims) pointer += 1;
       // Tham số kiểu mảng qua typedef (typedef int Arr[3]; void f(Arr a))
       // cũng decay thành con trỏ như C thật.
-      if (td?.isArray) pointer += 1;
+      if (td?.isArray) {
+        pointer += 1;
+        if (!paramDims) paramDims = td.arrayDims ? [...td.arrayDims] : null;
+      }
       const p = { name, type };
       if (pointer) p.pointer = pointer;
+      // dims: các chiều của tham số mảng (để codegen tính bước nhảy cho
+      // chỉ số thứ 2 trở đi). elemWidth của tham số vẫn là độ rộng phần tử
+      // gốc (vd int -> 2); kích thước 1 hàng suy ra từ dims.
+      if (paramDims) p.dims = paramDims;
       params.push(p);
       if (this.matchOp(',')) continue;
       break;
@@ -1246,6 +1390,8 @@ class Parser {
   // Một khai báo biến: tên đã đọc, còn [kích thước] và = khởi tạo.
   // td là thông tin typedef vừa giải quyết (null nếu kiểu thường): khi
   // không có [kích thước] viết tường minh thì lấy mảng từ typedef.
+  // Mảng nhiều chiều: int m[2][3] — ghi arrayDims=[2,3] (chiều đầu có thể
+  // để trống [] để suy ra từ khởi tạo); arraySize là TỔNG số phần tử.
   parseDeclaratorRest(type, nameTok, pointer, td = null) {
     // Chụp từ hạn định ngay đầu (trước khi parseInitializer có thể gọi
     // parseType khác trong ép kiểu/sizeof làm sai lệch _lastQualifiers).
@@ -1256,22 +1402,34 @@ class Parser {
     if (this.typedefs.has(nameTok.value)) {
       throw this.err(nameTok, `tên ${nameTok.value} trùng với kiểu typedef đã định nghĩa`);
     }
-    let arraySize = null;
+    let arrayDims = null;
     let isArray = false;
-    if (this.matchOp('[')) {
-      isArray = true;
+    while (this.matchOp('[')) {
+      if (!arrayDims) { arrayDims = []; isArray = true; }
       if (!this.matchOp(']')) {
-        const sz = this.parseExpression();
+        const sz = this.parseAssign();
         const v = evalConstExpr(sz);
         if (v === null || v < 0 || !Number.isFinite(v)) {
           throw this.err(sz, 'kích thước mảng phải là hằng số');
         }
-        arraySize = v;
+        arrayDims.push(v);
         this.expectOp(']', 'thiếu dấu ]');
+      } else {
+        // []: chiều này suy ra từ khởi tạo (chỉ chiều đầu được để trống).
+        if (arrayDims.length > 0) {
+          throw this.err(nameTok, 'chỉ chiều đầu của mảng được để trống []');
+        }
+        arrayDims.push(null);
       }
+    }
+    let arraySize = null;
+    if (isArray) {
+      arraySize = arrayDims.every((d) => d !== null && d !== undefined)
+        ? arrayDims.reduce((a, b) => a * b, 1) : null;
     } else if (td?.isArray) {
       isArray = true;
       arraySize = td.arraySize;
+      arrayDims = td.arrayDims || null;
     }
     let init = null;
     if (this.matchOp('=')) init = this.parseInitializer(isArray);
@@ -1279,6 +1437,7 @@ class Parser {
       kind: 'vardecl', type, name: nameTok.value,
       arraySize, init, isArray, line: nameTok.line,
     };
+    if (arrayDims) node.arrayDims = arrayDims;
     if (pointer) node.pointer = pointer;
     // static: biến toàn cục thì không khác gì biến thường (1 file); biến
     // cục bộ thì codegen phải khởi tạo 1 lần lúc khởi động, không phải mỗi
@@ -1296,12 +1455,14 @@ class Parser {
 
   // Khởi tạo: {1,2,3} -> mảng Expr; còn lại -> 1 Expr (số, ký tự, chuỗi...).
   // Khởi tạo vô định kiểu {x} cho biến thường thì mở ra thành Expr đó.
+  // Khởi tạo mảng nhiều chiều lồng nhau: {{1,2,3},{4,5,6}} -> mảng các
+  // mảng Expr (codegen làm phẳng theo thứ tự hàng).
   parseInitializer(isArray) {
     if (this.matchOp('{')) {
       const items = [];
       if (!this.checkOp('}')) {
         while (true) {
-          items.push(this.parseAssign());
+          items.push(this.checkOp('{') ? this.parseInitializer(true) : this.parseAssign());
           if (this.matchOp(',')) {
             if (this.checkOp('}')) break;
             continue;
@@ -1338,6 +1499,13 @@ class Parser {
     if (t.type === 'op' && t.value === ';') {
       this.next();
       return { kind: 'expr', expr: null, line: t.line };
+    }
+    // Nhãn: tên: — phải kiểm tra TRƯỚC nhánh khai báo biến (nhãn có thể
+    // trùng tên với 1 typedef — trong C nhãn sống ở không gian tên riêng).
+    if (t.type === 'ident' && this.peek(1).type === 'op' && this.peek(1).value === ':') {
+      this.next(); // tên nhãn
+      this.next(); // :
+      return { kind: 'label', name: t.value, line: t.line };
     }
     // Khai báo biến cục bộ bắt đầu bằng tên kiểu <stdint.h> (ident, không
     // phải keyword): `uint8_t i = 0;` — parseType đã biết các tên này.
@@ -1381,6 +1549,12 @@ class Parser {
           return this.parseTypedefStmt();
         case 'extern':
           throw this.err(t, 'extern chỉ dùng ở cấp file (khai báo toàn cục)');
+        case 'goto': {
+          this.next();
+          const labelTok = this.expectIdent('cần tên nhãn (sau goto)');
+          this.expectSemicolon();
+          return { kind: 'goto', name: labelTok.value, line: t.line };
+        }
         case 'struct':
         case 'union':
           throw this.err(t, `${t.value} chưa hỗ trợ`);
@@ -1481,7 +1655,7 @@ class Parser {
       if (this.peek().type === 'eof') throw this.err(this.peek(), 'thiếu dấu }');
       if (this.checkKw('case')) {
         this.next();
-        const vExpr = this.parseExpression();
+        const vExpr = this.parseAssign();
         const v = evalConstExpr(vExpr);
         if (v === null) throw this.err(vExpr, 'giá trị case phải là hằng số');
         this.expectOp(':', 'thiếu dấu :');
@@ -1508,7 +1682,17 @@ class Parser {
 
   // --- Biểu thức ---
   parseExpression() {
-    return this.parseAssign();
+    // Toán tử phẩy (độ ưu tiên thấp nhất): a, b -> tính a (bỏ kết quả),
+    // trả b. Chỉ dùng ở nơi cần "biểu thức đầy đủ" (điều kiện, for,
+    // return, trong ngoặc). Đối số hàm, khởi tạo, kích thước mảng và giá
+    // trị enum dùng parseAssign nên dấu phẩy ở đó vẫn là dấu phân cách
+    // (không bị nuốt thành toán tử phẩy).
+    let expr = this.parseAssign();
+    while (this.matchOp(',')) {
+      const right = this.parseAssign();
+      expr = { kind: 'comma', left: expr, right, line: expr.line };
+    }
+    return expr;
   }
 
   parseAssign() {
@@ -1760,6 +1944,10 @@ function checkSemantics(ast) {
   for (const fn of funcs.values()) {
     if (!fn.body) continue; // prototype: không có thân để kiểm tra
     const ctx = { ret: fn.returnType, loop: 0, sw: 0 };
+    // Nhãn sống ở phạm vi hàm (goto nhảy tới nhãn ở bất cứ khối nào trong
+    // cùng hàm, kể cả nhãn định nghĩa SAU goto) nên gom hết trước.
+    ctx.labels = new Set();
+    collectLabels(fn.body, ctx.labels);
     const globalScope = seedScope();
     for (const g of globals) {
       if (g.line < fn.line) globalScope.set(g.name, g.line);
@@ -1773,6 +1961,24 @@ function checkSemantics(ast) {
     checkBlock(fn.body, scopes, ctx, errors, funcs);
   }
   return errors;
+}
+
+// Gom tên các nhãn trong 1 cây câu lệnh (nhãn sống ở phạm vi hàm).
+function collectLabels(stmt, out) {
+  if (!stmt) return;
+  if (Array.isArray(stmt)) { for (const s of stmt) collectLabels(s, out); return; }
+  switch (stmt.kind) {
+    case 'label': out.add(stmt.name); break;
+    case 'block': for (const s of stmt.stmts) collectLabels(s, out); break;
+    case 'if': collectLabels(stmt.then, out); if (stmt.else) collectLabels(stmt.else, out); break;
+    case 'while': case 'dowhile': collectLabels(stmt.body, out); break;
+    case 'for': collectLabels(stmt.body, out); break;
+    case 'switch':
+      for (const c of stmt.cases) for (const s of c.stmts) collectLabels(s, out);
+      if (stmt.defaultStmts) for (const s of stmt.defaultStmts) collectLabels(s, out);
+      break;
+    default: break;
+  }
 }
 
 // Tìm tên biến trong ngăn xếp phạm vi (tìm từ khối trong cùng ra ngoài).
@@ -1877,6 +2083,14 @@ function checkStmt(stmt, scopes, ctx, errors, funcs) {
       }
       if (stmt.expr) checkExpr(stmt.expr, scopes, errors, funcs);
       break;
+    case 'label':
+      // Nhãn đã gom trước vào ctx.labels; không cần kiểm tra gì thêm.
+      break;
+    case 'goto':
+      if (!ctx.labels || !ctx.labels.has(stmt.name)) {
+        errors.push({ line: stmt.line, message: `nhãn ${stmt.name} không tồn tại trong hàm` });
+      }
+      break;
     default:
       break;
   }
@@ -1935,6 +2149,10 @@ function checkExpr(expr, scopes, errors, funcs) {
       checkExpr(expr.cond, scopes, errors, funcs);
       checkExpr(expr.then, scopes, errors, funcs);
       checkExpr(expr.else, scopes, errors, funcs);
+      break;
+    case 'comma':
+      checkExpr(expr.left, scopes, errors, funcs);
+      checkExpr(expr.right, scopes, errors, funcs);
       break;
     default:
       break;

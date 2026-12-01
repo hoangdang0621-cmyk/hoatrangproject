@@ -8754,6 +8754,130 @@ void main(void) {
       r.ok && cpu.readPort(1) === 3 && cpu.readPort(3) === 1,
       r.ok ? `PORTB=${cpu.readPort(1)} PORTD=${cpu.readPort(3)}` : JSON.stringify(r.errors));
   }
+  // (bp-h) Đợt 2 "làm hết": mảng nhiều chiều, toán tử phẩy, goto/nhãn,
+  // macro hàm (function-like #define).
+  {
+    const { r, cpu } = runC(`void main(void) {
+  TRISB = 0; TRISD = 0;
+  int m[2][3] = {{1, 2, 3}, {4, 5, 6}};
+  int n[][3] = {1, 2, 3, 4, 5, 6};
+  char keys[4][4] = {{1,2,3,4},{5,6,7,8},{9,10,11,12},{13,14,15,16}};
+  PORTB = m[1][2];   // 6
+  PORTD = n[1][1] + keys[2][3];  // 5 + 12 = 17
+  while (1) { }
+}
+`, 8000);
+    check('(bp-h) mảng 2 chiều: khởi tạo lồng/phẳng, suy chiều đầu, keypad map (PORTB=6, PORTD=17)',
+      r.ok && cpu.readPort(1) === 6 && cpu.readPort(3) === 17,
+      r.ok ? `PORTB=${cpu.readPort(1)} PORTD=${cpu.readPort(3)}` : JSON.stringify(r.errors));
+  }
+  {
+    const { r, cpu } = runC(`void main(void) {
+  TRISB = 0; TRISD = 0;
+  int m[2][3];
+  int s = 0;
+  for (int i = 0; i < 2; i++)
+    for (int j = 0; j < 3; j++) { m[i][j] = i * 10 + j; s += m[i][j]; }
+  PORTB = s;   // 0+1+2+10+11+12 = 36
+  PORTD = sizeof(m);  // 12
+  while (1) { }
+}
+`, 8000);
+    check('(bp-h) mảng 2 chiều: ghi bằng vòng lặp lồng + sizeof (PORTB=36, PORTD=12)',
+      r.ok && cpu.readPort(1) === 36 && cpu.readPort(3) === 12,
+      r.ok ? `PORTB=${cpu.readPort(1)} PORTD=${cpu.readPort(3)}` : JSON.stringify(r.errors));
+  }
+  {
+    // Hàng của mảng 2 chiều decay thành con trỏ (m[1] -> int*), và tham
+    // số mảng 2 chiều giữ đúng bước nhảy hàng.
+    const { r, cpu } = runC(`void f(int *p) { PORTB = p[1]; }
+void g(int a[2][3]) { PORTD = a[1][2]; }
+void main(void) {
+  TRISB = 0; TRISD = 0;
+  int m[2][3] = {{1, 2, 3}, {4, 5, 6}};
+  f(m[1]);   // p[1] = 5
+  g(m);      // a[1][2] = 6
+  while (1) { }
+}
+`, 8000);
+    check('(bp-h) hàng mảng 2 chiều decay + tham số int a[2][3] (PORTB=5, PORTD=6)',
+      r.ok && cpu.readPort(1) === 5 && cpu.readPort(3) === 6,
+      r.ok ? `PORTB=${cpu.readPort(1)} PORTD=${cpu.readPort(3)}` : JSON.stringify(r.errors));
+  }
+  {
+    const { r, cpu } = runC(`void main(void) {
+  TRISB = 0; TRISD = 0;
+  int a, b;
+  a = (1, 2);
+  b = 0;
+  for (a = 0, b = 0; a < 3; a++, b += 2) { }
+  PORTB = a;   // 3
+  PORTD = b;   // 6
+  while (1) { }
+}
+`, 8000);
+    check('(bp-h) toán tử phẩy: (1,2)=2, for nhiều biến (PORTB=3, PORTD=6)',
+      r.ok && cpu.readPort(1) === 3 && cpu.readPort(3) === 6,
+      r.ok ? `PORTB=${cpu.readPort(1)} PORTD=${cpu.readPort(3)}` : JSON.stringify(r.errors));
+  }
+  {
+    const { r, cpu } = runC(`void main(void) {
+  TRISB = 0; TRISD = 0;
+  int i = 0;
+  goto skip;
+  PORTB = 99;
+skip:
+  PORTB = 2;
+start:
+  i++;
+  if (i < 5) goto start;
+  PORTD = i;   // 5
+  while (1) { }
+}
+`, 8000);
+    check('(bp-h) goto/nhãn: nhảy tới + nhảy ngược tạo vòng lặp (PORTB=2, PORTD=5)',
+      r.ok && cpu.readPort(1) === 2 && cpu.readPort(3) === 5,
+      r.ok ? `PORTB=${cpu.readPort(1)} PORTD=${cpu.readPort(3)}` : JSON.stringify(r.errors));
+  }
+  {
+    const rBad = compileC(`void main(void) { goto nowhere; while (1) { } }
+`);
+    check('(bp-h) goto tới nhãn không tồn tại: báo lỗi rõ',
+      !rBad.ok && rBad.errors.some((e) => e.message.includes('nhãn nowhere')),
+      JSON.stringify(rBad.errors));
+  }
+  {
+    const { r, cpu } = runC(`#define MAX(a, b) ((a) > (b) ? (a) : (b))
+#define SQR(x) ((x) * (x))
+#define SUM2(a, b) ((a) + (b))
+#define N 5
+#define DBL(x) ((x) * 2)
+void main(void) {
+  TRISB = 0; TRISD = 0;
+  PORTB = MAX(3, 7);              // 7
+  PORTD = SUM2(SQR(3), SQR(2));  // 9 + 4 = 13
+  PORTB = DBL(N);                 // 10 (ghi đè PORTB)
+  while (1) { }
+}
+`, 8000);
+    check('(bp-h) macro hàm: MAX/SQR lồng nhau, macro đối số trong đối số (PORTB=10, PORTD=13)',
+      r.ok && cpu.readPort(1) === 10 && cpu.readPort(3) === 13,
+      r.ok ? `PORTB=${cpu.readPort(1)} PORTD=${cpu.readPort(3)}` : JSON.stringify(r.errors));
+  }
+  {
+    const rBad = compileC(`#define MAX(a, b) ((a) > (b) ? (a) : (b))
+void main(void) { TRISB = 0; PORTB = MAX(3); while (1) { } }
+`);
+    check('(bp-h) macro hàm sai số đối số: báo lỗi rõ',
+      !rBad.ok && rBad.errors.some((e) => e.message.includes('cần 2 đối số')),
+      JSON.stringify(rBad.errors));
+    const rHash = compileC(`#define STR(x) #x
+void main(void) { STR(a); while (1) { } }
+`);
+    check('(bp-h) macro dùng #/##: báo lỗi rõ (chưa hỗ trợ)',
+      !rHash.ok && rHash.errors.some((e) => e.message.includes('#/##')),
+      JSON.stringify(rHash.errors));
+  }
 }
 
 console.log(`\nKết quả: ${pass} pass, ${fail} fail`);

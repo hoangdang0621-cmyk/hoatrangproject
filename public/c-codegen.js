@@ -428,7 +428,11 @@ class Codegen {
         if (p.pointer && p.pointer > 1) this.err(fn.line, 'chưa hỗ trợ con trỏ nhiều cấp');
         const w = p.pointer ? 2 : typeWidth(p.type);
         const slot = this.allocNamed(`__P_${fn.name}_${i}`, w, fn.line);
-        info.params.push({ name: p.name, type: p.type, width: w, signed: p.pointer ? false : typeSigned(p.type), addr: slot ? slot.addr : 0, sym: slot ? slot.name : '', isPointer: !!p.pointer, elemWidth: typeWidth(p.type), elemSigned: typeSigned(p.type) });
+        // Tham số mảng nhiều chiều (void f(int a[2][3])): decay thành con
+        // trỏ tới HÀNG; elemWidth vẫn là độ rộng phần tử gốc (int -> 2),
+        // dims = các chiều của hàng ([2,3] — chiều đầu mất khi decay nhưng
+        // giữ lại để tính bước nhảy cho chỉ số thứ 2 trở đi).
+        info.params.push({ name: p.name, type: p.type, width: w, signed: p.pointer ? false : typeSigned(p.type), addr: slot ? slot.addr : 0, sym: slot ? slot.name : '', isPointer: !!p.pointer, elemWidth: typeWidth(p.type), elemSigned: typeSigned(p.type), dims: p.dims || null });
       });
       if (retWidth > 0) {
         const slot = this.allocNamed(`__R_${fn.name}`, retWidth, fn.line);
@@ -483,19 +487,18 @@ class Codegen {
     const signed = d.pointer ? false : typeSigned(d.type);
     let count = 1;
     let elemWidth = typeWidth(d.type);
+    let dims = null;
     if (d.isArray) {
-      if (d.arraySize !== null && d.arraySize !== undefined) {
-        count = d.arraySize;
-      } else if (d.init && d.init.kind === 'str') {
-        count = d.init.value.length + 1; // +1 cho '\0'
-      } else if (Array.isArray(d.init)) {
-        count = d.init.length;
-      } else {
+      const r = this.resolveArrayDims(d);
+      if (!r) {
         this.err(d.line, `mảng ${d.name} chưa rõ kích thước`);
         return null;
       }
+      count = r.count;
+      dims = r.dims;
       if (count <= 0) { this.err(d.line, `mảng ${d.name} chưa rõ kích thước`); return null; }
-      if (Array.isArray(d.init) && d.init.length > count) {
+      const flatLen = this.flatInitLength(d.init);
+      if (flatLen !== null && flatLen > count) {
         this.err(d.line, `quá nhiều phần tử khởi tạo cho mảng ${d.name}`);
         return null;
       }
@@ -519,7 +522,7 @@ class Codegen {
       name: d.name, addr: slot.addr, sym: slot.name,
       width: d.isArray ? elemWidth * count : width,
       signed, isArray: !!d.isArray, elemWidth, elemSigned: typeSigned(d.type), count,
-      isPointer: !!d.pointer,
+      isPointer: !!d.pointer, dims,
     };
     d._info = info;
     return info;
@@ -563,6 +566,7 @@ class Codegen {
           : stmt.isArray ? baseWidth * this.arrayCountOf(stmt) : baseWidth;
         const slot = this.allocNamed(`__L_${fnInfo.name}_${fnInfo.localCount++}`, allocWidth, stmt.line);
         if (slot) {
+          const rd = stmt.isArray ? this.resolveArrayDims(stmt) : null;
           stmt._info = {
             name: stmt.name, addr: slot.addr, sym: slot.name,
             width: allocWidth,
@@ -570,10 +574,11 @@ class Codegen {
             elemWidth: baseWidth, elemSigned: typeSigned(stmt.type),
             count: stmt.isArray ? this.arrayCountOf(stmt) : 1,
             isPointer: !!stmt.pointer, static: !!stmt.static,
+            dims: rd ? rd.dims : null,
           };
         } else {
           // allocVarDecl đã báo lỗi tràn RAM; vẫn gắn info giả để khỏi crash
-          stmt._info = { name: stmt.name, addr: 0, sym: '__C_T0', width: baseWidth, signed: typeSigned(stmt.type), isArray: !!stmt.isArray, elemWidth: baseWidth, elemSigned: typeSigned(stmt.type), count: 1, isPointer: !!stmt.pointer, static: !!stmt.static };
+          stmt._info = { name: stmt.name, addr: 0, sym: '__C_T0', width: baseWidth, signed: typeSigned(stmt.type), isArray: !!stmt.isArray, elemWidth: baseWidth, elemSigned: typeSigned(stmt.type), count: 1, isPointer: !!stmt.pointer, static: !!stmt.static, dims: null };
         }
         // Kiểm tra chuỗi / kích thước mảng như biến toàn cục.
         if (!stmt.isArray && stmt.init && stmt.init.kind === 'str' && !stmt.pointer) this.err(stmt.line, 'chuỗi chỉ dùng để khởi tạo mảng char hoặc con trỏ');
@@ -608,11 +613,44 @@ class Codegen {
     }
   }
 
+  // Đếm số phần tử lá của khởi tạo mảng (làm phẳng {{1,2},{3,4}} -> 4;
+  // chuỗi -> độ dài + 1). Trả null nếu không có khởi tạo.
+  flatInitLength(init) {
+    if (!init) return null;
+    if (init.kind === 'str') return init.value.length + 1;
+    if (!Array.isArray(init)) return null;
+    let n = 0;
+    const walk = (xs) => { for (const x of xs) { if (Array.isArray(x)) walk(x); else n++; } };
+    walk(init);
+    return n;
+  }
+
+  // Giải chiều mảng: trả {count, dims} (dims đã suy ra chiều đầu nếu trống
+  // [], vd int m[][3] = {{1,2,3},{4,5,6}} -> dims [2,3]). Trả null khi
+  // không giải được (bên gọi báo lỗi).
+  resolveArrayDims(d) {
+    let dims = d.arrayDims ? [...d.arrayDims] : null;
+    if (!dims) {
+      if (d.arraySize !== null && d.arraySize !== undefined) {
+        return { count: d.arraySize, dims: [d.arraySize] };
+      }
+      const flat = this.flatInitLength(d.init);
+      if (flat === null) return null;
+      return { count: flat, dims: [flat] };
+    }
+    if (dims[0] === null) {
+      const flat = this.flatInitLength(d.init);
+      if (flat === null) return null;
+      const rest = dims.slice(1).reduce((a, b) => a * b, 1);
+      if (rest <= 0 || flat % rest !== 0) return null;
+      dims[0] = flat / rest;
+    }
+    return { count: dims.reduce((a, b) => a * b, 1), dims };
+  }
+
   arrayCountOf(d) {
-    if (d.arraySize !== null && d.arraySize !== undefined) return d.arraySize;
-    if (d.init && d.init.kind === 'str') return d.init.value.length + 1;
-    if (Array.isArray(d.init)) return d.init.length;
-    return 1;
+    const r = this.resolveArrayDims(d);
+    return r ? r.count : 1;
   }
 
   // Thu thập các khai báo biến static cục bộ trong 1 cây câu lệnh (để
@@ -658,6 +696,7 @@ class Codegen {
       case 'assign': this.collectCallsExpr(node.target, out); this.collectCallsExpr(node.value, out); break;
       case 'index': this.collectCallsExpr(node.base, out); this.collectCallsExpr(node.index, out); break;
       case 'ternary': this.collectCallsExpr(node.cond, out); this.collectCallsExpr(node.then, out); this.collectCallsExpr(node.else, out); break;
+      case 'comma': this.collectCallsExpr(node.left, out); this.collectCallsExpr(node.right, out); break;
       default: break;
     }
   }
@@ -706,6 +745,7 @@ class Codegen {
         case 'assign': expr(node.target); expr(node.value); break;
         case 'index': expr(node.base); expr(node.index); break;
         case 'ternary': expr(node.cond); expr(node.then); expr(node.else); break;
+        case 'comma': expr(node.left); expr(node.right); break;
         case 'sizeof': break; // không tính giá trị -> không cần vùng nhớ
         default: break;
       }
@@ -967,25 +1007,86 @@ class Codegen {
         return { kind: 'bit', reg: r.reg, regAddr: r.regAddr, bit: r.bit, width: 1, signed: false, line: node.line };
       }
       case 'index': {
-        const base = node.base;
-        if (base && base.kind === 'ident') {
-          const v = this.lookupVar(base.name, base.line);
+        // Mảng nhiều chiều: làm phẳng chuỗi chỉ số thành 1 chỉ số tuyến
+        // tính (row-major). Vd m[2][3] int, m[i][j] -> chỉ số i*3+j (tính
+        // bằng phần tử), địa chỉ = đầu mảng + (i*3+j)*2. m[i] (1 chỉ số)
+        // là 1 HÀNG: chỉ số tuyến tính i*3, kết quả là mảng (isArray) để
+        // genExpr decay thành địa chỉ hàng thay vì đọc giá trị.
+        const chain = [];
+        let cur = node;
+        while (cur && cur.kind === 'index') {
+          chain.unshift(cur.index);
+          cur = cur.base;
+        }
+        // cur là base: ident (biến mảng/con trỏ) hoặc biểu thức con trỏ.
+        let dims = null;
+        let elemWidth = 1;
+        let elemSigned = false;
+        let baseKind = null; // 'array' | 'pointer'
+        let baseAddr = null;
+        let baseSym = null;
+        let ptrNode = null;
+        const badBase = () => {
+          this.err(node.line, 'cơ số của [ ] không phải mảng hay con trỏ');
+          return { kind: 'file', addr: TEMP_BASE, sym: '__C_T0', width: 1, signed: false, line: node.line };
+        };
+        if (cur && cur.kind === 'ident') {
+          const v = this.lookupVar(cur.name, cur.line);
           if (v.isArray) {
-            return { kind: 'index', baseAddr: v.addr, baseSym: v.sym, elemWidth: v.elemWidth, elemSigned: v.elemSigned, width: v.elemWidth, signed: v.elemSigned, indexNode: node.index, line: node.line };
+            dims = v.dims || [v.count || 1];
+            elemWidth = v.elemWidth; elemSigned = v.elemSigned;
+            baseKind = 'array'; baseAddr = v.addr; baseSym = v.sym;
+          } else if (v.isPointer) {
+            dims = v.dims || null;
+            elemWidth = v.elemWidth; elemSigned = !!v.elemSigned;
+            baseKind = 'pointer'; ptrNode = cur;
+          } else {
+            this.err(node.line, `${cur.name} không phải mảng hay con trỏ`);
+            return { kind: 'file', addr: TEMP_BASE, sym: '__C_T0', width: 1, signed: false, line: node.line };
           }
-          if (v.isPointer) {
-            return { kind: 'ptrindex', ptrNode: base, indexNode: node.index, elemWidth: v.elemWidth, elemSigned: !!v.elemSigned, width: v.elemWidth, signed: !!v.elemSigned, line: node.line };
+        } else if (cur) {
+          const bt = this.typeOf(cur);
+          if (bt.isPointer) {
+            dims = bt.dims || null;
+            elemWidth = bt.elemWidth || 1; elemSigned = !!bt.elemSigned;
+            baseKind = 'pointer'; ptrNode = cur;
+          } else {
+            return badBase();
           }
-          this.err(node.line, `${base.name} không phải mảng hay con trỏ`);
+        } else {
+          return badBase();
+        }
+        const totalDims = dims ? dims.length : 0;
+        if (dims && chain.length > totalDims) {
+          this.err(node.line, 'quá nhiều chỉ số cho mảng');
           return { kind: 'file', addr: TEMP_BASE, sym: '__C_T0', width: 1, signed: false, line: node.line };
         }
-        // Cơ số là biểu thức bất kỳ (vd (p+1)[i], f()[i]): phải trả con trỏ.
-        if (base && this.typeOf(base).isPointer) {
-          const bt = this.typeOf(base);
-          return { kind: 'ptrindex', ptrNode: base, indexNode: node.index, elemWidth: bt.elemWidth || 1, elemSigned: !!bt.elemSigned, width: bt.elemWidth || 1, signed: !!bt.elemSigned, line: node.line };
+        if (!dims && chain.length > 1) {
+          this.err(node.line, 'con trỏ chỉ có 1 chiều chỉ số');
+          return { kind: 'file', addr: TEMP_BASE, sym: '__C_T0', width: 1, signed: false, line: node.line };
         }
-        this.err(node.line, 'cơ số của [ ] không phải mảng hay con trỏ');
-        return { kind: 'file', addr: TEMP_BASE, sym: '__C_T0', width: 1, signed: false, line: node.line };
+        // Chỉ số tuyến tính (tính bằng phần tử): i0*s0 + i1*s1 + ...,
+        // s_k = tích các chiều sau k (vd dims [2,3]: s0=3, s1=1).
+        let linear = null;
+        for (let level = chain.length - 1; level >= 0; level--) {
+          const stride = dims ? dims.slice(level + 1).reduce((a, b) => a * (b ?? 1), 1) : 1;
+          let term = chain[level];
+          if (stride !== 1) {
+            term = { kind: 'binary', op: '*', left: term, right: { kind: 'num', value: stride, type: 'int', line: node.line }, line: node.line };
+          }
+          linear = linear
+            ? { kind: 'binary', op: '+', left: term, right: linear, line: node.line }
+            : term;
+        }
+        // Còn chiều chưa dùng hết -> kết quả là mảng con (hàng).
+        const isSubArray = !!dims && chain.length < totalDims;
+        const resultWidth = isSubArray
+          ? dims.slice(chain.length).reduce((a, b) => a * (b ?? 1), 1) * elemWidth
+          : elemWidth;
+        if (baseKind === 'array') {
+          return { kind: 'index', baseAddr, baseSym, elemWidth, elemSigned, width: resultWidth, signed: elemSigned, indexNode: linear, line: node.line, isArray: isSubArray };
+        }
+        return { kind: 'ptrindex', ptrNode, indexNode: linear, elemWidth, elemSigned, width: resultWidth, signed: elemSigned, line: node.line, isArray: isSubArray };
       }
       case 'unary':
         if (node.op === '*') {
@@ -1151,6 +1252,11 @@ class Codegen {
 
   // Ghi biến tạm v vào lvalue.
   storeLvalue(lv, v, line) {
+    // Gán cho mảng (kể cả hàng của mảng nhiều chiều) là sai trong C.
+    if (lv.isArray) {
+      this.err(line, 'không gán được cho mảng');
+      return;
+    }
     if (lv.kind === 'file') {
       this.copyValue(v, lv.addr, lv.sym, lv.width, line);
       if (lv.sym === 'STATUS') this.curBank = -1; // ghi STATUS đổi RP0/RP1
@@ -1264,13 +1370,31 @@ class Codegen {
       }
       case 'member': return plain(1, false);
       case 'index': {
+        // m[i]: nếu còn chiều (dims.length > 1) thì kết quả là hàng (mảng
+        // con) — decay thành con trỏ tới phần tử đầu của hàng, kèm dims còn
+        // lại để chỉ số tiếp theo tính đúng bước nhảy. Hết chiều thì là
+        // phần tử (số).
+        const rowPtr = (elemWidth, elemSigned, dims) => ({
+          width: 2, signed: false, isPointer: true,
+          elemWidth: elemWidth || 1, elemSigned: !!elemSigned, dims,
+        });
         const b = node.base;
         if (b && b.kind === 'ident') {
           const v = this.lookupVar(b.name, b.line);
-          if (v.isArray || v.isPointer) return plain(v.elemWidth, v.elemSigned);
+          if (v.isArray) {
+            if (v.dims && v.dims.length > 1) return rowPtr(v.elemWidth, v.elemSigned, v.dims.slice(1));
+            return plain(v.elemWidth, v.elemSigned);
+          }
+          if (v.isPointer) {
+            if (v.dims && v.dims.length > 1) return rowPtr(v.elemWidth, v.elemSigned, v.dims.slice(1));
+            return plain(v.elemWidth, v.elemSigned);
+          }
         } else if (b) {
           const bt = this.typeOf(b);
-          if (bt.isPointer) return plain(bt.elemWidth, bt.elemSigned);
+          if (bt.isPointer) {
+            if (bt.dims && bt.dims.length > 1) return rowPtr(bt.elemWidth, bt.elemSigned, bt.dims.slice(1));
+            return plain(bt.elemWidth, bt.elemSigned);
+          }
         }
         return plain(1, false);
       }
@@ -1331,6 +1455,7 @@ class Codegen {
         return plain(fn.retWidth || 1, fn.retSigned);
       }
       case 'sizeof': return plain(2, false); // sizeof trả size_t (16-bit)
+      case 'comma': return this.typeOf(node.right); // (a, b) có kiểu của b
       case 'ternary': {
         const tt = this.typeOf(node.then);
         const et = this.typeOf(node.else);
@@ -1468,6 +1593,14 @@ class Codegen {
       case 'index': {
         const lv = this.resolveLvalue(node);
         if (lv.kind !== 'index' && lv.kind !== 'ptrindex') return this.dummyTemp(want);
+        // Kết quả là mảng con (hàng của mảng nhiều chiều, vd m[i] với
+        // m[2][3]): decay thành địa chỉ hàng (con trỏ), không đọc giá trị.
+        if (lv.isArray) {
+          const a = this.computeEffAddr(lv, line);
+          a.signed = false;
+          this.adjustTempWidth(a, want, line);
+          return a;
+        }
         return this.readLvalue(lv, want, line);
       }
       case 'binary': {
@@ -1693,6 +1826,12 @@ class Codegen {
         return this.genAssign(node, want, line);
       case 'call':
         return this.genCall(node, want, valueUsed, line);
+      case 'comma': {
+        // (a, b): tính a (bỏ kết quả, giữ tác dụng phụ), trả b.
+        const lt = this.genExpr(node.left, this.naturalWidth(node.left), false);
+        this.freeTemp(lt.width);
+        return this.genExpr(node.right, want, valueUsed);
+      }
       case 'ternary': {
         const r = this.allocTemp(want);
         r.signed = this.signedOf(node);
@@ -2613,6 +2752,18 @@ class Codegen {
         }
         break;
       }
+      case 'label': {
+        // Nhãn: chỉ là 1 vị trí nhảy tới (tên duy nhất theo hàm, vì nhãn
+        // sống ở phạm vi hàm trong C).
+        const fnName = this.curFunc ? this.curFunc.name : 'GLOBAL';
+        this.emitLabel(`__C_LBL_${fnName}_${stmt.name}`, line);
+        break;
+      }
+      case 'goto': {
+        const fnName = this.curFunc ? this.curFunc.name : 'GLOBAL';
+        this.emit(`GOTO __C_LBL_${fnName}_${stmt.name}`, line);
+        break;
+      }
       case 'if': {
         const lthen = this.newLabel();
         const lelse = this.newLabel();
@@ -2761,7 +2912,17 @@ class Codegen {
         return;
       }
       if (Array.isArray(decl.init)) {
-        decl.init.forEach((e, j) => {
+        // Làm phẳng khởi tạo lồng nhau {{1,2,3},{4,5,6}} -> [1,2,3,4,5,6]
+        // (thứ tự hàng, như C); khởi tạo phẳng {1,2,3,4,5,6} cũng vậy.
+        const flat = [];
+        const flatten = (xs) => {
+          for (const x of xs) {
+            if (Array.isArray(x)) flatten(x);
+            else flat.push(x);
+          }
+        };
+        flatten(decl.init);
+        flat.forEach((e, j) => {
           const v = this.genExpr(e, info.elemWidth, true);
           for (let i = 0; i < info.elemWidth; i++) {
             this.emitMovfW(v.addr, v.sym, i, line);
@@ -2769,7 +2930,7 @@ class Codegen {
           }
           this.freeTemp(v.width);
         });
-        for (let j = decl.init.length; j < info.count; j++) {
+        for (let j = flat.length; j < info.count; j++) {
           for (let i = 0; i < info.elemWidth; i++) {
             this.emitClrf(info.addr, info.sym, j * info.elemWidth + i, line);
           }
@@ -2800,7 +2961,7 @@ class Codegen {
     }
     const paramScope = new Map();
     for (const p of fnInfo.params) {
-      if (p.name) paramScope.set(p.name, { name: p.name, addr: p.addr, sym: p.sym, width: p.width, signed: p.signed, isPointer: p.isPointer, elemWidth: p.elemWidth, elemSigned: p.elemSigned });
+      if (p.name) paramScope.set(p.name, { name: p.name, addr: p.addr, sym: p.sym, width: p.width, signed: p.signed, isPointer: p.isPointer, elemWidth: p.elemWidth, elemSigned: p.elemSigned, dims: p.dims || null });
     }
     this.scopes = [globalScope, paramScope];
     this.emitLabel(fnInfo.label);
