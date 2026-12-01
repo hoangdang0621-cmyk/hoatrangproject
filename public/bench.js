@@ -471,9 +471,13 @@ void main() {
     setCodeWide(codeTabEl.contains(e.target));
   });
   // Bấm nút trong tab code: click (hành động của nút) đã chạy xong thì
-  // mới mở rộng panel — 1 lần bấm vừa dừng/chạy vừa mở rộng.
+  // mới mở rộng panel — 1 lần bấm vừa dừng/chạy vừa mở rộng. Ngoại trừ
+  // nút Nạp & chạy: bấm xong panel THU NHỎ để bàn thực hành to ra (xem
+  // handler btnCodeLoadRun) nên không mở rộng lại ở đây.
   codeTabEl.addEventListener('click', (e) => {
-    if (e.target.closest('button')) setCodeWide(true);
+    const btn = e.target.closest('button');
+    if (!btn || btn.id === 'btnCodeLoadRun') return;
+    setCodeWide(true);
   });
 
   // --- Tab "Bài Lab": các lab là card, bấm card thì nạp mạch + code mẫu
@@ -784,7 +788,12 @@ void main() {
       lastLoadNoCrystal = !!r.noCrystal;
       renderChecks();
       const run = b.runProgram();
-      if (run.ok) setCodeStatus(r.noCrystal ? NO_CRYSTAL_MSG : 'Đang chạy…', !!r.noCrystal);
+      if (run.ok) {
+        setCodeStatus(r.noCrystal ? NO_CRYSTAL_MSG : 'Đang chạy…', !!r.noCrystal);
+        // Chương trình đã chạy: thu nhỏ panel code về 20% để bàn thực
+        // hành to ra, xem mạch chạy (LED/LCD/động cơ) cho rõ.
+        setCodeWide(false);
+      }
       else setCodeStatus(run.error, true);
       refreshCodeStatus(true);
     });
