@@ -154,7 +154,7 @@ const KEYWORDS = new Set([
   'void', 'char', 'unsigned', 'int', 'signed', 'short', 'long', 'float',
   'double', 'const', 'static', 'volatile', 'if', 'else', 'while', 'do',
   'for', 'switch', 'case', 'default', 'break', 'continue', 'return',
-  'struct', 'enum', 'typedef',
+  'struct', 'union', 'enum', 'typedef', 'extern', 'goto',
 ]);
 
 const TYPE_KEYWORDS = new Set([
@@ -187,6 +187,9 @@ const TYPE_ALIASES = new Map([
   ['int_fast16_t', 'int'], ['uint_fast16_t', 'uint'],
   ['intptr_t', 'int'], ['uintptr_t', 'uint'],
   ['bool', 'uchar'], ['_Bool', 'uchar'], ['size_t', 'uint'],
+  // __bit (XC8): biến 1 bit; cx8 lưu như 1 byte, giá trị 0/1 (không lấy
+  // được địa chỉ như XC8 thật — dùng & trên __bit sẽ cho địa chỉ byte chứa).
+  ['__bit', 'uchar'],
 ]);
 const STDINT_32BIT = new Set([
   'int32_t', 'uint32_t',
@@ -892,6 +895,19 @@ class Parser {
   constructor(tokens) {
     this.tokens = tokens;
     this.pos = 0;
+    // Bảng typedef do người dùng định nghĩa: tên -> {type, pointer,
+    // isArray, arraySize}. Tra trong isTypeStart/parseType (như
+    // TYPE_ALIASES nhưng do code định nghĩa, không phải kiểu chuẩn).
+    this.typedefs = new Map();
+    // Hằng enum do người dùng định nghĩa: tên -> giá trị số. Tra trong
+    // parsePrimary (thành literal số, như STD_CONSTANTS).
+    this.enumConsts = new Map();
+    // Thông tin typedef vừa được parseType giải quyết (chỉ có nghĩa ngay
+    // sau 1 lần gọi parseType, trước khi có parseType khác chen vào):
+    // {pointer, isArray, arraySize} | null. Bên khai báo biến phải chụp
+    // lại ngay sau parseType rồi truyền xuống parseDeclarator (không đọc
+    // trực tiếp vì parseInitializer có thể gọi parseType khác làm sai lệch).
+    this._typedefInfo = null;
   }
 
   peek(offset = 0) {
@@ -944,8 +960,9 @@ class Parser {
   }
   isTypeStart(tok) {
     return (tok.type === 'keyword'
-      && (TYPE_KEYWORDS.has(tok.value) || QUALIFIERS.has(tok.value)))
-      || (tok.type === 'ident' && (TYPE_ALIASES.has(tok.value) || STDINT_32BIT.has(tok.value)));
+      && (TYPE_KEYWORDS.has(tok.value) || QUALIFIERS.has(tok.value)
+        || tok.value === 'enum'))
+      || (tok.type === 'ident' && (TYPE_ALIASES.has(tok.value) || STDINT_32BIT.has(tok.value) || this.typedefs.has(tok.value)));
   }
 
   // --- Chương trình ---
@@ -961,14 +978,69 @@ class Parser {
   // Kiểu dữ liệu -> chuỗi 'void'|'char'|'uchar'|'int'|'uint'.
   // 'signed' bỏ qua; short/long/float/double -> lỗi. Tên kiểu chuẩn
   // (<stdint.h>/<stdbool.h>/<stddef.h>: uint16_t, bool, size_t, ...)
-  // ánh xạ theo TYPE_ALIASES; kiểu 32-bit -> lỗi rõ.
+  // ánh xạ theo TYPE_ALIASES; tên typedef do người dùng định nghĩa thì
+  // tra this.typedefs (đồng thời ghi _typedefInfo cho bên khai báo);
+  // kiểu 32-bit -> lỗi rõ. 'enum' thì đọc specifier (tag + thân {...}
+  // đăng ký hằng enum) rồi trả 'int' (enum trong C là số int).
   parseType() {
-    while (this.peek().type === 'keyword' && QUALIFIERS.has(this.peek().value)) this.next();
+    this._typedefInfo = null;
+    // Từ hạn định (const/static/volatile) có thể đứng ở bất cứ đâu trong
+    // danh sách đặc tả kiểu (vd `static int x`, `int static x`): ghi lại
+    // để bên khai báo biết (static cục bộ phải khởi tạo 1 lần duy nhất).
+    this._lastQualifiers = { static: false, const: false, volatile: false };
     let unsigned = false;
     let base = null;
     let aliasType = null;
     while (true) {
       const t = this.peek();
+      if (t.type === 'keyword' && QUALIFIERS.has(t.value)) {
+        this._lastQualifiers[t.value] = true;
+        this.next();
+        continue;
+      }
+      if (t.type === 'keyword' && t.value === 'enum') {
+        if (unsigned || base || aliasType) {
+          throw this.err(t, 'enum không dùng chung với unsigned/signed hay kiểu khác');
+        }
+        this.next(); // enum
+        if (this.peek().type === 'ident') this.next(); // tên tag (tùy chọn)
+        if (this.checkOp('{')) {
+          this.next(); // {
+          let val = 0;
+          while (!this.checkOp('}')) {
+            if (this.peek().type === 'eof') throw this.err(this.peek(), 'thiếu dấu }');
+            const nameTok = this.expectIdent('cần tên hằng enum');
+            if (this.matchOp('=')) {
+              const e = this.parseExpression();
+              const v = evalConstExpr(e);
+              if (v === null || !Number.isFinite(v)) throw this.err(e, 'giá trị enum phải là hằng số');
+              val = v;
+            }
+            if (this.enumConsts.has(nameTok.value)) {
+              throw this.err(nameTok, `hằng enum ${nameTok.value} đã định nghĩa`);
+            }
+            this.enumConsts.set(nameTok.value, val);
+            val++;
+            if (!this.matchOp(',')) break;
+          }
+          this.expectOp('}', 'thiếu dấu }');
+        }
+        aliasType = 'int';
+        break;
+      }
+      if (t.type === 'keyword' && (t.value === 'struct' || t.value === 'union')) {
+        throw this.err(t, `${t.value} chưa hỗ trợ`);
+      }
+      if (t.type === 'ident' && this.typedefs.has(t.value)) {
+        if (unsigned || base || aliasType) {
+          throw this.err(t, `kiểu "${t.value}" không dùng chung với unsigned/signed hay kiểu khác`);
+        }
+        const td = this.typedefs.get(t.value);
+        aliasType = td.type;
+        this._typedefInfo = { pointer: td.pointer || 0, isArray: !!td.isArray, arraySize: td.arraySize ?? null };
+        this.next();
+        break;
+      }
       if (t.type === 'ident' && (TYPE_ALIASES.has(t.value) || STDINT_32BIT.has(t.value))) {
         if (unsigned || base || aliasType) {
           throw this.err(t, `kiểu "${t.value}" không dùng chung với unsigned/signed hay kiểu khác`);
@@ -1006,17 +1078,62 @@ class Parser {
     return count;
   }
 
-  // Khai báo cấp cao nhất: định nghĩa hàm, khai báo mẫu, hoặc biến toàn cục.
+  // Khai báo cấp cao nhất: định nghĩa hàm, khai báo mẫu, biến toàn cục,
+  // typedef, extern, hoặc định nghĩa enum trần (enum {...};).
   // Trả về mảng (1 FuncDef, hoặc nhiều VarDecl nếu khai báo nhiều biến 1 dòng).
   parseExternalDecl() {
     if (this.matchOp(';')) return []; // dấu ; thừa ở cấp cao nhất: bỏ qua
     const t = this.peek();
-    if (t.type === 'keyword' && (t.value === 'struct' || t.value === 'enum' || t.value === 'typedef')) {
-      throw this.err(t, `${t.value} chưa hỗ trợ`);
+    // typedef <kiểu> <tên> [kích thước]; — chỉ ghi bí danh, không tạo biến.
+    if (t.type === 'keyword' && t.value === 'typedef') {
+      this.next(); // typedef
+      const type = this.parseType();
+      const td = this._typedefInfo;
+      const pointer = this.parsePointerStars() + (td?.pointer || 0);
+      const nameTok = this.expectIdent('cần tên kiểu (sau typedef)');
+      let isArray = false;
+      let arraySize = null;
+      if (this.matchOp('[')) {
+        isArray = true;
+        if (!this.matchOp(']')) {
+          const sz = this.parseExpression();
+          const v = evalConstExpr(sz);
+          if (v === null || v < 0 || !Number.isFinite(v)) {
+            throw this.err(sz, 'kích thước mảng phải là hằng số');
+          }
+          arraySize = v;
+          this.expectOp(']', 'thiếu dấu ]');
+        }
+      } else if (td?.isArray) {
+        isArray = true;
+        arraySize = td.arraySize;
+      }
+      this.expectSemicolon();
+      if (this.typedefs.has(nameTok.value)) {
+        throw this.err(nameTok, `kiểu typedef ${nameTok.value} đã định nghĩa`);
+      }
+      this.typedefs.set(nameTok.value, { type, pointer, isArray, arraySize });
+      return [];
+    }
+    // extern <kiểu> <tên>; — khai báo toàn cục không cấp phát riêng: nếu
+    // cùng file có định nghĩa thật thì dùng slot của định nghĩa đó (codegen
+    // bỏ qua khai báo extern), nếu không thì cấp phát như biến tạm định
+    // nghĩa (khởi tạo 0) để code paste từ file khác vẫn chạy được.
+    let isExtern = false;
+    if (t.type === 'keyword' && t.value === 'extern') {
+      this.next(); // extern
+      isExtern = true;
     }
     const line = t.line;
     const type = this.parseType();
-    const pointer = this.parsePointerStars();
+    const td = this._typedefInfo;
+    // Khai báo trần (không có declarator): vd `enum Color {A,B};` hay
+    // `int;` — hợp lệ trong C, chỉ là định nghĩa/đăng ký kiểu.
+    if (this.checkOp(';')) {
+      this.next();
+      return [];
+    }
+    const pointer = this.parsePointerStars() + (td?.pointer || 0);
     const nameTok = this.expectIdent('cần tên hàm hoặc tên biến');
     if (this.checkOp('(')) {
       // Hàm
@@ -1035,11 +1152,51 @@ class Parser {
       return [node];
     }
     // Biến toàn cục (có thể nhiều biến 1 dòng: int a, b = 2;)
-    const first = this.parseDeclaratorRest(type, nameTok, pointer);
+    const first = this.parseDeclaratorRest(type, nameTok, pointer, td);
+    // extern có khởi tạo (extern int x = 5;) là định nghĩa thật trong C,
+    // không phải khai báo extern.
+    if (isExtern && !first.init) first.extern = true;
     const decls = [first];
-    while (this.matchOp(',')) decls.push(this.parseDeclarator(type));
+    while (this.matchOp(',')) {
+      const d = this.parseDeclarator(type, td);
+      if (isExtern && !d.init) d.extern = true;
+      decls.push(d);
+    }
     this.expectSemicolon();
     return decls;
+  }
+
+  // Đọc 1 typedef ở bất cứ đâu (cấp file hoặc trong hàm): typedef <kiểu>
+  // <tên> [kích thước]; — ghi bí danh rồi trả null (không phải câu lệnh).
+  parseTypedefStmt() {
+    this.next(); // typedef
+    const type = this.parseType();
+    const td = this._typedefInfo;
+    const pointer = this.parsePointerStars() + (td?.pointer || 0);
+    const nameTok = this.expectIdent('cần tên kiểu (sau typedef)');
+    let isArray = false;
+    let arraySize = null;
+    if (this.matchOp('[')) {
+      isArray = true;
+      if (!this.matchOp(']')) {
+        const sz = this.parseExpression();
+        const v = evalConstExpr(sz);
+        if (v === null || v < 0 || !Number.isFinite(v)) {
+          throw this.err(sz, 'kích thước mảng phải là hằng số');
+        }
+        arraySize = v;
+        this.expectOp(']', 'thiếu dấu ]');
+      }
+    } else if (td?.isArray) {
+      isArray = true;
+      arraySize = td.arraySize;
+    }
+    this.expectSemicolon();
+    if (this.typedefs.has(nameTok.value)) {
+      throw this.err(nameTok, `kiểu typedef ${nameTok.value} đã định nghĩa`);
+    }
+    this.typedefs.set(nameTok.value, { type, pointer, isArray, arraySize });
+    return null;
   }
 
   parseParams() {
@@ -1055,10 +1212,27 @@ class Parser {
     while (true) {
       if (this.checkOp('...')) throw this.err(this.peek(), 'tham số ... chưa hỗ trợ');
       const type = this.parseType();
-      const pointer = this.parsePointerStars();
+      const td = this._typedefInfo;
+      let pointer = this.parsePointerStars() + (td?.pointer || 0);
       let name = '';
       if (this.peek().type === 'ident') name = this.next().value;
-      if (this.matchOp('[')) this.expectOp(']', 'thiếu dấu ]'); // tham số mảng
+      // Tham số mảng: void f(int a[]) hay f(int a[3]) — C decay thành con
+      // trỏ nên ghi pointer. (Trước đây chỉ nhận [] và không ghi pointer,
+      // khiến a[i] trong thân hàm báo "a không phải mảng hay con trỏ".)
+      if (this.matchOp('[')) {
+        if (!this.matchOp(']')) {
+          const sz = this.parseExpression();
+          const v = evalConstExpr(sz);
+          if (v === null || v < 0 || !Number.isFinite(v)) {
+            throw this.err(sz, 'kích thước mảng phải là hằng số');
+          }
+          this.expectOp(']', 'thiếu dấu ]');
+        }
+        pointer += 1;
+      }
+      // Tham số kiểu mảng qua typedef (typedef int Arr[3]; void f(Arr a))
+      // cũng decay thành con trỏ như C thật.
+      if (td?.isArray) pointer += 1;
       const p = { name, type };
       if (pointer) p.pointer = pointer;
       params.push(p);
@@ -1070,7 +1244,18 @@ class Parser {
   }
 
   // Một khai báo biến: tên đã đọc, còn [kích thước] và = khởi tạo.
-  parseDeclaratorRest(type, nameTok, pointer) {
+  // td là thông tin typedef vừa giải quyết (null nếu kiểu thường): khi
+  // không có [kích thước] viết tường minh thì lấy mảng từ typedef.
+  parseDeclaratorRest(type, nameTok, pointer, td = null) {
+    // Chụp từ hạn định ngay đầu (trước khi parseInitializer có thể gọi
+    // parseType khác trong ép kiểu/sizeof làm sai lệch _lastQualifiers).
+    const isStatic = !!this._lastQualifiers?.static;
+    if (this.enumConsts.has(nameTok.value)) {
+      throw this.err(nameTok, `tên ${nameTok.value} trùng với hằng enum đã định nghĩa`);
+    }
+    if (this.typedefs.has(nameTok.value)) {
+      throw this.err(nameTok, `tên ${nameTok.value} trùng với kiểu typedef đã định nghĩa`);
+    }
     let arraySize = null;
     let isArray = false;
     if (this.matchOp('[')) {
@@ -1084,6 +1269,9 @@ class Parser {
         arraySize = v;
         this.expectOp(']', 'thiếu dấu ]');
       }
+    } else if (td?.isArray) {
+      isArray = true;
+      arraySize = td.arraySize;
     }
     let init = null;
     if (this.matchOp('=')) init = this.parseInitializer(isArray);
@@ -1092,14 +1280,18 @@ class Parser {
       arraySize, init, isArray, line: nameTok.line,
     };
     if (pointer) node.pointer = pointer;
+    // static: biến toàn cục thì không khác gì biến thường (1 file); biến
+    // cục bộ thì codegen phải khởi tạo 1 lần lúc khởi động, không phải mỗi
+    // lần chạy qua câu khai báo.
+    if (isStatic) node.static = true;
     return node;
   }
 
   // Một khai báo biến đầy đủ (đọc cả '*' và tên).
-  parseDeclarator(type) {
-    const pointer = this.parsePointerStars();
+  parseDeclarator(type, td = null) {
+    const pointer = this.parsePointerStars() + (td?.pointer || 0);
     const nameTok = this.expectIdent('cần tên biến');
-    return this.parseDeclaratorRest(type, nameTok, pointer);
+    return this.parseDeclaratorRest(type, nameTok, pointer, td);
   }
 
   // Khởi tạo: {1,2,3} -> mảng Expr; còn lại -> 1 Expr (số, ký tự, chuỗi...).
@@ -1152,8 +1344,9 @@ class Parser {
     // (Bắt buộc vì nhánh keyword bên dưới không bao giờ thấy ident.)
     if (t.type === 'ident' && this.isTypeStart(t)) {
       const type = this.parseType();
-      const decls = [this.parseDeclarator(type)];
-      while (this.matchOp(',')) decls.push(this.parseDeclarator(type));
+      const td = this._typedefInfo;
+      const decls = [this.parseDeclarator(type, td)];
+      while (this.matchOp(',')) decls.push(this.parseDeclarator(type, td));
       this.expectSemicolon();
       return decls;
     }
@@ -1184,15 +1377,19 @@ class Parser {
           throw this.err(t, 'case/default chỉ dùng trong switch');
         case 'else':
           throw this.err(t, 'else không có if tương ứng');
-        case 'struct':
-        case 'enum':
         case 'typedef':
+          return this.parseTypedefStmt();
+        case 'extern':
+          throw this.err(t, 'extern chỉ dùng ở cấp file (khai báo toàn cục)');
+        case 'struct':
+        case 'union':
           throw this.err(t, `${t.value} chưa hỗ trợ`);
         default:
           if (this.isTypeStart(t)) {
             const type = this.parseType();
-            const decls = [this.parseDeclarator(type)];
-            while (this.matchOp(',')) decls.push(this.parseDeclarator(type));
+            const td = this._typedefInfo;
+            const decls = [this.parseDeclarator(type, td)];
+            while (this.matchOp(',')) decls.push(this.parseDeclarator(type, td));
             this.expectSemicolon();
             return decls;
           }
@@ -1249,8 +1446,9 @@ class Parser {
     if (!this.checkOp(';')) {
       if (this.isTypeStart(this.peek())) {
         const type = this.parseType();
-        const decls = [this.parseDeclarator(type)];
-        while (this.matchOp(',')) decls.push(this.parseDeclarator(type));
+        const td = this._typedefInfo;
+        const decls = [this.parseDeclarator(type, td)];
+        while (this.matchOp(',')) decls.push(this.parseDeclarator(type, td));
         init = decls.length === 1
           ? decls[0]
           : { kind: 'block', stmts: decls, line: kw.line };
@@ -1369,9 +1567,12 @@ class Parser {
       if (this.checkOp('(') && this.isTypeStart(this.peek(1))) {
         this.next(); // (
         const sizeofType = this.parseType();
-        const pointer = this.parsePointerStars();
+        const td = this._typedefInfo;
+        const pointer = this.parsePointerStars() + (td?.pointer || 0);
         this.expectOp(')', 'thiếu dấu )');
-        return { kind: 'sizeof', sizeofType, pointer: pointer || 0, line: t.line };
+        const node = { kind: 'sizeof', sizeofType, pointer: pointer || 0, line: t.line };
+        if (td?.isArray) node.arraySize = td.arraySize;
+        return node;
       }
       const expr = this.parseUnary();
       return { kind: 'sizeof', expr, line: t.line };
@@ -1387,7 +1588,8 @@ class Parser {
     if (t.type === 'op' && t.value === '(' && this.isTypeStart(this.peek(1))) {
       this.next(); // (
       const castType = this.parseType();
-      const pointer = this.parsePointerStars();
+      const td = this._typedefInfo;
+      const pointer = this.parsePointerStars() + (td?.pointer || 0);
       this.expectOp(')', 'thiếu dấu )');
       const expr = this.parseUnary();
       const node = { kind: 'unary', op: 'cast', castType, expr, prefix: true, line: t.line };
@@ -1472,6 +1674,11 @@ class Parser {
       if (STD_CONSTANTS.has(t.value)) {
         return { kind: 'num', value: STD_CONSTANTS.get(t.value), type: 'int', line: t.line };
       }
+      // Hằng enum do người dùng định nghĩa: cũng thành literal số ngay lúc
+      // parse (nên dùng được trong case, kích thước mảng, biểu thức hằng).
+      if (this.enumConsts.has(t.value)) {
+        return { kind: 'num', value: this.enumConsts.get(t.value), type: 'int', line: t.line };
+      }
       return { kind: 'ident', name: t.value, line: t.line };
     }
     if (t.type === 'op' && t.value === '(') {
@@ -1531,13 +1738,19 @@ function checkSemantics(ast) {
   // --- Kiểm tra biến toàn cục (khởi tạo chỉ được dùng biến khai báo trước) ---
   {
     const scope = seedScope();
-    const userGlobals = new Set();
+    // Tên -> có phải extern không (để extern + định nghĩa cùng tên hợp lệ).
+    const userGlobals = new Map();
     for (const g of globals) {
       if (g.init) checkExpr(g.init, [scope], errors, funcs);
       if (userGlobals.has(g.name)) {
-        errors.push({ line: g.line, message: `biến ${g.name} đã khai báo` });
+        // extern + định nghĩa (hoặc extern + extern) cùng tên là hợp lệ
+        // trong C; chỉ 2 định nghĩa thật mới là trùng tên.
+        if (!(userGlobals.get(g.name) || g.extern)) {
+          errors.push({ line: g.line, message: `biến ${g.name} đã khai báo` });
+        }
+        if (!g.extern) userGlobals.set(g.name, false);
       } else {
-        userGlobals.add(g.name);
+        userGlobals.set(g.name, !!g.extern);
         scope.set(g.name, g.line);
       }
     }

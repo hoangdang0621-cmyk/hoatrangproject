@@ -377,7 +377,7 @@ class Codegen {
 
     // Thu thập hàm (bỏ prototype body=null) + biến toàn cục.
     const seenNames = new Map(); // tên thường -> {kind, line} (không phân biệt hoa/thường)
-    const claimName = (name, kind, line) => {
+    const claimName = (name, kind, line, isExtern = false) => {
       const up = name.toUpperCase();
       if (up.startsWith('__C_')) { this.err(line, `tên ${name} trùng với tên hệ thống`); return; }
       // Tên hệ thống (thanh ghi/bit/mnemonic) kiểm tra PHÂN BIỆT hoa/thường
@@ -389,8 +389,13 @@ class Codegen {
         return;
       }
       const prev = seenNames.get(up);
-      if (prev) this.err(line, `tên ${name} trùng với tên ${prev.kind} ${prev.name} (không phân biệt hoa/thường)`);
-      else seenNames.set(up, { kind, name });
+      if (prev) {
+        // extern + định nghĩa (hoặc extern + extern) cùng tên là hợp lệ
+        // trong C: khai báo extern không phải định nghĩa. Chỉ 2 định nghĩa
+        // thật mới là trùng tên.
+        if (kind === 'biến' && prev.kind === 'biến' && (prev.extern || isExtern)) return;
+        this.err(line, `tên ${name} trùng với tên ${prev.kind} ${prev.name} (không phân biệt hoa/thường)`);
+      } else seenNames.set(up, { kind, name, extern: isExtern });
     };
     const funcDefs = [];
     for (const d of this.ast.decls) {
@@ -401,7 +406,7 @@ class Codegen {
           funcDefs.push(d);
         }
       } else if (d.kind === 'vardecl') {
-        claimName(d.name, 'biến', d.line);
+        claimName(d.name, 'biến', d.line, !!d.extern);
       }
     }
     for (const fn of funcDefs) {
@@ -435,6 +440,14 @@ class Codegen {
     // Biến toàn cục.
     for (const d of this.ast.decls) {
       if (d.kind !== 'vardecl') continue;
+      // Khai báo extern mà cùng file đã có định nghĩa thật thì bỏ qua
+      // (dùng slot của định nghĩa); extern không có định nghĩa thì cấp
+      // phát như biến tạm định nghĩa (khởi tạo 0).
+      if (d.extern) {
+        const hasDef = this.ast.decls.some((x) => x.kind === 'vardecl'
+          && x.name.toUpperCase() === d.name.toUpperCase() && !x.extern);
+        if (hasDef) continue;
+      }
       const info = this.allocVarDecl(d);
       if (info) this.globals.push({ decl: d, info });
     }
@@ -556,11 +569,11 @@ class Codegen {
             signed: stmt.pointer ? false : typeSigned(stmt.type), isArray: !!stmt.isArray,
             elemWidth: baseWidth, elemSigned: typeSigned(stmt.type),
             count: stmt.isArray ? this.arrayCountOf(stmt) : 1,
-            isPointer: !!stmt.pointer,
+            isPointer: !!stmt.pointer, static: !!stmt.static,
           };
         } else {
           // allocVarDecl đã báo lỗi tràn RAM; vẫn gắn info giả để khỏi crash
-          stmt._info = { name: stmt.name, addr: 0, sym: '__C_T0', width: baseWidth, signed: typeSigned(stmt.type), isArray: !!stmt.isArray, elemWidth: baseWidth, elemSigned: typeSigned(stmt.type), count: 1, isPointer: !!stmt.pointer };
+          stmt._info = { name: stmt.name, addr: 0, sym: '__C_T0', width: baseWidth, signed: typeSigned(stmt.type), isArray: !!stmt.isArray, elemWidth: baseWidth, elemSigned: typeSigned(stmt.type), count: 1, isPointer: !!stmt.pointer, static: !!stmt.static };
         }
         // Kiểm tra chuỗi / kích thước mảng như biến toàn cục.
         if (!stmt.isArray && stmt.init && stmt.init.kind === 'str' && !stmt.pointer) this.err(stmt.line, 'chuỗi chỉ dùng để khởi tạo mảng char hoặc con trỏ');
@@ -600,6 +613,38 @@ class Codegen {
     if (d.init && d.init.kind === 'str') return d.init.value.length + 1;
     if (Array.isArray(d.init)) return d.init.length;
     return 1;
+  }
+
+  // Thu thập các khai báo biến static cục bộ trong 1 cây câu lệnh (để
+  // khởi tạo 1 lần ở __C_START). Đi bộ cùng các nhánh như walkStmtForAlloc.
+  collectStaticLocals(stmt, out) {
+    if (!stmt) return;
+    if (Array.isArray(stmt)) { for (const s of stmt) this.collectStaticLocals(s, out); return; }
+    switch (stmt.kind) {
+      case 'vardecl':
+        if (stmt.static) out.push(stmt);
+        break;
+      case 'block':
+        for (const s of stmt.stmts) this.collectStaticLocals(s, out);
+        break;
+      case 'if':
+        this.collectStaticLocals(stmt.then, out);
+        if (stmt.else) this.collectStaticLocals(stmt.else, out);
+        break;
+      case 'while': case 'dowhile':
+        this.collectStaticLocals(stmt.body, out);
+        break;
+      case 'for':
+        if (stmt.init) this.collectStaticLocals(stmt.init, out);
+        this.collectStaticLocals(stmt.body, out);
+        break;
+      case 'switch':
+        for (const c of stmt.cases) for (const s of c.stmts) this.collectStaticLocals(s, out);
+        if (stmt.defaultStmts) for (const s of stmt.defaultStmts) this.collectStaticLocals(s, out);
+        break;
+      default:
+        break;
+    }
   }
 
   // Thu thập tên hàm được gọi trong 1 biểu thức (kèm dòng + hàm chứa).
@@ -1318,7 +1363,9 @@ class Codegen {
     if (node.sizeofType) {
       if (node.pointer) return 2;
       const w = { void: 1, char: 1, uchar: 1, int: 2, uint: 2 }[node.sizeofType];
-      return w !== undefined ? w : null;
+      if (w === undefined) return null;
+      // sizeof(kiểu mảng qua typedef): vd typedef int Arr[10]; sizeof(Arr)
+      return node.arraySize ? w * node.arraySize : w;
     }
     const e = node.expr;
     if (!e) return null;
@@ -2553,7 +2600,10 @@ class Codegen {
       case 'vardecl': {
         const info = stmt._info;
         if (info) this.scopes[this.scopes.length - 1].set(stmt.name, info);
-        this.genVarDeclInit(stmt, info, line);
+        // Biến static cục bộ: khởi tạo 1 lần lúc khởi động (ở __C_START),
+        // không chạy lại mỗi lần đi qua câu khai báo — nếu không, giá trị
+        // tích lũy (vd bộ đếm) sẽ bị reset về giá trị khởi tạo mỗi lần gọi hàm.
+        if (!stmt.static) this.genVarDeclInit(stmt, info, line);
         break;
       }
       case 'expr': {
@@ -2776,6 +2826,16 @@ class Codegen {
     this.curFunc = null;
     for (const { decl, info } of this.globals) {
       if (decl.init) this.genVarDeclInit(decl, info, decl.line);
+    }
+    // Khởi tạo biến static cục bộ (chạy 1 lần trước main, như biến toàn
+    // cục): static int c = 0; trong hàm chỉ ghi giá trị 0 lúc khởi động,
+    // các lần gọi hàm sau đó giữ nguyên giá trị tích lũy.
+    for (const fnInfo of this.funcs.values()) {
+      const statics = [];
+      this.collectStaticLocals(fnInfo.def.body, statics);
+      for (const d of statics) {
+        if (d.init) this.genVarDeclInit(d, d._info, d.line);
+      }
     }
     // Ghi nội dung các chuỗi literal dùng làm giá trị vào vùng nhớ tạm
     // (đã cấp slot ở prepass). Phải chạy trước main vì mọi hàm đều có

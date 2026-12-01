@@ -8680,6 +8680,80 @@ void main(void) {
       r.ok && cpu.readPort(1) === 0xA5 && cpu.readPort(3) === 1,
       r.ok ? `PORTB=0x${cpu.readPort(1).toString(16)} PORTD=0x${cpu.readPort(3).toString(16)}` : JSON.stringify(r.errors));
   }
+  // (bp-g) enum + typedef + __bit + extern + tham số mảng (Điệp 01/12:
+  // "làm hết nhé, paste bất kỳ code C nào XC8 đều ko lỗi nữa" — đợt 1).
+  {
+    const { r, cpu } = runC(`typedef enum { OFF, ON } State;
+enum Color { RED = 5, GREEN, BLUE };
+typedef unsigned int u16;
+typedef char *str;
+typedef int Arr[3];
+__bit flag;
+void main(void) {
+  TRISB = 0; TRISD = 0;
+  State s = ON;
+  enum Color c = GREEN;   // GREEN = 6
+  u16 n = 300;
+  str t = "hi";
+  Arr a = {10, 20, 30};
+  flag = 1;
+  if (s == ON && c == 6 && flag) PORTB = 0xA5;
+  PORTD = a[2] + (n >> 8) + t[1];  // 30 + 1 + 105 = 136
+  while (1) { }
+}
+`, 8000);
+    check('(bp-g) enum/typedef/__bit: biên dịch ok, chạy đúng (PORTB=0xA5, PORTD=136)',
+      r.ok && cpu.readPort(1) === 0xA5 && cpu.readPort(3) === 136,
+      r.ok ? `PORTB=0x${cpu.readPort(1).toString(16)} PORTD=${cpu.readPort(3)}` : JSON.stringify(r.errors));
+  }
+  {
+    // Tham số mảng decay thành con trỏ (trước đây f(int a[]) biên dịch
+    // được nhưng thân hàm báo "a không phải mảng hay con trỏ").
+    const { r, cpu } = runC(`void f(int a[]) { PORTB = a[1]; }
+void g(int b[3]) { PORTD = b[2]; }
+void main(void) {
+  TRISB = 0; TRISD = 0;
+  int arr[3] = {10, 20, 30};
+  f(arr); g(arr);
+  while (1) { }
+}
+`, 8000);
+    check('(bp-g) tham số mảng f(int a[])/g(int b[3]): decay đúng (PORTB=20, PORTD=30)',
+      r.ok && cpu.readPort(1) === 20 && cpu.readPort(3) === 30,
+      r.ok ? `PORTB=${cpu.readPort(1)} PORTD=${cpu.readPort(3)}` : JSON.stringify(r.errors));
+  }
+  {
+    // extern: khai báo không có định nghĩa (cấp phát tạm, khởi tạo 0),
+    // và extern + định nghĩa cùng tên trong 1 file.
+    const r1 = runC(`extern int x;
+void main(void) { TRISB = 0; x = 7; PORTB = x; while (1) { } }
+`, 5000);
+    check('(bp-g) extern không có định nghĩa: chạy được (PORTB=7)',
+      r1.r.ok && r1.cpu.readPort(1) === 7,
+      r1.r.ok ? `PORTB=${r1.cpu.readPort(1)}` : JSON.stringify(r1.r.errors));
+    const r2 = runC(`extern int x;
+int x = 42;
+void main(void) { TRISB = 0; PORTB = x; while (1) { } }
+`, 5000);
+    check('(bp-g) extern + định nghĩa cùng tên: dùng slot định nghĩa (PORTB=42)',
+      r2.r.ok && r2.cpu.readPort(1) === 42,
+      r2.r.ok ? `PORTB=${r2.cpu.readPort(1)}` : JSON.stringify(r2.r.errors));
+  }
+  {
+    // Biến static cục bộ: khởi tạo 1 lần lúc khởi động, giữ giá trị tích
+    // lũy qua các lần gọi (trước đây mỗi lần gọi lại reset về giá trị khởi
+    // tạo nên bộ đếm luôn ra 1).
+    const { r, cpu } = runC(`void f(void) { static int c = 0; int n = 0; c++; n++; PORTB = c; PORTD = n; }
+void main(void) {
+  TRISB = 0; TRISD = 0;
+  f(); f(); f();
+  while (1) { }
+}
+`, 8000);
+    check('(bp-g) static cục bộ: tích lũy qua 3 lần gọi (PORTB=3), biến thường reset (PORTD=1)',
+      r.ok && cpu.readPort(1) === 3 && cpu.readPort(3) === 1,
+      r.ok ? `PORTB=${cpu.readPort(1)} PORTD=${cpu.readPort(3)}` : JSON.stringify(r.errors));
+  }
 }
 
 console.log(`\nKết quả: ${pass} pass, ${fail} fail`);
