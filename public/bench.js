@@ -23,7 +23,7 @@ import {
 } from './bench-model.js?v=20261125co';
 import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261125by';
 import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125cp';
-import { LABS, getLab, buildLabState } from './labs.js?v=20261125co';
+import { LABS, getLab, buildLabState } from './labs.js?v=20261125cp';
 
 const $ = (id) => document.getElementById(id);
 const benchView = $('benchView');

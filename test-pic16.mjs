@@ -3618,34 +3618,34 @@ D1: DECFSZ CNT,F
     && lab.desc.includes('220Ω')
     && !lab.desc.includes('100 cột') && !lab.desc.includes('Board lớn') && !lab.desc.includes('Trên bàn'),
     lab ? lab.id : 'thieu LABS[2]');
-  check('(bb-a) Lab 3 có đúng 2 LED 7 thanh (SEG0 @a10, SEG1 @a16) + thạch anh 4MHz (X0 @o53) + 2 tụ gốm 22pF (C0 @n30, C1 @n36) + 16 điện trở 220Ω (R0–R7, R10–R17)',
+  check('(bb-a) Lab 3 có đúng 2 LED 7 thanh (SEG0 @a10, SEG1 @a16) + thạch anh 4MHz (X0 @o53) + 2 tụ gốm 22pF (C0 @p56, C1 @p62) + 16 điện trở 220Ω (R0–R7, R10–R17)',
     lab.components.length === 21
     && lab.components[0].id === 'SEG0' && lab.components[0].type === 'sevenseg' && lab.components[0].anchor === 'a10' && lab.components[0].props.common === 'cathode'
     && lab.components[1].id === 'SEG1' && lab.components[1].type === 'sevenseg' && lab.components[1].anchor === 'a16' && lab.components[1].props.common === 'cathode'
     && lab.components[2].id === 'X0' && lab.components[2].type === 'crystal' && lab.components[2].anchor === 'o53' && lab.components[2].props.freq === 4000000
-    && lab.components[3].id === 'C0' && lab.components[3].type === 'capacitor' && lab.components[3].anchor === 'n30' && lab.components[3].props.value === 22
-    && lab.components[4].id === 'C1' && lab.components[4].type === 'capacitor' && lab.components[4].anchor === 'n36' && lab.components[4].props.value === 22
+    && lab.components[3].id === 'C0' && lab.components[3].type === 'capacitor' && lab.components[3].anchor === 'p56' && lab.components[3].props.value === 22
+    && lab.components[4].id === 'C1' && lab.components[4].type === 'capacitor' && lab.components[4].anchor === 'p62' && lab.components[4].props.value === 22
     && ['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R10', 'R11', 'R12', 'R13', 'R14', 'R15', 'R16', 'R17'].every((id, i) =>
       lab.components[5 + i].id === id && lab.components[5 + i].type === 'resistor' && lab.components[5 + i].props.value === 220),
     JSON.stringify(lab.components));
-  check('(bb-a) Lab 3: 16 điện trở ở đúng neo (SEG0: h21/h26/h31/h36 + i23/i28/i33 + j34; SEG1: p21/p26/p31/p36 + q23/q28/q33 + r34)',
-    JSON.stringify(lab.components.slice(5).map((c) => c.id + '@' + c.anchor)) === JSON.stringify(['R0@h21', 'R1@h26', 'R2@h31', 'R3@h36', 'R4@i23', 'R5@i28', 'R6@i33', 'R7@j34', 'R10@p21', 'R11@p26', 'R12@p31', 'R13@p36', 'R14@q23', 'R15@q28', 'R16@q33', 'R17@r34']),
-    JSON.stringify(lab.components.slice(5).map((c) => c.id + '@' + c.anchor)));
+  check('(bb-a) Lab 3: 16 điện trở dựng DỌC thành 2 dãy đều (SEG0 cột 21–28: R4/R5/R6/R0/R1/R7/R3/R2; SEG1 cột 30–37: R14/R15/R16/R10/R17/R11/R12/R13), rot=1',
+    JSON.stringify(lab.components.slice(5).map((c) => c.id + '@' + c.anchor + 'r' + (c.rot || 0))) === JSON.stringify(['R0@h24r1', 'R1@h25r1', 'R2@h28r1', 'R3@h27r1', 'R4@h21r1', 'R5@h22r1', 'R6@h23r1', 'R7@h26r1', 'R10@h33r1', 'R11@h35r1', 'R12@h36r1', 'R13@h37r1', 'R14@h30r1', 'R15@h31r1', 'R16@h32r1', 'R17@h34r1']),
+    JSON.stringify(lab.components.slice(5).map((c) => c.id + '@' + c.anchor + 'r' + (c.rot || 0))));
   check('(bb-a) Lab 3 có đúng 38 dây: mỗi đoạn 2 dây qua điện trở (16×2) + 2 COM + 4 dây dao động',
     lab.wires.length === 38
-    && lab.wires[0].a === 'n59' && lab.wires[0].b === 'i21'   // RD0 -> R0.L1 (strip h21/i21)
-    && lab.wires[1].a === 'i25' && lab.wires[1].b === 'b10'   // R0.L2 -> SEG0.a
-    && lab.wires[14].a === 'i51' && lab.wires[14].b === 'i34' // RD7 -> R7.L1 (strip j34/i34)
-    && lab.wires[15].a === 'i38' && lab.wires[15].b === 'b14' // R7.L2 -> SEG0.dp
-    && lab.wires[16].a === 'g13' && lab.wires[16].b === 'B-13'  // SEG0.COM -> GND
-    && lab.wires[17].a === 'i48' && lab.wires[17].b === 'q21' // RB0 -> R10.L1 (strip p21/q21)
-    && lab.wires[31].a === 'i41' && lab.wires[31].b === 's34' // RB7 -> R17.L1 (strip r34/s34)
-    && lab.wires[32].a === 's38' && lab.wires[32].b === 'b20' // R17.L2 -> SEG1.dp
-    && lab.wires[33].a === 'g19' && lab.wires[33].b === 'B-19' // SEG1.COM -> GND
-    && lab.wires[34].a === 'o34' && lab.wires[34].b === 'l53' // C0 -> OSC1
-    && lab.wires[35].a === 'o30' && lab.wires[35].b === 'B-30' // C0 -> GND
-    && lab.wires[36].a === 'o40' && lab.wires[36].b === 'l54' // C1 -> OSC2
-    && lab.wires[37].a === 'o36' && lab.wires[37].b === 'B-36', // C1 -> GND
+    && lab.wires[0].a === 'l59' && lab.wires[0].b === 'i24'   // RD0 -> R0.L1 (strip S2c59 / S1c24)
+    && lab.wires[1].a === 'o24' && lab.wires[1].b === 'b10'   // R0.L2 -> SEG0.a
+    && lab.wires[14].a === 'f51' && lab.wires[14].b === 'i26' // RD7 -> R7.L1 (strip S1c51 / S1c26)
+    && lab.wires[15].a === 'o26' && lab.wires[15].b === 'b14' // R7.L2 -> SEG0.dp
+    && lab.wires[16].a === 'j13' && lab.wires[16].b === 'B-13'  // SEG0.COM -> GND
+    && lab.wires[17].a === 'f48' && lab.wires[17].b === 'i33' // RB0 -> R10.L1 (strip S1c48 / S1c33)
+    && lab.wires[31].a === 'f41' && lab.wires[31].b === 'i34' // RB7 -> R17.L1 (strip S1c41 / S1c34)
+    && lab.wires[32].a === 'o34' && lab.wires[32].b === 'b20' // R17.L2 -> SEG1.dp
+    && lab.wires[33].a === 'j19' && lab.wires[33].b === 'B-19' // SEG1.COM -> GND
+    && lab.wires[34].a === 'q60' && lab.wires[34].b === 'l53' // C0 -> OSC1
+    && lab.wires[35].a === 'q56' && lab.wires[35].b === 'B-56' // C0 -> GND
+    && lab.wires[36].a === 'q66' && lab.wires[36].b === 'l54' // C1 -> OSC2
+    && lab.wires[37].a === 'q62' && lab.wires[37].b === 'B-62', // C1 -> GND
     JSON.stringify(lab.wires.map((w) => w.a + '->' + w.b)));
 }
 // (bb-b) buildLabState cho ra state hợp lệ + mỗi đầu dây cùng strip với chân nó nối
@@ -3664,13 +3664,14 @@ D1: DECFSZ CNT,F
     r.ok && (() => {
       const segLegs = (id) => Object.fromEntries(legsFor({ type: 'sevenseg', anchor: id === 'SEG0' ? 'a10' : 'a16', rot: 0 }, LABS[2].size).map((l) => [l.term, l.hole]));
       const picLeg = Object.fromEntries(picLegsForAnchor({ r: 6, c: 41 }, LABS[2].size).map((l) => [l.term.slice(4), l.hole]));
-      const resLegs = (anchor) => Object.fromEntries(legsFor({ type: 'resistor', anchor, rot: 0 }, LABS[2].size).map((l) => [l.term, l.hole]));
+      const resLegs = (anchor) => Object.fromEntries(legsFor({ type: 'resistor', anchor, rot: 1 }, LABS[2].size).map((l) => [l.term, l.hole]));
       const terms = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'dp'];
       const pinsD = ['RD0', 'RD1', 'RD2', 'RD3', 'RD4', 'RD5', 'RD6', 'RD7'];
       const pinsB = ['RB0', 'RB1', 'RB2', 'RB3', 'RB4', 'RB5', 'RB6', 'RB7'];
       const legs0 = segLegs('SEG0'), legs1 = segLegs('SEG1');
-      const anchors0 = ['h21', 'h26', 'h31', 'h36', 'i23', 'i28', 'i33', 'j34'];
-      const anchors1 = ['p21', 'p26', 'p31', 'p36', 'q23', 'q28', 'q33', 'r34'];
+      // Neo điện trở theo thứ tự đoạn a,b,c,d,e,f,g,dp (2 dãy dọc rot=1)
+      const anchors0 = ['h24', 'h25', 'h28', 'h27', 'h21', 'h22', 'h23', 'h26'];
+      const anchors1 = ['h33', 'h35', 'h36', 'h37', 'h30', 'h31', 'h32', 'h34'];
       const sk = (h) => stripKey(h, LABS[2].size);
       const segOk = (wires, legs, pins, anchors) => wires.every((w, i) => {
         const segIdx = Math.floor(i / 2);
