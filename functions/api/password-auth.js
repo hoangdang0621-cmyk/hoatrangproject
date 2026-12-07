@@ -1,5 +1,5 @@
 // POST /api/password-auth — mở khóa Examination bằng mật khẩu riêng.
-import { handlePasswordAuth } from '../../_lib/auth.js';
+import { handlePasswordAuth } from '../_lib/auth.js';
 
 export async function onRequest(context) {
   const { request, env } = context;
