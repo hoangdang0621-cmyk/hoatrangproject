@@ -446,9 +446,9 @@ $('saveExamBtn').onclick=async()=>{
   if(!currentClass)return;
   const displayName=combineStudentName($('studentNameInput').value,$('studentCodeInput').value);
   if(!displayName){setMsg(addMsg,'Vui lòng nhập tên sinh viên.','err');$('studentNameInput').focus();return}
+  if(!$('studentCodeInput').value.trim()){setMsg(addMsg,'Vui lòng nhập mã sinh viên.','err');$('studentCodeInput').focus();return}
   const studentClass=$('studentClassInput').value.trim();
   if(!studentClass){setMsg(addMsg,'Vui lòng nhập tên lớp.','err');$('studentClassInput').focus();return}
-  if(!pendingPhotos.length){setMsg(addMsg,'Vui lòng chụp hoặc chọn ít nhất 1 ảnh.','err');return}
   const btn=$('saveExamBtn');
   btn.disabled=true;
   try{
@@ -475,7 +475,7 @@ $('saveExamBtn').onclick=async()=>{
     $('examCodeInput').value='';
     $('studentClassInput').value=currentClass.className||''; // về lại mặc định của lớp, để thêm bài tiếp khỏi gõ lại
     const shown=await refreshStudentsUntil(sid,3);
-    if(shown)setMsg(addMsg,created.existed?`Đã thêm ${total} ảnh vào bài của ${displayName}.`:`Đã lưu bài kiểm tra của ${displayName} (${total} ảnh).`,'ok');
+    if(shown)setMsg(addMsg,created.existed?(total?`Đã thêm ${total} ảnh vào bài của ${displayName}.`:`Đã cập nhật lớp/mã đề cho bài của ${displayName}.`):(total?`Đã lưu bài kiểm tra của ${displayName} (${total} ảnh).`:`Đã lưu bài kiểm tra của ${displayName} (chưa có ảnh).`),'ok');
     else setMsg(addMsg,'Đã lưu xong, nhưng danh sách chưa kịp hiện bài mới. Bấm "Làm mới" ở mục Bài kiểm tra để xem.','err');
   }catch(err){setMsg(addMsg,err.message,'err')}
   btn.disabled=false;
