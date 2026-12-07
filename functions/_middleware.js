@@ -37,6 +37,13 @@ export async function onRequest(context) {
     url.pathname === '/examination/' ||
     url.pathname === '/examination/index.html'
   ) {
+    // Link cũ đã bỏ hẳn: URL có class= hoặc student= mà thiếu cả subject=
+    // và term= thì trả 404, không báo gì thêm, không về trang danh sách.
+    const hasClassOrStudent = url.searchParams.has('class') || url.searchParams.has('student');
+    const hasFullChain = url.searchParams.has('subject') && url.searchParams.has('term');
+    if (hasClassOrStudent && !hasFullChain) {
+      return new Response('404', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+    }
     if (!(await hasPasswordSession(request, env))) return examinationLoginPage();
     return serveExaminationPage(request, env);
   }

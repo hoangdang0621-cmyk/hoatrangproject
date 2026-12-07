@@ -18,20 +18,61 @@
 <a class="back" href="/">← Trang chính</a>
 <noscript><p style="margin-top:16px">Examination cần bật JavaScript để hoạt động.</p></noscript>
 
-<!-- ============ DANH SÁCH LỚP ============ -->
+<!-- ============ DANH SÁCH MÔN HỌC ============ -->
 <section id="hubView">
   <div class="hero"><h1>Examination</h1></div>
   <div class="panel">
-    <div class="panel-title">Các lớp</div>
-    <div class="grid" id="classGrid"><div class="empty">Đang tải...</div></div>
+    <div class="panel-title">Các môn học</div>
+    <div class="grid" id="subjectGrid"><div class="empty">Đang tải...</div></div>
     <div class="msg" id="hubMsg"></div>
   </div>
+</section>
+
+<!-- ============ TRONG MỘT MÔN HỌC (DANH SÁCH KỲ) ============ -->
+<section id="subjectView" hidden>
+  <div class="hero"><h1 id="subjectTitle">—</h1><p id="subjectMeta">—</p></div>
+  <div style="margin-top:16px"><button class="btn" id="backToSubjectsBtn" type="button">← Tất cả các môn học</button></div>
+  <div class="panel">
+    <div class="panel-title">Các kỳ</div>
+    <div class="grid" id="termGrid"><div class="empty">Đang tải...</div></div>
+    <div class="msg" id="subjectMsg"></div>
+  </div>
+  <div class="panel">
+    <div class="panel-title">Kết thúc môn học</div>
+    <div class="actions spread">
+      <button class="btn btn-danger" id="deleteSubjectBtn" type="button">Xóa môn học này</button>
+    </div>
+    <div class="msg" id="subjectDeleteMsg"></div>
+  </div>
+</section>
+
+<!-- ============ TRONG MỘT KỲ (DANH SÁCH LỚP) ============ -->
+<section id="termView" hidden>
+  <div class="hero"><h1 id="termTitle">—</h1><p id="termMeta">—</p></div>
+  <div style="margin-top:16px"><button class="btn" id="backToSubjectBtn" type="button">← Quay lại</button></div>
+  <div class="panel">
+    <div class="panel-title">Các lớp</div>
+    <div class="grid" id="classGrid"><div class="empty">Đang tải...</div></div>
+    <div class="msg" id="termMsg"></div>
+  </div>
+  <div class="panel">
+    <div class="panel-title">Kết thúc kỳ</div>
+    <div class="actions spread">
+      <button class="btn btn-danger" id="deleteTermBtn" type="button">Xóa kỳ này</button>
+    </div>
+    <div class="msg" id="termDeleteMsg"></div>
+  </div>
+</section>
+
+<!-- ============ KHÔNG TÌM THẤY (LINK CŨ / ID LẠ) ============ -->
+<section id="notFoundView" hidden>
+  <div class="hero"><h1>404</h1></div>
 </section>
 
 <!-- ============ TRONG MỘT LỚP ============ -->
 <section id="classView" hidden>
   <div class="hero"><h1 id="classTitle" class="clickable" title="Bấm để xem/sửa prompt chấm bài">—</h1><p id="classMeta">—</p></div>
-  <div style="margin-top:16px"><button class="btn" id="backToHubBtn" type="button">← Tất cả các lớp</button></div>
+  <div style="margin-top:16px"><button class="btn" id="backToTermBtn" type="button">← Quay lại</button></div>
   <div class="trio">
   <div class="panel">
     <div class="panel-title">Đề thi</div>
@@ -199,10 +240,10 @@
 
 <script>
 const $=id=>document.getElementById(id);
-const hubView=$('hubView'),classView=$('classView'),classGrid=$('classGrid'),studentGrid=$('studentGrid');
-const hubMsg=$('hubMsg'),addMsg=$('addMsg'),classMsg=$('classMsg');
+const hubView=$('hubView'),subjectView=$('subjectView'),termView=$('termView'),classView=$('classView'),notFoundView=$('notFoundView'),subjectGrid=$('subjectGrid'),termGrid=$('termGrid'),classGrid=$('classGrid'),studentGrid=$('studentGrid');
+const hubMsg=$('hubMsg'),subjectMsg=$('subjectMsg'),termMsg=$('termMsg'),addMsg=$('addMsg'),classMsg=$('classMsg');
 const modal=$('studentModal'),pdfFrame=$('pdfFrame'),scoreInput=$('scoreInput'),noteInput=$('noteInput'),saveStatus=$('saveStatus');
-let classes=[],currentClass=null,students=[],currentStudent=null,currentPaper=null,currentAnswers=null;
+let subjects=[],currentSubject=null,terms=[],currentTerm=null,classes=[],currentClass=null,students=[],currentStudent=null,currentPaper=null,currentAnswers=null;
 
 function tick(){const n=new Date();$('clockTime').textContent=n.toLocaleTimeString('en-GB',{hour12:false});$('clockDate').textContent=n.toLocaleDateString('en-US',{weekday:'long',day:'2-digit',month:'short',year:'numeric'})}
 setInterval(tick,1000);tick();
@@ -224,12 +265,149 @@ async function api(path,opts={}){
   return d;
 }
 
-/* ---------- Danh sách lớp ---------- */
+/* ---------- Danh sách môn học ---------- */
+function hideAllViews(){
+  hubView.hidden=true;subjectView.hidden=true;termView.hidden=true;classView.hidden=true;notFoundView.hidden=true;
+}
+
+// Link cũ / id lạ: chỉ hiện 404, không báo gì thêm.
+function show404(){
+  currentSubject=null;currentTerm=null;currentClass=null;students=[];currentStudent=null;
+  document.title='404';
+  hideAllViews();
+  notFoundView.hidden=false;
+}
+
+function classUrl(sid,tid,cid,studentId){
+  let u=location.pathname+'?subject='+encodeURIComponent(sid)+'&term='+encodeURIComponent(tid)+'&class='+encodeURIComponent(cid);
+  if(studentId)u+='&student='+encodeURIComponent(studentId);
+  return u;
+}
+
+function renderSubjects(){
+  const cards=[];
+  cards.push(`<div class="card create-card" id="createCard" role="button" tabindex="0" aria-label="Tạo môn học mới">
+    <div class="plus">＋</div><div style="font-weight:600">Tạo môn học mới</div>
+    <div class="hint">Bấm để nhập tên môn học</div></div>`);
+  for(const s of subjects){
+    cards.push(`<button type="button" class="card" data-subject-id="${esc(s.id)}" aria-label="Mở môn ${esc(s.name)}">
+      <div class="card-title">${esc(s.name)}</div>
+      <div class="card-desc">${s.termCount} kỳ · ${s.classCount} lớp</div>
+      <div class="card-meta">${s.studentCount} bài kiểm tra · ${s.gradedCount} bài đã chấm</div></button>`);
+  }
+  subjectGrid.innerHTML=cards.join('');
+  const createCard=subjectGrid.querySelector('#createCard');
+  const openForm=()=>{
+    createCard.outerHTML=`<div class="card" id="createCardForm"><form class="create-form" id="createSubjectForm">
+      <input class="input" id="subjectNameInput" type="text" placeholder="Tên môn học, ví dụ: Kỹ Thuật Điện Tử" maxlength="100" required aria-label="Tên môn học">
+      <div style="display:flex;gap:8px"><button class="btn btn-primary" type="submit" style="flex:1">Tạo môn học</button>
+      <button class="btn" type="button" id="cancelCreateBtn">Hủy</button></div></form></div>`;
+    $('subjectNameInput').focus();
+    $('createSubjectForm').querySelector('#cancelCreateBtn').onclick=()=>renderSubjects();
+    $('createSubjectForm').onsubmit=async e=>{
+      e.preventDefault();
+      const name=$('subjectNameInput').value.trim();
+      if(!name)return;
+      try{
+        setMsg(hubMsg,'Đang tạo môn học...');
+        const d=await api('/api/examination/subjects',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});
+        setMsg(hubMsg,'',null);
+        await loadSubjects();
+        openSubject(d.subject.id);
+      }catch(err){setMsg(hubMsg,err.message,'err')}
+    };
+  };
+  createCard.onclick=openForm;
+  createCard.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openForm()}};
+  subjectGrid.querySelectorAll('[data-subject-id]').forEach(b=>{b.onclick=()=>openSubject(b.dataset.subjectId)});
+}
+
+async function loadSubjects(){
+  try{
+    const d=await api('/api/examination/subjects');
+    subjects=d.subjects||[];
+    document.title='Examination';
+    renderSubjects();
+    if(!subjects.length)setMsg(hubMsg,'Chưa có môn học nào. Bấm “Tạo môn học mới” để bắt đầu.');
+    else setMsg(hubMsg,'',null);
+  }catch(err){subjectGrid.innerHTML='<div class="empty">'+esc(err.message)+'</div>'}
+}
+
+function showHub(){
+  currentSubject=null;currentTerm=null;currentClass=null;students=[];currentStudent=null;
+  history.replaceState(null,'',location.pathname);
+  hideAllViews();
+  hubView.hidden=false;
+  loadSubjects();
+}
+
+/* ---------- Trong một môn học: danh sách kỳ ---------- */
+function renderTerms(){
+  const cards=[];
+  cards.push(`<div class="card create-card" id="createCard" role="button" tabindex="0" aria-label="Tạo kỳ mới">
+    <div class="plus">＋</div><div style="font-weight:600">Tạo kỳ mới</div>
+    <div class="hint">Bấm để nhập tên kỳ, ví dụ: 2026-2027 Kỳ 1</div></div>`);
+  for(const t of terms){
+    cards.push(`<button type="button" class="card" data-term-id="${esc(t.id)}" aria-label="Mở kỳ ${esc(t.name)}">
+      <div class="card-title">${esc(t.name)}</div>
+      <div class="card-desc">${t.classCount} lớp</div>
+      <div class="card-meta">${t.studentCount} bài kiểm tra · ${t.gradedCount} bài đã chấm</div></button>`);
+  }
+  termGrid.innerHTML=cards.join('');
+  const createCard=termGrid.querySelector('#createCard');
+  const openForm=()=>{
+    createCard.outerHTML=`<div class="card" id="createCardForm"><form class="create-form" id="createTermForm">
+      <input class="input" id="termNameInput" type="text" placeholder="Tên kỳ, ví dụ: 2026-2027 Kỳ 1" maxlength="100" required aria-label="Tên kỳ">
+      <div style="display:flex;gap:8px"><button class="btn btn-primary" type="submit" style="flex:1">Tạo kỳ</button>
+      <button class="btn" type="button" id="cancelCreateBtn">Hủy</button></div></form></div>`;
+    $('termNameInput').focus();
+    $('createTermForm').querySelector('#cancelCreateBtn').onclick=()=>renderTerms();
+    $('createTermForm').onsubmit=async e=>{
+      e.preventDefault();
+      const name=$('termNameInput').value.trim();
+      if(!name||!currentSubject)return;
+      try{
+        setMsg(subjectMsg,'Đang tạo kỳ...');
+        const d=await api('/api/examination/subjects/'+encodeURIComponent(currentSubject.id)+'/terms',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});
+        setMsg(subjectMsg,'',null);
+        await loadTerms(currentSubject.id);
+        openTerm(currentSubject.id,d.term.id);
+      }catch(err){setMsg(subjectMsg,err.message,'err')}
+    };
+  };
+  createCard.onclick=openForm;
+  createCard.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openForm()}};
+  termGrid.querySelectorAll('[data-term-id]').forEach(b=>{b.onclick=()=>openTerm(currentSubject.id,b.dataset.termId)});
+}
+
+async function loadTerms(subjectId){
+  try{
+    const d=await api('/api/examination/subjects/'+encodeURIComponent(subjectId)+'/terms');
+    currentSubject=d.subject;terms=d.terms||[];
+    document.title=currentSubject.name;
+    $('subjectTitle').textContent=currentSubject.name;
+    $('subjectMeta').textContent=`${terms.length} kỳ`;
+    renderTerms();
+    if(!terms.length)setMsg(subjectMsg,'Chưa có kỳ nào. Bấm “Tạo kỳ mới” để bắt đầu.');
+    else setMsg(subjectMsg,'',null);
+    return true;
+  }catch(err){show404();return false}
+}
+
+async function openSubject(subjectId){
+  hideAllViews();
+  subjectView.hidden=false;
+  history.replaceState(null,'',location.pathname+'?subject='+encodeURIComponent(subjectId));
+  window.scrollTo(0,0);
+  await loadTerms(subjectId);
+}
+
+/* ---------- Trong một kỳ: danh sách lớp ---------- */
 function renderClasses(){
   const cards=[];
   cards.push(`<div class="card create-card" id="createCard" role="button" tabindex="0" aria-label="Tạo lớp mới">
     <div class="plus">＋</div><div style="font-weight:600">Tạo lớp mới</div>
-    <div class="hint">Bấm để nhập tên môn + lớp</div></div>`);
+    <div class="hint">Bấm để nhập tên lớp</div></div>`);
   for(const c of classes){
     cards.push(`<button type="button" class="card" data-class-id="${esc(c.id)}" aria-label="Mở lớp ${esc(c.title)}">
       <div class="card-title">${esc(c.title)}</div>
@@ -237,72 +415,86 @@ function renderClasses(){
       <div class="card-meta">${c.studentCount} bài kiểm tra · ${c.gradedCount} bài đã chấm</div></button>`);
   }
   classGrid.innerHTML=cards.join('');
-  const createCard=$('createCard');
+  const createCard=classGrid.querySelector('#createCard');
   const openForm=()=>{
     createCard.outerHTML=`<div class="card" id="createCardForm"><form class="create-form" id="createClassForm">
-      <input class="input" id="subjectInput" type="text" placeholder="Tên môn, ví dụ: Toán" maxlength="100" required aria-label="Tên môn">
-      <input class="input" id="classNameInput" type="text" placeholder="Tên lớp, ví dụ: C1" maxlength="100" required aria-label="Tên lớp">
+      <input class="input" id="classNameInput" type="text" placeholder="Tên lớp, ví dụ: K65.KTCDT" maxlength="100" required aria-label="Tên lớp">
       <div style="display:flex;gap:8px"><button class="btn btn-primary" type="submit" style="flex:1">Tạo lớp</button>
       <button class="btn" type="button" id="cancelCreateBtn">Hủy</button></div></form></div>`;
-    $('subjectInput').focus();
-    $('cancelCreateBtn').onclick=()=>renderClasses();
+    $('classNameInput').focus();
+    $('createClassForm').querySelector('#cancelCreateBtn').onclick=()=>renderClasses();
     $('createClassForm').onsubmit=async e=>{
       e.preventDefault();
-      const subject=$('subjectInput').value.trim(),className=$('classNameInput').value.trim();
-      if(!subject||!className)return;
+      const className=$('classNameInput').value.trim();
+      if(!className||!currentSubject||!currentTerm)return;
       try{
-        setMsg(hubMsg,'Đang tạo lớp...');
-        const d=await api('/api/examination/classes',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({subject,className})});
-        setMsg(hubMsg,'',null);
-        await loadClasses();
-        openClass(d.class.id);
-      }catch(err){setMsg(hubMsg,err.message,'err')}
+        setMsg(termMsg,'Đang tạo lớp...');
+        const d=await api('/api/examination/subjects/'+encodeURIComponent(currentSubject.id)+'/terms/'+encodeURIComponent(currentTerm.id)+'/classes',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({className})});
+        setMsg(termMsg,'',null);
+        await loadTermClasses(currentSubject.id,currentTerm.id);
+        openClass(currentSubject.id,currentTerm.id,d.class.id);
+      }catch(err){setMsg(termMsg,err.message,'err')}
     };
   };
   createCard.onclick=openForm;
   createCard.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openForm()}};
-  classGrid.querySelectorAll('[data-class-id]').forEach(b=>{b.onclick=()=>openClass(b.dataset.classId)});
+  classGrid.querySelectorAll('[data-class-id]').forEach(b=>{b.onclick=()=>openClass(currentSubject.id,currentTerm.id,b.dataset.classId)});
 }
 
-async function loadClasses(){
+async function loadTermClasses(subjectId,termId){
   try{
-    const d=await api('/api/examination/classes');
-    classes=d.classes||[];
+    const d=await api('/api/examination/subjects/'+encodeURIComponent(subjectId)+'/terms/'+encodeURIComponent(termId));
+    currentSubject=d.subject;currentTerm=d.term;classes=d.classes||[];
+    document.title=currentTerm.name;
+    $('termTitle').textContent=currentTerm.name;
+    $('termMeta').textContent=`${currentSubject.name} · ${classes.length} lớp`;
+    $('backToSubjectBtn').textContent='← '+currentSubject.name;
     renderClasses();
-    if(!classes.length)setMsg(hubMsg,'Chưa có lớp nào. Bấm “Tạo lớp mới” để bắt đầu.');
-    else setMsg(hubMsg,'',null);
-  }catch(err){classGrid.innerHTML='<div class="empty">'+esc(err.message)+'</div>'}
+    if(!classes.length)setMsg(termMsg,'Chưa có lớp nào. Bấm “Tạo lớp mới” để bắt đầu.');
+    else setMsg(termMsg,'',null);
+    return true;
+  }catch(err){show404();return false}
+}
+
+async function openTerm(subjectId,termId){
+  hideAllViews();
+  termView.hidden=false;
+  history.replaceState(null,'',location.pathname+'?subject='+encodeURIComponent(subjectId)+'&term='+encodeURIComponent(termId));
+  window.scrollTo(0,0);
+  await loadTermClasses(subjectId,termId);
 }
 
 /* ---------- Trong một lớp ---------- */
-function showHub(){
-  currentClass=null;students=[];currentStudent=null;
-  history.replaceState(null,'',location.pathname);
-  classView.hidden=true;hubView.hidden=false;
-  loadClasses();
-}
-
-async function openClass(classId,studentId){
+async function openClass(subjectId,termId,classId,studentId){
   try{
-    const d=await api('/api/examination/classes/'+encodeURIComponent(classId));
-    currentClass=d.class;students=d.students||[];currentPaper=d.paper||null;currentAnswers=d.answers||null;
+    const [td,cd]=await Promise.all([
+      api('/api/examination/subjects/'+encodeURIComponent(subjectId)+'/terms/'+encodeURIComponent(termId)),
+      api('/api/examination/classes/'+encodeURIComponent(classId)),
+    ]);
+    // Lớp phải thuộc đúng kỳ trong link; sai chuỗi thì 404.
+    if(!cd.class||cd.class.subjectId!==subjectId||cd.class.termId!==termId)throw new Error('404');
+    currentSubject=td.subject;currentTerm=td.term;classes=td.classes||[];
+    currentClass=cd.class;students=cd.students||[];currentPaper=cd.paper||null;currentAnswers=cd.answers||null;
+    document.title=currentClass.title;
     $('classTitle').textContent=currentClass.title;
     $('classMeta').textContent=`${currentClass.subject} · Lớp ${currentClass.className} · ${students.length} bài kiểm tra`;
+    $('backToTermBtn').textContent='← '+currentTerm.name;
     // Ô Lớp ở form thêm bài mặc định theo tên lớp của lớp môn đang mở
     // (vd K65.KTCDT), sửa được trước khi lưu — có sinh viên học lớp khác.
     $('studentClassInput').value=currentClass.className||'';
     $('studentClassInput').placeholder=currentClass.className||'';
     // Đổi lớp thì xóa bộ lọc tìm kiếm của lớp cũ, khỏi ẩn nhầm bài lớp mới.
     $('studentSearchInput').value='';
-    hubView.hidden=true;classView.hidden=false;
-    history.replaceState(null,'',location.pathname+'?class='+encodeURIComponent(classId));
+    hideAllViews();
+    classView.hidden=false;
+    history.replaceState(null,'',classUrl(subjectId,termId,classId));
     renderStudents();
     renderPaper();
     renderAnswers();
     setMsg(addMsg,'',null);setMsg(classMsg,'',null);
     if(studentId)openStudent(studentId);
     window.scrollTo(0,0);
-  }catch(err){setMsg(hubMsg,err.message,'err');showHub()}
+  }catch(err){show404()}
 }
 
 /* ---------- Tìm bài kiểm tra ---------- */
@@ -864,7 +1056,7 @@ function openStudent(studentId){
   setMsg($('photoMsg'),'',null);
   modal.hidden=false;
   document.body.style.overflow='hidden';
-  history.replaceState(null,'',location.pathname+'?class='+encodeURIComponent(currentClass.id)+'&student='+encodeURIComponent(s.id));
+  history.replaceState(null,'',classUrl(currentSubject.id,currentTerm.id,currentClass.id,s.id));
   scoreInput.focus();
   autoGrowNote();
 }
@@ -877,7 +1069,7 @@ function closeStudent(){
   $('photoGallery').innerHTML='';
   document.body.style.overflow='';
   currentStudent=null;
-  if(currentClass)history.replaceState(null,'',location.pathname+'?class='+encodeURIComponent(currentClass.id));
+  if(currentClass)history.replaceState(null,'',classUrl(currentSubject.id,currentTerm.id,currentClass.id));
 }
 
 $('closeModalBtn').onclick=closeStudent;
@@ -959,17 +1151,42 @@ $('deleteClassBtn').onclick=async()=>{
   try{
     setMsg(classMsg,'Đang xóa lớp...');
     await api('/api/examination/classes/'+encodeURIComponent(currentClass.id),{method:'DELETE'});
-    showHub();
+    const sid=currentSubject.id,tid=currentTerm.id;
+    openTerm(sid,tid);
   }catch(err){setMsg(classMsg,err.message,'err')}
 };
-$('backToHubBtn').onclick=()=>showHub();
+$('backToSubjectsBtn').onclick=()=>showHub();
+$('backToSubjectBtn').onclick=()=>{if(currentSubject)openSubject(currentSubject.id)};
+$('backToTermBtn').onclick=()=>{if(currentSubject&&currentTerm)openTerm(currentSubject.id,currentTerm.id)};
+$('deleteSubjectBtn').onclick=async()=>{
+  if(!currentSubject)return;
+  if(!confirm(`Xóa môn học "${currentSubject.name}"?\n\nToàn bộ kỳ, lớp, bài kiểm tra, ảnh, điểm và ghi chú trong môn học sẽ bị xóa vĩnh viễn và không khôi phục được.`))return;
+  try{
+    setMsg($('subjectDeleteMsg'),'Đang xóa môn học...');
+    await api('/api/examination/subjects/'+encodeURIComponent(currentSubject.id),{method:'DELETE'});
+    showHub();
+  }catch(err){setMsg($('subjectDeleteMsg'),err.message,'err')}
+};
+$('deleteTermBtn').onclick=async()=>{
+  if(!currentSubject||!currentTerm)return;
+  if(!confirm(`Xóa kỳ "${currentTerm.name}"?\n\nToàn bộ lớp, bài kiểm tra, ảnh, điểm và ghi chú trong kỳ sẽ bị xóa vĩnh viễn và không khôi phục được.`))return;
+  try{
+    setMsg($('termDeleteMsg'),'Đang xóa kỳ...');
+    await api('/api/examination/subjects/'+encodeURIComponent(currentSubject.id)+'/terms/'+encodeURIComponent(currentTerm.id),{method:'DELETE'});
+    openSubject(currentSubject.id);
+  }catch(err){setMsg($('termDeleteMsg'),err.message,'err')}
+};
 
 /* ---------- Khởi động ---------- */
 (function init(){
   const params=new URLSearchParams(location.search);
-  const classId=params.get('class'),studentId=params.get('student');
-  if(classId){openClass(classId,studentId||undefined)}
-  else{loadClasses()}
+  const subjectId=params.get('subject'),termId=params.get('term'),classId=params.get('class'),studentId=params.get('student');
+  if((classId||studentId)&&!(subjectId&&termId)){show404()}
+  else if(termId&&!subjectId){show404()}
+  else if(classId){openClass(subjectId,termId,classId,studentId||undefined)}
+  else if(termId){openTerm(subjectId,termId)}
+  else if(subjectId){openSubject(subjectId)}
+  else{loadSubjects()}
 })();
 </script>
 </body>

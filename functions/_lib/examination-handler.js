@@ -1,8 +1,18 @@
 // Examination tool: classes of exam papers (photos taken with a phone),
 // scores + notes, CSV export.
 //
+// Structure (3 levels): Môn học (subject) -> Kỳ (term) -> Lớp (class).
+//   /examination/                          — list of subjects
+//   /examination/?subject=<id>            — terms of one subject
+//   /examination/?subject=<id>&term=<id>  — classes of one term
+//   ...&class=<id>[&student=<id>]         — one class (+ one paper popup)
+// Old flat links (?class=... alone) are dead: the middleware returns a bare
+// HTTP 404 for them, and the page shows a bare 404 view for unknown ids.
+//
 // Storage:
-//   KV SHORT_LINKS:  exam:class:<uuid>            -> { id, subject, className, title, created, updated }
+//   KV SHORT_LINKS:  exam:subject:<uuid>           -> { id, name, created, updated }
+//                    exam:term:<uuid>              -> { id, subjectId, name, created, updated }
+//                    exam:class:<uuid>             -> { id, subjectId, termId, subject, className, title, created, updated }
 //                    exam:student:<classId>:<uuid> -> { id, classId, displayName, kind, photos,
 //                                                       fileName, size, score, note, examCode, studentClass, created, updated }
 //                    exam:paper:<classId>          -> { name, fileName, size, created, updated }
@@ -30,6 +40,8 @@
 // collation), then by student code. Adding photos to an existing name appends
 // them to that student's paper and keeps the score + note.
 
+const SUBJECT_PREFIX = 'exam:subject:';
+const TERM_PREFIX = 'exam:term:';
 const CLASS_PREFIX = 'exam:class:';
 const STUDENT_PREFIX = 'exam:student:';
 const PAPER_PREFIX = 'exam:paper:';
@@ -116,6 +128,69 @@ async function getClass(store, classId) {
   return store.get(`${CLASS_PREFIX}${classId}`, 'json');
 }
 
+async function getSubject(store, subjectId) {
+  if (!UUID_RE.test(subjectId)) return null;
+  return store.get(`${SUBJECT_PREFIX}${subjectId}`, 'json');
+}
+
+async function getTerm(store, termId) {
+  if (!UUID_RE.test(termId)) return null;
+  return store.get(`${TERM_PREFIX}${termId}`, 'json');
+}
+
+async function listTerms(store, subjectId) {
+  const terms = await listAll(store, TERM_PREFIX);
+  return terms.filter((t) => t.subjectId === subjectId).sort((a, b) => (b.created || 0) - (a.created || 0));
+}
+
+async function listClassesOfSubject(store, subjectId) {
+  const classes = await listAll(store, CLASS_PREFIX);
+  return classes.filter((c) => c.subjectId === subjectId);
+}
+
+async function listClassesOfTerm(store, termId) {
+  const classes = await listAll(store, CLASS_PREFIX);
+  return classes.filter((c) => c.termId === termId).sort((a, b) => (b.created || 0) - (a.created || 0));
+}
+
+async function classCounts(store, classId) {
+  const students = await listStudents(store, classId);
+  return {
+    studentCount: students.length,
+    gradedCount: students.filter((s) => String(s.score || '').trim() !== '').length,
+  };
+}
+
+// Xóa 1 lớp + toàn bộ bài, ảnh, đề thi, đáp án của lớp (dùng chung cho
+// xóa lớp, xóa kỳ, xóa môn).
+async function deleteClassCascade(store, env, cls) {
+  const classId = cls.id;
+  const students = await listStudents(store, classId);
+  await Promise.allSettled([
+    ...students.map(async (s) => {
+      await env.FILE_SHARES.delete(`${FILE_PREFIX}${classId}/${s.id}.pdf`);
+      for (const p of (s.photos || [])) await env.FILE_SHARES.delete(p.key);
+      await store.delete(`${STUDENT_PREFIX}${classId}:${s.id}`);
+    }),
+    (async () => {
+      await env.FILE_SHARES.delete(`${FILE_PREFIX}${classId}/paper.pdf`);
+      await store.delete(`${PAPER_PREFIX}${classId}`);
+    })(),
+    (async () => {
+      await env.FILE_SHARES.delete(`${FILE_PREFIX}${classId}/answers.xlsx`);
+      await store.delete(`${ANSWERS_PREFIX}${classId}`);
+    })(),
+  ]);
+  await store.delete(`${CLASS_PREFIX}${classId}`);
+}
+
+// Xóa 1 kỳ + toàn bộ lớp trong kỳ.
+async function deleteTermCascade(store, env, term) {
+  const classes = await listClassesOfTerm(store, term.id);
+  await Promise.all(classes.map((c) => deleteClassCascade(store, env, c)));
+  await store.delete(`${TERM_PREFIX}${term.id}`);
+}
+
 async function listStudents(store, classId) {
   const students = await listAll(store, `${STUDENT_PREFIX}${classId}:`);
   students.sort(compareStudents);
@@ -193,38 +268,126 @@ export async function handleExaminationApi(request, env, url) {
   if (!env.FILE_SHARES) return json({ error: 'File storage is not configured.' }, 503);
   const store = env.SHORT_LINKS;
 
-  // GET /api/examination/classes — list classes, newest first.
-  if (url.pathname === '/api/examination/classes' && request.method === 'GET') {
-    const classes = await listAll(store, CLASS_PREFIX);
-    classes.sort((a, b) => (b.created || 0) - (a.created || 0));
-    // Đếm bài từng lớp song song thay vì nối tiếp từng lớp (xem listAll).
-    const out = await Promise.all(classes.map(async (c) => {
-      const students = await listStudents(store, c.id);
+  // GET /api/examination/subjects — list subjects, newest first, with counts.
+  if (url.pathname === '/api/examination/subjects' && request.method === 'GET') {
+    const subjects = await listAll(store, SUBJECT_PREFIX);
+    subjects.sort((a, b) => (b.created || 0) - (a.created || 0));
+    const out = await Promise.all(subjects.map(async (s) => {
+      const terms = await listTerms(store, s.id);
+      const classes = await listClassesOfSubject(store, s.id);
+      const counts = await Promise.all(classes.map((c) => classCounts(store, c.id)));
       return {
-        id: c.id,
-        subject: c.subject,
-        className: c.className,
-        title: c.title || classTitle(c.subject, c.className),
-        created: c.created || 0,
-        updated: c.updated || 0,
-        studentCount: students.length,
-        gradedCount: students.filter((s) => String(s.score || '').trim() !== '').length,
-        hasPrompt: !!(c.prompt && String(c.prompt).trim()),
+        id: s.id, name: s.name, created: s.created || 0, updated: s.updated || 0,
+        termCount: terms.length, classCount: classes.length,
+        studentCount: counts.reduce((a, x) => a + x.studentCount, 0),
+        gradedCount: counts.reduce((a, x) => a + x.gradedCount, 0),
       };
     }));
-    return json({ classes: out });
+    return json({ subjects: out });
   }
 
-  // POST /api/examination/classes — create a class (subject + class name).
-  if (url.pathname === '/api/examination/classes' && request.method === 'POST') {
+  // POST /api/examination/subjects — create a subject (name only).
+  if (url.pathname === '/api/examination/subjects' && request.method === 'POST') {
     const body = await request.json().catch(() => ({}));
-    const subject = String(body.subject || '').trim().slice(0, 100);
-    const className = String(body.className || '').trim().slice(0, 100);
-    if (!subject || !className) return json({ error: 'Vui lòng nhập tên môn và tên lớp.' }, 400);
+    const name = String(body.name || '').trim().slice(0, 100);
+    if (!name) return json({ error: 'Vui lòng nhập tên môn học.' }, 400);
     const now = Date.now();
-    const item = { id: crypto.randomUUID(), subject, className, title: classTitle(subject, className), created: now, updated: now };
-    await store.put(`${CLASS_PREFIX}${item.id}`, JSON.stringify(item));
-    return json({ class: { ...item, studentCount: 0, gradedCount: 0 } }, 201);
+    const item = { id: crypto.randomUUID(), name, created: now, updated: now };
+    await store.put(`${SUBJECT_PREFIX}${item.id}`, JSON.stringify(item));
+    return json({ subject: { ...item, termCount: 0, classCount: 0, studentCount: 0, gradedCount: 0 } }, 201);
+  }
+
+  // GET/DELETE /api/examination/subjects/:sid/terms/:tid
+  // POST /api/examination/subjects/:sid/terms/:tid/classes — create a class
+  // inside a term (class name only; subject + term are inherited).
+  const termMatch = url.pathname.match(/^\/api\/examination\/subjects\/([0-9a-f-]{36})\/terms\/([0-9a-f-]{36})(\/classes)?$/i);
+  if (termMatch) {
+    const subjectId = termMatch[1], termId = termMatch[2], isClasses = !!termMatch[3];
+    const subject = await getSubject(store, subjectId);
+    if (!subject) return json({ error: 'Không tìm thấy môn học.' }, 404);
+    const term = await getTerm(store, termId);
+    if (!term || term.subjectId !== subjectId) return json({ error: 'Không tìm thấy kỳ.' }, 404);
+    if (isClasses) {
+      if (request.method !== 'POST') return json({ error: 'Not found.' }, 404);
+      const body = await request.json().catch(() => ({}));
+      const className = String(body.className || '').trim().slice(0, 100);
+      if (!className) return json({ error: 'Vui lòng nhập tên lớp.' }, 400);
+      const now = Date.now();
+      const item = { id: crypto.randomUUID(), subjectId, termId, subject: subject.name, className, title: classTitle(subject.name, className), created: now, updated: now };
+      await store.put(`${CLASS_PREFIX}${item.id}`, JSON.stringify(item));
+      return json({ class: { ...item, studentCount: 0, gradedCount: 0, hasPrompt: false } }, 201);
+    }
+    if (request.method === 'GET') {
+      const classes = await listClassesOfTerm(store, termId);
+      const out = await Promise.all(classes.map(async (c) => {
+        const counts = await classCounts(store, c.id);
+        return {
+          id: c.id, subjectId: c.subjectId || null, termId: c.termId || null,
+          subject: c.subject, className: c.className,
+          title: c.title || classTitle(c.subject, c.className),
+          created: c.created || 0, updated: c.updated || 0,
+          studentCount: counts.studentCount, gradedCount: counts.gradedCount,
+          hasPrompt: !!(c.prompt && String(c.prompt).trim()),
+        };
+      }));
+      return json({
+        subject: { id: subject.id, name: subject.name },
+        term: { id: term.id, subjectId: term.subjectId, name: term.name, created: term.created || 0, updated: term.updated || 0 },
+        classes: out,
+      });
+    }
+    if (request.method === 'DELETE') {
+      await deleteTermCascade(store, env, term);
+      return new Response(null, { status: 204 });
+    }
+    return json({ error: 'Not found.' }, 404);
+  }
+
+  // GET/POST /api/examination/subjects/:sid/terms — terms of one subject.
+  const termsMatch = url.pathname.match(/^\/api\/examination\/subjects\/([0-9a-f-]{36})\/terms$/i);
+  if (termsMatch) {
+    const subjectId = termsMatch[1];
+    const subject = await getSubject(store, subjectId);
+    if (!subject) return json({ error: 'Không tìm thấy môn học.' }, 404);
+    if (request.method === 'GET') {
+      const terms = await listTerms(store, subjectId);
+      const out = await Promise.all(terms.map(async (t) => {
+        const classes = await listClassesOfTerm(store, t.id);
+        const counts = await Promise.all(classes.map((c) => classCounts(store, c.id)));
+        return {
+          id: t.id, subjectId: t.subjectId, name: t.name, created: t.created || 0, updated: t.updated || 0,
+          classCount: classes.length,
+          studentCount: counts.reduce((a, x) => a + x.studentCount, 0),
+          gradedCount: counts.reduce((a, x) => a + x.gradedCount, 0),
+        };
+      }));
+      return json({ subject: { id: subject.id, name: subject.name }, terms: out });
+    }
+    if (request.method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const name = String(body.name || '').trim().slice(0, 100);
+      if (!name) return json({ error: 'Vui lòng nhập tên kỳ.' }, 400);
+      const now = Date.now();
+      const item = { id: crypto.randomUUID(), subjectId, name, created: now, updated: now };
+      await store.put(`${TERM_PREFIX}${item.id}`, JSON.stringify(item));
+      return json({ term: { ...item, classCount: 0, studentCount: 0, gradedCount: 0 } }, 201);
+    }
+    return json({ error: 'Not found.' }, 404);
+  }
+
+  // DELETE /api/examination/subjects/:sid — delete a subject and everything
+  // inside it (terms, classes, students, photos, exam PDFs, answer keys).
+  const subjectMatch = url.pathname.match(/^\/api\/examination\/subjects\/([0-9a-f-]{36})$/i);
+  if (subjectMatch) {
+    const subject = await getSubject(store, subjectMatch[1]);
+    if (!subject) return json({ error: 'Không tìm thấy môn học.' }, 404);
+    if (request.method === 'DELETE') {
+      const terms = await listTerms(store, subject.id);
+      await Promise.all(terms.map((t) => deleteTermCascade(store, env, t)));
+      await store.delete(`${SUBJECT_PREFIX}${subject.id}`);
+      return new Response(null, { status: 204 });
+    }
+    return json({ error: 'Not found.' }, 404);
   }
 
   const classMatch = url.pathname.match(/^\/api\/examination\/classes\/([0-9a-f-]{36})$/i);
@@ -255,23 +418,7 @@ export async function handleExaminationApi(request, env, url) {
     }
 
     if (request.method === 'DELETE') {
-      const students = await listStudents(store, classId);
-      await Promise.allSettled([
-        ...students.map(async (s) => {
-          await env.FILE_SHARES.delete(`${FILE_PREFIX}${classId}/${s.id}.pdf`);
-          for (const p of (s.photos || [])) await env.FILE_SHARES.delete(p.key);
-          await store.delete(`${STUDENT_PREFIX}${classId}:${s.id}`);
-        }),
-        (async () => {
-          await env.FILE_SHARES.delete(`${FILE_PREFIX}${classId}/paper.pdf`);
-          await store.delete(`${PAPER_PREFIX}${classId}`);
-        })(),
-        (async () => {
-          await env.FILE_SHARES.delete(`${FILE_PREFIX}${classId}/answers.xlsx`);
-          await store.delete(`${ANSWERS_PREFIX}${classId}`);
-        })(),
-      ]);
-      await store.delete(`${CLASS_PREFIX}${classId}`);
+      await deleteClassCascade(store, env, cls);
       return new Response(null, { status: 204 });
     }
   }
