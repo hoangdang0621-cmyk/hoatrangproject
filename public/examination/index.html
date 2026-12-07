@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Examination</title>
+<link rel="icon" href="https://cdn-icons-png.flaticon.com/512/5460/5460163.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Fira+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F4F2F8;--surface:#fff;--soft:#F1F5F9;--line:#E8E6EF;--text:#0F172A;--muted:#7A7390;--dim:#94A3B8;--blue:#2563EB;--blue-soft:#DBEAFE;--green:#059669;--green-soft:#D1FAE5;--red:#DC2626;--red-soft:#FEE2E2}*{box-sizing:border-box;margin:0;padding:0}body{min-height:100vh;background:var(--bg);color:var(--text);font-family:"Fira Sans",system-ui,sans-serif;line-height:1.55}a{text-decoration:none;color:inherit}button,input,textarea{font:inherit}button{cursor:pointer}#app{max-width:80%;margin:auto;padding:0 28px 80px}.topbar{display:flex;align-items:center;justify-content:space-between;padding:34px 0 6px;gap:18px;flex-wrap:wrap}.brand{display:flex;align-items:center;gap:14px}.brand-mark{width:46px;height:46px;border-radius:16px;background:#1E3A5F;color:#fff;display:grid;place-items:center;font:600 20px "Fira Sans";transform:rotate(-4deg)}.brand-name{font:600 24px "Fira Sans"}.clockbox{font-family:"Fira Code";text-align:right;background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px 18px}.clock-time{font-size:18px;color:#2563EB}.clock-date{font-size:11.5px;color:var(--muted)}.back{display:inline-flex;margin-top:24px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:8px 14px;color:var(--muted);font-size:13px}.hero{margin-top:18px;background:var(--blue-soft);border-radius:22px;padding:27px 26px}.hero h1{font:600 30px "Fira Sans";color:var(--blue)}.hero h1.clickable{cursor:pointer;display:inline-block}.hero h1.clickable:hover{text-decoration:underline}.hero p{margin-top:8px;color:var(--muted)}.panel{margin-top:16px;background:#fff;border:2px solid var(--line);border-radius:22px;padding:24px}.panel-title{font:600 19px "Fira Sans";margin-bottom:6px}.panel-sub{color:var(--muted);font-size:13px;margin-bottom:16px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px}.trio .panel{margin-top:0}.students-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.students-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#studentSearchInput{width:240px;max-width:100%}#studentGrid{grid-template-columns:repeat(6,1fr)}.card{background:#fff;border:2px solid var(--line);border-radius:22px;padding:20px 18px;display:flex;flex-direction:column;gap:8px;min-height:150px;text-align:left;width:100%;transition:.15s;color:var(--text)}.card:hover{border-color:var(--blue);transform:translateY(-3px)}.card-title{font:600 17px "Fira Sans";word-break:break-word}.card-desc{color:var(--muted);font-size:13px;flex:1}.card-meta{font-size:12.5px;color:var(--muted)}.badge{display:inline-block;font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:var(--soft);color:var(--muted)}.badge.graded{background:var(--green-soft);color:var(--green)}.badge.approved{background:var(--blue-soft);color:var(--blue)}.create-card{border-style:dashed;align-items:center;justify-content:center;gap:6px;color:var(--blue);background:#F8FAFC}.create-card .plus{font:600 30px "Fira Sans"}.create-card .hint{font-size:13px;color:var(--muted)}.create-form{display:flex;flex-direction:column;gap:10px;width:100%}.input,.textarea{width:100%;border:2px solid var(--line);background:#fff;padding:10px 14px;border-radius:14px;color:var(--text);outline:none}.input:focus,.textarea:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}.input::placeholder,.textarea::placeholder{color:var(--dim)}.textarea{resize:vertical;min-height:96px}.drop{border:2px dashed #BFDBFE;border-radius:18px;background:#F8FAFC;padding:28px 20px;text-align:center;transition:.15s}.drop.drag{border-color:var(--blue);background:var(--blue-soft)}.drop strong{display:block;font:600 17px "Fira Sans";margin-bottom:6px}.drop p{font-size:13px;color:var(--muted)}.btn{border:2px solid var(--line);background:#fff;padding:9px 16px;border-radius:999px;font-weight:500}.btn:hover{border-color:var(--blue);background:var(--blue-soft)}.btn-primary{background:var(--blue);border-color:var(--blue);color:#fff}.btn-primary:hover{background:#1D4ED8}.btn-danger{color:var(--red);border-color:#FECACA}.btn-danger:hover{background:var(--red-soft);border-color:var(--red)}.btn:disabled{opacity:.55;cursor:default}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.actions.spread{justify-content:space-between}.msg{font-size:13px;color:var(--muted);margin-top:12px;min-height:18px}.msg.err{color:var(--red)}.msg.ok{color:var(--green)}.empty{color:var(--muted);font-size:13px}.field{margin-bottom:12px}.field label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}.modal-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:flex-start;justify-content:center;padding:28px 16px;overflow-y:auto;z-index:50}.modal{background:#fff;border-radius:22px;width:min(920px,100%);padding:24px;box-shadow:0 24px 60px rgba(15,23,42,.35)}.modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.modal-title{font:600 22px "Fira Sans";word-break:break-word}.modal-meta{color:var(--muted);font-size:13px;margin-top:4px}.close-btn{border:2px solid var(--line);background:#fff;border-radius:50%;width:38px;height:38px;font-size:18px;line-height:1;flex:none}.close-btn:hover{border-color:var(--red);color:var(--red)}.pdf-frame{width:100%;height:62vh;min-height:420px;border:2px solid var(--line);border-radius:16px;margin-top:16px;background:#F1F5F9}.pdf-links{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:13px}.pdf-links a{color:var(--blue);text-decoration:underline}.score-form{margin-top:18px;border-top:2px solid var(--line);padding-top:18px}.save-status{font-size:13px;color:var(--muted);margin-top:10px;min-height:18px}.save-status.ok{color:var(--green)}.save-status.err{color:var(--red)}.photo-actions{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.thumb-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:4px}.thumb{position:relative;border:2px solid var(--line);border-radius:14px;overflow:hidden;aspect-ratio:3/4;background:var(--soft)}.thumb img{width:100%;height:100%;object-fit:cover;display:block}.thumb .num{position:absolute;left:6px;top:6px;background:rgba(15,23,42,.75);color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px}.thumb .rm{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(15,23,42,.75);color:#fff;font-size:15px;line-height:1}.gallery{display:flex;flex-direction:column;gap:18px;margin-top:16px}.gallery figure{margin:0}.gallery img{width:100%;border:2px solid var(--line);border-radius:16px;display:block;background:var(--soft)}.gallery figcaption{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;font-size:13px;color:var(--muted)}.gallery figcaption a{color:var(--blue);text-decoration:underline}.gallery .del{color:var(--red);background:none;border:0;font-size:13px;text-decoration:underline;padding:0}.exam-list{display:flex;flex-direction:column;gap:8px;margin-top:14px}.exam-row{display:flex;align-items:center;justify-content:space-between;gap:10px;border:2px solid var(--line);border-radius:14px;padding:10px 14px}.exam-row .name{font-weight:600;word-break:break-word}.exam-row .meta{font-size:12.5px;color:var(--muted)}.exam-row .acts{display:flex;gap:12px;align-items:center;flex:none}.exam-row .acts a{color:var(--blue);text-decoration:underline;font-size:13px}.exam-row .del{color:var(--red);background:none;border:0;font-size:13px;text-decoration:underline;padding:0}.answers-table{margin-top:10px;max-height:340px;overflow:auto;border:2px solid var(--line);border-radius:14px;background:#fff}.answers-table table{border-collapse:collapse;width:100%;font-size:13px}.answers-table th,.answers-table td{border:1px solid var(--line);padding:5px 8px;text-align:left;white-space:nowrap}.answers-table th{background:var(--blue-soft);position:sticky;top:0}.answers-table td.hl,.answers-table th.hl{background:#FEF3C7;font-weight:600}[hidden]{display:none!important}@media(max-width:1200px){.trio{grid-template-columns:repeat(2,1fr)}.trio .panel:last-child{grid-column:1/-1}}@media(max-width:860px){#app{max-width:100%}.grid{grid-template-columns:repeat(2,1fr)}.trio{grid-template-columns:1fr}#studentGrid{grid-template-columns:repeat(3,1fr)}}@media(max-width:560px){#app{padding:0 18px 60px}.grid{grid-template-columns:1fr}.clockbox{width:100%;text-align:left}.pdf-frame{height:55vh;min-height:320px}.actions.spread{flex-direction:column}.actions.spread .btn{width:100%}.thumb-grid{grid-template-columns:repeat(3,1fr)}#studentGrid{grid-template-columns:repeat(2,1fr)}.students-tools{width:100%}#studentSearchInput{flex:1;min-width:0}}@media(max-width:400px){#studentGrid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="app">
+<header class="topbar"><a class="brand" href="/"><div class="brand-mark">E</div><div class="brand-name">Examination</div></a><div class="clockbox"><div class="clock-time" id="clockTime">--:--:--</div><div class="clock-date" id="clockDate">--</div></div></header>
+<a class="back" href="/">← Trang chính</a>
+<noscript><p style="margin-top:16px">Examination cần bật JavaScript để hoạt động.</p></noscript>
+
+<!-- ============ DANH SÁCH LỚP ============ -->
+<section id="hubView">
+  <div class="hero"><h1>Examination</h1></div>
+  <div class="panel">
+    <div class="panel-title">Các lớp</div>
+    <div class="grid" id="classGrid"><div class="empty">Đang tải...</div></div>
+    <div class="msg" id="hubMsg"></div>
+  </div>
+</section>
+
+<!-- ============ TRONG MỘT LỚP ============ -->
+<section id="classView" hidden>
+  <div class="hero"><h1 id="classTitle" class="clickable" title="Bấm để xem/sửa prompt chấm bài">—</h1><p id="classMeta">—</p></div>
+  <div style="margin-top:16px"><button class="btn" id="backToHubBtn" type="button">← Tất cả các lớp</button></div>
+  <div class="trio">
+  <div class="panel">
+    <div class="panel-title">Đề thi</div>
+    <div class="panel-sub">1 file PDF cho cả lớp, trong đó có nhiều mã đề. Tải lên lại để thay file mới.</div>
+    <div id="paperInfo"></div>
+    <div class="actions">
+      <button class="btn btn-primary" id="uploadPaperBtn" type="button">Tải đề thi (PDF)</button>
+      <button class="btn btn-danger" id="deletePaperBtn" type="button" hidden>Xóa đề thi</button>
+    </div>
+    <input id="paperFileInput" type="file" accept="application/pdf" hidden aria-label="Tải đề thi PDF">
+    <div class="msg" id="paperMsg"></div>
+  </div>
+  <div class="panel">
+    <div class="panel-title">Đáp án trắc nghiệm</div>
+    <div class="panel-sub">File Excel (.xlsx) đáp án phần trắc nghiệm cho các mã đề. Tải lên lại để thay file mới.</div>
+    <div id="answersInfo"></div>
+    <div class="actions">
+      <button class="btn btn-primary" id="uploadAnswersBtn" type="button">Tải đáp án (XLSX)</button>
+      <button class="btn btn-danger" id="deleteAnswersBtn" type="button" hidden>Xóa đáp án</button>
+    </div>
+    <input id="answersFileInput" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden aria-label="Tải đáp án trắc nghiệm XLSX">
+    <div class="msg" id="answersMsg"></div>
+  </div>
+  <div class="panel">
+    <div class="panel-title">Thêm bài kiểm tra</div>
+    <div class="field">
+      <label for="examCodeInput">Mã đề</label>
+      <input class="input" id="examCodeInput" type="text" inputmode="numeric" placeholder="101" maxlength="20" autocomplete="off" aria-label="Mã đề của bài kiểm tra">
+    </div>
+    <div class="field">
+      <label for="studentNameInput">Tên sinh viên</label>
+      <input class="input" id="studentNameInput" type="text" placeholder="Nguyen van A" maxlength="200" autocomplete="off" aria-label="Tên sinh viên">
+    </div>
+    <div class="field">
+      <label for="studentCodeInput">Mã sinh viên</label>
+      <input class="input" id="studentCodeInput" type="text" inputmode="numeric" placeholder="SV1234" maxlength="50" autocomplete="off" aria-label="Mã sinh viên">
+    </div>
+    <div class="field">
+      <label for="studentClassInput">Lớp</label>
+      <input class="input" id="studentClassInput" type="text" placeholder="K65.KTCDT" maxlength="100" autocomplete="off" aria-label="Lớp của sinh viên">
+    </div>
+    <div class="photo-actions">
+      <button class="btn btn-primary" id="captureBtn" type="button">Chụp ảnh</button>
+      <button class="btn" id="pickBtn" type="button">Chọn ảnh từ thư viện</button>
+    </div>
+    <input id="cameraInput" type="file" accept="image/*" capture="environment" multiple hidden aria-label="Chụp ảnh bài kiểm tra">
+    <input id="galleryInput" type="file" accept="image/*" multiple hidden aria-label="Chọn ảnh bài kiểm tra">
+    <div class="thumb-grid" id="photoPreview"></div>
+    <div class="actions"><button class="btn btn-primary" id="saveExamBtn" type="button">Lưu bài kiểm tra</button></div>
+    <div class="msg" id="addMsg"></div>
+  </div>
+  </div>
+  <div class="panel">
+    <div class="students-head">
+      <div class="panel-title" style="margin-bottom:0">Bài kiểm tra</div>
+      <div class="students-tools">
+        <input class="input" id="studentSearchInput" type="search" placeholder="Tìm tên hoặc mã sinh viên..." autocomplete="off" aria-label="Tìm bài kiểm tra theo tên hoặc mã sinh viên">
+        <button class="btn" id="refreshStudentsBtn" type="button">↻ Làm mới</button>
+      </div>
+    </div>
+    <div style="height:14px"></div>
+    <div class="grid" id="studentGrid"><div class="empty">Đang tải...</div></div>
+    <div class="msg" id="studentsMsg"></div>
+  </div>
+  <div class="panel">
+    <div class="panel-title">Kết thúc lớp</div>
+    <div class="actions spread">
+      <button class="btn btn-primary" id="exportCsvBtn" type="button">Xuất CSV điểm</button>
+      <button class="btn btn-danger" id="deleteClassBtn" type="button">Xóa lớp này</button>
+    </div>
+    <div class="msg" id="classMsg"></div>
+  </div>
+</section>
+</div>
+
+<!-- ============ POPUP XEM + CHẤM MỘT BÀI ============ -->
+<div id="studentModal" class="modal-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title" id="modalTitle">—</div>
+        <div class="modal-meta" id="modalMeta">—</div>
+      </div>
+      <button class="close-btn" id="closeModalBtn" type="button" aria-label="Đóng">×</button>
+    </div>
+    <div id="pdfWrap">
+      <iframe class="pdf-frame" id="pdfFrame" title="Bài kiểm tra PDF"></iframe>
+      <div class="pdf-links">
+        <a id="openPdfNewTab" href="#" target="_blank" rel="noopener">Mở PDF trong tab mới</a>
+        <a id="downloadPdf" href="#">Tải PDF xuống</a>
+      </div>
+    </div>
+    <div id="photoWrap" hidden>
+      <div class="gallery" id="photoGallery"></div>
+      <div class="actions">
+        <button class="btn btn-primary" id="addPhotoCaptureBtn" type="button">Chụp ảnh</button>
+        <button class="btn" id="addPhotoPickBtn" type="button">Chọn ảnh từ thư viện</button>
+      </div>
+      <div class="msg" id="photoMsg"></div>
+    </div>
+    <div id="examViewSection" hidden>
+      <div style="font:600 17px "Fira Sans";margin-top:18px">Đề thi</div>
+      <iframe class="pdf-frame" id="examViewFrame" title="Đề thi"></iframe>
+      <div class="pdf-links"><a id="examViewOpen" href="#" target="_blank" rel="noopener">Mở đề thi trong tab mới</a></div>
+    </div>
+    <div id="answersViewSection" hidden>
+      <div style="font:600 17px "Fira Sans";margin-top:18px" id="answersViewTitle">Đáp án trắc nghiệm</div>
+      <div class="pdf-links"><a id="answersViewDownload" href="#" target="_blank" rel="noopener">Tải file đáp án (XLSX)</a></div>
+      <div class="answers-table" id="answersViewTable"></div>
+      <div class="msg" id="answersViewMsg"></div>
+    </div>
+    <form class="score-form" id="scoreForm">
+      <div class="field">
+        <label for="studentNameEditInput">Tên sinh viên</label>
+        <input class="input" id="studentNameEditInput" type="text" autocomplete="off" maxlength="200" aria-label="Tên sinh viên">
+      </div>
+      <div class="field">
+        <label for="studentCodeEditInput">Mã sinh viên</label>
+        <input class="input" id="studentCodeEditInput" type="text" inputmode="numeric" autocomplete="off" maxlength="50" aria-label="Mã sinh viên">
+      </div>
+      <div class="field">
+        <label for="examCodeEditInput">Mã đề</label>
+        <input class="input" id="examCodeEditInput" type="text" inputmode="numeric" autocomplete="off" maxlength="20" aria-label="Mã đề của bài kiểm tra">
+      </div>
+      <div class="field">
+        <label for="studentClassEditInput">Lớp</label>
+        <input class="input" id="studentClassEditInput" type="text" autocomplete="off" maxlength="100" aria-label="Lớp của sinh viên">
+      </div>
+      <div class="field">
+        <label for="scoreInput">Điểm</label>
+        <input class="input" id="scoreInput" type="text" inputmode="decimal" autocomplete="off" placeholder="Ví dụ: 8.5" maxlength="50" aria-label="Điểm">
+      </div>
+      <div class="field">
+        <label for="noteInput">Ghi chú</label>
+        <textarea class="textarea" id="noteInput" placeholder="Nhận xét, lỗi sai, hướng chấm..." maxlength="5000" aria-label="Ghi chú"></textarea>
+      </div>
+      <button class="btn btn-primary" id="saveScoreBtn" type="submit">Lưu thay đổi</button>
+      <button class="btn btn-primary" id="approveBtn" type="button">Duyệt</button>
+      <div class="save-status" id="saveStatus"></div>
+    </form>
+    <div class="actions" style="margin-top:18px">
+      <button class="btn btn-danger" id="deleteStudentBtn" type="button">Xóa bài kiểm tra</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ POPUP PROMPT CHẤM BÀI ============ -->
+<div id="promptModal" class="modal-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="promptModalTitle">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title" id="promptModalTitle">Prompt chấm bài</div>
+        <div class="modal-meta" id="promptModalMeta">—</div>
+      </div>
+      <button class="close-btn" id="closePromptBtn" type="button" aria-label="Đóng">×</button>
+    </div>
+    <div class="field" style="margin-top:16px">
+      <label for="promptInput">Prompt chấm bài</label>
+      <textarea class="textarea" id="promptInput" placeholder="Đáp án từng câu, barem điểm và yêu cầu chấm..." maxlength="10000" style="min-height:220px" aria-label="Prompt chấm bài"></textarea>
+    </div>
+    <button class="btn btn-primary" id="savePromptBtn" type="button">Lưu prompt</button>
+    <div class="save-status" id="promptSaveStatus"></div>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const hubView=$('hubView'),classView=$('classView'),classGrid=$('classGrid'),studentGrid=$('studentGrid');
+const hubMsg=$('hubMsg'),addMsg=$('addMsg'),classMsg=$('classMsg');
+const modal=$('studentModal'),pdfFrame=$('pdfFrame'),scoreInput=$('scoreInput'),noteInput=$('noteInput'),saveStatus=$('saveStatus');
+let classes=[],currentClass=null,students=[],currentStudent=null,currentPaper=null,currentAnswers=null;
+
+function tick(){const n=new Date();$('clockTime').textContent=n.toLocaleTimeString('en-GB',{hour12:false});$('clockDate').textContent=n.toLocaleDateString('en-US',{weekday:'long',day:'2-digit',month:'short',year:'numeric'})}
+setInterval(tick,1000);tick();
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function fmtSize(n){if(!n)return '0 B';if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';return (n/1048576).toFixed(1)+' MB'}
+function setMsg(el,t,cls){el.textContent=t;el.className='msg'+(cls?' '+cls:'')}
+
+async function api(path,opts={}){
+  let r=await fetch(path,opts);
+  // KV đồng bộ chậm: token phiên vừa ghi có thể chưa thấy ở bản sao phục vụ
+  // request này nên 401 thoáng qua. Thử lại 1 lần sau 1 giây rồi mới kết luận
+  // hết phiên. Thử lại cả POST cũng an toàn: request nào bị 401 là chưa hề
+  // chạy tới handler (cổng auth chặn trước), nên không sợ ghi trùng.
+  if(r.status===401){await new Promise(res=>setTimeout(res,1000));r=await fetch(path,opts);}
+  if(r.status===401){location.reload();throw new Error('Phiên đăng nhập đã hết hạn.');}
+  if(r.status===204)return null;
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||('Lỗi HTTP '+r.status));
+  return d;
+}
+
+/* ---------- Danh sách lớp ---------- */
+function renderClasses(){
+  const cards=[];
+  cards.push(`<div class="card create-card" id="createCard" role="button" tabindex="0" aria-label="Tạo lớp mới">
+    <div class="plus">＋</div><div style="font-weight:600">Tạo lớp mới</div>
+    <div class="hint">Bấm để nhập tên môn + lớp</div></div>`);
+  for(const c of classes){
+    cards.push(`<button type="button" class="card" data-class-id="${esc(c.id)}" aria-label="Mở lớp ${esc(c.title)}">
+      <div class="card-title">${esc(c.title)}</div>
+      <div class="card-desc">${esc(c.subject)} · Lớp ${esc(c.className)}</div>
+      <div class="card-meta">${c.studentCount} bài kiểm tra · ${c.gradedCount} bài đã chấm</div></button>`);
+  }
+  classGrid.innerHTML=cards.join('');
+  const createCard=$('createCard');
+  const openForm=()=>{
+    createCard.outerHTML=`<div class="card" id="createCardForm"><form class="create-form" id="createClassForm">
+      <input class="input" id="subjectInput" type="text" placeholder="Tên môn, ví dụ: Toán" maxlength="100" required aria-label="Tên môn">
+      <input class="input" id="classNameInput" type="text" placeholder="Tên lớp, ví dụ: C1" maxlength="100" required aria-label="Tên lớp">
+      <div style="display:flex;gap:8px"><button class="btn btn-primary" type="submit" style="flex:1">Tạo lớp</button>
+      <button class="btn" type="button" id="cancelCreateBtn">Hủy</button></div></form></div>`;
+    $('subjectInput').focus();
+    $('cancelCreateBtn').onclick=()=>renderClasses();
+    $('createClassForm').onsubmit=async e=>{
+      e.preventDefault();
+      const subject=$('subjectInput').value.trim(),className=$('classNameInput').value.trim();
+      if(!subject||!className)return;
+      try{
+        setMsg(hubMsg,'Đang tạo lớp...');
+        const d=await api('/api/examination/classes',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({subject,className})});
+        setMsg(hubMsg,'',null);
+        await loadClasses();
+        openClass(d.class.id);
+      }catch(err){setMsg(hubMsg,err.message,'err')}
+    };
+  };
+  createCard.onclick=openForm;
+  createCard.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openForm()}};
+  classGrid.querySelectorAll('[data-class-id]').forEach(b=>{b.onclick=()=>openClass(b.dataset.classId)});
+}
+
+async function loadClasses(){
+  try{
+    const d=await api('/api/examination/classes');
+    classes=d.classes||[];
+    renderClasses();
+    if(!classes.length)setMsg(hubMsg,'Chưa có lớp nào. Bấm “Tạo lớp mới” để bắt đầu.');
+    else setMsg(hubMsg,'',null);
+  }catch(err){classGrid.innerHTML='<div class="empty">'+esc(err.message)+'</div>'}
+}
+
+/* ---------- Trong một lớp ---------- */
+function showHub(){
+  currentClass=null;students=[];currentStudent=null;
+  history.replaceState(null,'',location.pathname);
+  classView.hidden=true;hubView.hidden=false;
+  loadClasses();
+}
+
+async function openClass(classId,studentId){
+  try{
+    const d=await api('/api/examination/classes/'+encodeURIComponent(classId));
+    currentClass=d.class;students=d.students||[];currentPaper=d.paper||null;currentAnswers=d.answers||null;
+    $('classTitle').textContent=currentClass.title;
+    $('classMeta').textContent=`${currentClass.subject} · Lớp ${currentClass.className} · ${students.length} bài kiểm tra`;
+    // Ô Lớp ở form thêm bài mặc định theo tên lớp của lớp môn đang mở
+    // (vd K65.KTCDT), sửa được trước khi lưu — có sinh viên học lớp khác.
+    $('studentClassInput').value=currentClass.className||'';
+    $('studentClassInput').placeholder=currentClass.className||'';
+    // Đổi lớp thì xóa bộ lọc tìm kiếm của lớp cũ, khỏi ẩn nhầm bài lớp mới.
+    $('studentSearchInput').value='';
+    hubView.hidden=true;classView.hidden=false;
+    history.replaceState(null,'',location.pathname+'?class='+encodeURIComponent(classId));
+    renderStudents();
+    renderPaper();
+    renderAnswers();
+    setMsg(addMsg,'',null);setMsg(classMsg,'',null);
+    if(studentId)openStudent(studentId);
+    window.scrollTo(0,0);
+  }catch(err){setMsg(hubMsg,err.message,'err');showHub()}
+}
+
+/* ---------- Tìm bài kiểm tra ---------- */
+// Tìm theo tên sinh viên HOẶC mã SV, khớp một phần, không phân biệt hoa
+// thường và không cần gõ dấu (gõ "Nguyen" vẫn ra "Nguyễn"). displayName
+// dạng `Tên_MãSV` nên tìm trên đó là đủ cả tên lẫn mã.
+function normSearch(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d')}
+function searchQuery(){const el=$('studentSearchInput');return el?normSearch(el.value.trim()):''}
+function studentMatches(s,q){return normSearch(s.displayName).includes(q)}
+
+function renderStudents(){
+  const q=searchQuery();
+  const shown=q?students.filter(s=>studentMatches(s,q)):students;
+  if(!students.length){
+    studentGrid.innerHTML='<div class="empty">Chưa có bài kiểm tra nào. Thêm bài kiểm tra ở trên để bắt đầu.</div>';
+    return;
+  }
+  if(!shown.length){
+    studentGrid.innerHTML='<div class="empty">Không tìm thấy bài kiểm tra nào khớp với "'+esc($('studentSearchInput').value.trim())+'".</div>';
+    return;
+  }
+  studentGrid.innerHTML=shown.map(s=>{
+    const graded=String(s.score||'').trim()!=='';
+    const info=s.kind==='photos'?((s.photoCount||0)+' ảnh · '+fmtSize(s.size)):fmtSize(s.size);
+    return `<button type="button" class="card" data-student-id="${esc(s.id)}" aria-label="Mở bài kiểm tra của ${esc(s.displayName)}">
+      <div class="card-title">${esc(s.displayName)}</div>
+      <div class="card-desc">${s.studentClass?('Lớp: '+esc(s.studentClass)+' · '):''}${s.studentCode?('Mã sinh viên: '+esc(s.studentCode)+' · '):''}${s.examCode?('Mã đề: '+esc(s.examCode)+' · '):''}${esc(info)}</div>
+      <div><span class="badge${graded?' graded':''}">${graded?('Điểm: '+esc(s.score)):'Chưa chấm'}</span>${s.approved?(' <span class="badge approved">✓ Đã duyệt</span>'):''}${s.note?(' <span class="badge">Có ghi chú</span>'):''}</div>
+    </button>`;
+  }).join('');
+  studentGrid.querySelectorAll('[data-student-id]').forEach(b=>{b.onclick=()=>openStudent(b.dataset.studentId)});
+}
+
+/* ---------- Tên + mã sinh viên ---------- */
+// Ghép tên + mã thành tên hiển thị `Tên_MãSV`. Nếu chỉ nhập tên dạng cũ
+// "Nguyen van A_SV1234" mà để trống ô mã thì tách ở dấu _ cuối.
+function combineStudentName(name, code) {
+  name = String(name || '').trim();
+  code = String(code || '').trim();
+  if (!code) {
+    const i = name.lastIndexOf('_');
+    if (i > 0) { code = name.slice(i + 1).trim(); name = name.slice(0, i).trim(); }
+  }
+  return code ? name + '_' + code : name;
+}
+
+// Tự viết hoa chữ cái đầu mỗi từ trong ô tên sinh viên khi gõ:
+// gõ "nguyen van a" thành "Nguyen Van A". Chỉ đổi chữ hoa, không đổi
+// độ dài chuỗi nên con trỏ không bị nhảy.
+function titleCaseName(value) {
+  return String(value || '').replace(/(^|\s)(\S)/g, (m, p, c) => p + c.toUpperCase());
+}
+function bindNameCapitalize(input) {
+  input.addEventListener('input', () => {
+    const pos = input.selectionStart;
+    const next = titleCaseName(input.value);
+    if (next !== input.value) { input.value = next; input.setSelectionRange(pos, pos); }
+  });
+}
+bindNameCapitalize($('studentNameInput'));
+bindNameCapitalize($('studentNameEditInput'));
+
+/* ---------- Thêm bài kiểm tra bằng ảnh ---------- */
+let pendingPhotos=[]; // {blob,url,name} — ảnh đã chọn, chưa lưu
+let photoTarget='new'; // 'new' = chờ bấm Lưu, 'current' = thêm thẳng vào bài đang mở
+const cameraInput=$('cameraInput'),galleryInput=$('galleryInput');
+
+// Thu nhỏ ảnh về tối đa 2000px cạnh dài, chuyển sang JPEG 0.85 để tải lên
+// nhanh và nhẹ. Lỗi thì giữ nguyên file gốc.
+function compressImage(file){
+  return new Promise(resolve=>{
+    try{
+      const url=URL.createObjectURL(file);
+      const img=new Image();
+      img.onload=()=>{
+        try{
+          const max=2000,scale=Math.min(1,max/Math.max(img.naturalWidth||1,img.naturalHeight||1));
+          const c=document.createElement('canvas');
+          c.width=Math.max(1,Math.round(img.naturalWidth*scale));
+          c.height=Math.max(1,Math.round(img.naturalHeight*scale));
+          c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+          URL.revokeObjectURL(url);
+          c.toBlob(b=>resolve(b||file),'image/jpeg',0.85);
+        }catch(e){URL.revokeObjectURL(url);resolve(file)}
+      };
+      img.onerror=()=>{URL.revokeObjectURL(url);resolve(file)};
+      img.src=url;
+    }catch(e){resolve(file)}
+  });
+}
+
+function renderPending(){
+  const wrap=$('photoPreview');
+  wrap.innerHTML=pendingPhotos.map((p,i)=>`<div class="thumb"><img src="${p.url}" alt="Ảnh ${i+1}"><span class="num">Ảnh ${i+1}</span><button type="button" class="rm" data-idx="${i}" aria-label="Xóa ảnh ${i+1}">×</button></div>`).join('');
+  wrap.querySelectorAll('.rm').forEach(b=>{b.onclick=()=>{
+    const p=pendingPhotos[+b.dataset.idx];
+    if(p)URL.revokeObjectURL(p.url);
+    pendingPhotos.splice(+b.dataset.idx,1);
+    renderPending();
+  }});
+}
+
+async function handlePhotoFiles(files){
+  const imgs=[...files].filter(f=>f.type&&f.type.startsWith('image/'));
+  if(!imgs.length){setMsg(photoTarget==='current'?$('photoMsg'):addMsg,'Vui lòng chọn file ảnh.','err');return}
+  for(const f of imgs){
+    const blob=await compressImage(f);
+    if(photoTarget==='current'&&currentStudent&&currentClass){
+      await uploadPhotoToCurrent(blob);
+    }else{
+      pendingPhotos.push({blob,url:URL.createObjectURL(blob),name:f.name});
+    }
+  }
+  if(photoTarget==='new')renderPending();
+}
+
+async function uploadPhotoToCurrent(blob){
+  try{
+    setMsg($('photoMsg'),'Đang tải ảnh lên...');
+    const d=await api('/api/examination/classes/'+encodeURIComponent(currentClass.id)+'/students/'+encodeURIComponent(currentStudent.id)+'/photos',{
+      method:'POST',headers:{'content-type':'image/jpeg','x-file-name':encodeURIComponent('anh.jpg')},body:blob
+    });
+    const idx=students.findIndex(x=>x.id===currentStudent.id);
+    if(idx>=0)students[idx]=d.student;
+    currentStudent=d.student;
+    updateModalMeta();
+    renderGallery();
+    renderStudents();
+    setMsg($('photoMsg'),'Đã thêm ảnh.','ok');
+  }catch(err){setMsg($('photoMsg'),err.message,'err')}
+}
+
+cameraInput.addEventListener('change',()=>{if(cameraInput.files.length){const fs=[...cameraInput.files];cameraInput.value='';handlePhotoFiles(fs)}});
+galleryInput.addEventListener('change',()=>{if(galleryInput.files.length){const fs=[...galleryInput.files];galleryInput.value='';handlePhotoFiles(fs)}});
+$('captureBtn').onclick=()=>{photoTarget='new';cameraInput.click()};
+$('pickBtn').onclick=()=>{photoTarget='new';galleryInput.click()};
+$('addPhotoCaptureBtn').onclick=()=>{photoTarget='current';cameraInput.click()};
+$('addPhotoPickBtn').onclick=()=>{photoTarget='current';galleryInput.click()};
+
+$('saveExamBtn').onclick=async()=>{
+  if(!currentClass)return;
+  const displayName=combineStudentName($('studentNameInput').value,$('studentCodeInput').value);
+  if(!displayName){setMsg(addMsg,'Vui lòng nhập tên sinh viên.','err');$('studentNameInput').focus();return}
+  const studentClass=$('studentClassInput').value.trim();
+  if(!studentClass){setMsg(addMsg,'Vui lòng nhập tên lớp.','err');$('studentClassInput').focus();return}
+  if(!pendingPhotos.length){setMsg(addMsg,'Vui lòng chụp hoặc chọn ít nhất 1 ảnh.','err');return}
+  const btn=$('saveExamBtn');
+  btn.disabled=true;
+  try{
+    setMsg(addMsg,'Đang tạo bài kiểm tra...');
+    const created=await api('/api/examination/classes/'+encodeURIComponent(currentClass.id)+'/students',{
+      method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({displayName,examCode:$('examCodeInput').value.trim()||null,studentClass})
+    });
+    const sid=created.student.id;
+    const total=pendingPhotos.length;
+    // Tải tuần tự từng ảnh: mỗi lần tải đều đọc rồi ghi lại hồ sơ sinh viên,
+    // tải song song sẽ ghi đè lẫn nhau và mất ảnh.
+    for(let i=0;i<total;i++){
+      setMsg(addMsg,`Đang tải ảnh ${i+1}/${total}...`);
+      await api('/api/examination/classes/'+encodeURIComponent(currentClass.id)+'/students/'+encodeURIComponent(sid)+'/photos',{
+        method:'POST',headers:{'content-type':'image/jpeg','x-file-name':encodeURIComponent('anh-'+(i+1)+'.jpg')},body:pendingPhotos[i].blob
+      });
+    }
+    pendingPhotos.forEach(p=>URL.revokeObjectURL(p.url));
+    pendingPhotos=[];
+    renderPending();
+    $('studentNameInput').value='';
+    $('studentCodeInput').value='';
+    $('examCodeInput').value='';
+    $('studentClassInput').value=currentClass.className||''; // về lại mặc định của lớp, để thêm bài tiếp khỏi gõ lại
+    const shown=await refreshStudentsUntil(sid,3);
+    if(shown)setMsg(addMsg,created.existed?`Đã thêm ${total} ảnh vào bài của ${displayName}.`:`Đã lưu bài kiểm tra của ${displayName} (${total} ảnh).`,'ok');
+    else setMsg(addMsg,'Đã lưu xong, nhưng danh sách chưa kịp hiện bài mới. Bấm "Làm mới" ở mục Bài kiểm tra để xem.','err');
+  }catch(err){setMsg(addMsg,err.message,'err')}
+  btn.disabled=false;
+};
+
+async function refreshStudents(){
+  if(!currentClass)return;
+  try{
+    const d=await api('/api/examination/classes/'+encodeURIComponent(currentClass.id));
+    students=d.students||[];
+    currentPaper=d.paper||null;
+    currentAnswers=d.answers||null;
+    answersRowsCache=null; // file đáp án có thể đã bị thay/xóa
+    $('classMeta').textContent=`${currentClass.subject} · Lớp ${currentClass.className} · ${students.length} bài kiểm tra`;
+    renderStudents();
+    renderPaper();
+    renderAnswers();
+  }catch(err){setMsg(classMsg,err.message,'err')}
+}
+
+// KV có thể trả về danh sách cũ ngay sau khi ghi, nên sau khi lưu thì tải
+// lại cho tới khi thấy bài vừa lưu (tối đa vài lần, cách nhau 1 giây).
+async function refreshStudentsUntil(studentId,tries){
+  for(let i=0;i<tries;i++){
+    await refreshStudents();
+    if(students.some(s=>s.id===studentId))return true;
+    if(i<tries-1)await new Promise(r=>setTimeout(r,1000));
+  }
+  return students.some(s=>s.id===studentId);
+}
+
+$('refreshStudentsBtn').onclick=async()=>{
+  const btn=$('refreshStudentsBtn');
+  btn.disabled=true;
+  const old=btn.textContent;
+  btn.textContent='Đang tải lại...';
+  await refreshStudents();
+  setMsg($('studentsMsg'),'Đã cập nhật lúc '+new Date().toLocaleTimeString('vi-VN',{hour12:false})+'.','ok');
+  btn.disabled=false;
+  btn.textContent=old;
+};
+
+// Lọc card theo thời gian thực khi gõ; thứ tự sắp xếp không đổi vì chỉ lọc
+// trên mảng students đã xếp sẵn.
+$('studentSearchInput').addEventListener('input',()=>renderStudents());
+
+/* ---------- Đề thi (1 file PDF) + đáp án trắc nghiệm (1 file XLSX) ---------- */
+// Mỗi lớp chỉ có 1 file đề thi và 1 file đáp án; tải lên lại là thay file cũ.
+function renderClassFile(kind){
+  const isPaper=kind==='paper';
+  const rec=isPaper?currentPaper:currentAnswers;
+  const info=$(isPaper?'paperInfo':'answersInfo');
+  const delBtn=$(isPaper?'deletePaperBtn':'deleteAnswersBtn');
+  if(!rec){
+    info.innerHTML='<div class="empty">'+(isPaper?'Chưa có đề thi.':'Chưa có đáp án trắc nghiệm.')+'</div>';
+    delBtn.hidden=true;
+    return;
+  }
+  const openLabel=isPaper?'Mở':'Tải xuống';
+  const openHref=isPaper?rec.fileUrl:rec.fileUrl+'?download=1';
+  info.innerHTML=`<div class="exam-row">
+    <div><div class="name">${esc(rec.name)}</div><div class="meta">${fmtSize(rec.size)}</div></div>
+    <div class="acts"><a href="${esc(openHref)}" target="_blank" rel="noopener">${openLabel}</a></div>
+  </div>`;
+  delBtn.hidden=false;
+}
+function renderPaper(){renderClassFile('paper')}
+function renderAnswers(){renderClassFile('answers')}
+
+function bindClassFileUpload(kind){
+  const isPaper=kind==='paper';
+  const input=$(isPaper?'paperFileInput':'answersFileInput');
+  const msgEl=$(isPaper?'paperMsg':'answersMsg');
+  const acceptRe=isPaper?/\.pdf$/i:/\.xlsx$/i;
+  const mime=isPaper?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const typeLabel=isPaper?'PDF':'XLSX';
+  $(isPaper?'uploadPaperBtn':'uploadAnswersBtn').onclick=()=>input.click();
+  input.addEventListener('change',async()=>{
+    if(!input.files.length||!currentClass)return;
+    const file=[...input.files][0];
+    input.value='';
+    if(!acceptRe.test(file.name)){setMsg(msgEl,'Vui lòng chọn file '+typeLabel+'.','err');return}
+    try{
+      setMsg(msgEl,'Đang tải '+file.name+'...');
+      await api('/api/examination/classes/'+encodeURIComponent(currentClass.id)+'/'+kind,{
+        method:'POST',
+        headers:{'content-type':mime,'x-file-name':encodeURIComponent(file.name)},
+        body:file
+      });
+      await refreshStudents();
+      setMsg(msgEl,'Đã tải lên '+(isPaper?'đề thi.':'đáp án trắc nghiệm.'),'ok');
+    }catch(err){setMsg(msgEl,err.message,'err')}
+  });
+  $(isPaper?'deletePaperBtn':'deleteAnswersBtn').onclick=async()=>{
+    if(!currentClass)return;
+    if(!confirm(isPaper?'Xóa file đề thi của lớp này?':'Xóa file đáp án trắc nghiệm của lớp này?'))return;
+    try{
+      setMsg(msgEl,'Đang xóa...');
+      await api('/api/examination/classes/'+encodeURIComponent(currentClass.id)+'/'+kind,{method:'DELETE'});
+      await refreshStudents();
+      setMsg(msgEl,isPaper?'Đã xóa đề thi.':'Đã xóa đáp án trắc nghiệm.','ok');
+    }catch(err){setMsg(msgEl,err.message,'err')}
+  };
+}
+bindClassFileUpload('paper');
+bindClassFileUpload('answers');
+
+/* ---------- Prompt chấm bài của lớp (mở bằng cách bấm vào tên lớp) ---------- */
+function openPrompt(){
+  if(!currentClass)return;
+  $('promptModalTitle').textContent='Prompt chấm bài — '+currentClass.title;
+  $('promptModalMeta').textContent=currentClass.subject+' · Lớp '+currentClass.className;
+  $('promptInput').value=currentClass.prompt||'';
+  const st=$('promptSaveStatus');
+  st.textContent='';st.className='save-status';
+  $('promptModal').hidden=false;
+  document.body.style.overflow='hidden';
+  $('promptInput').focus();
+}
+
+function closePrompt(){
+  $('promptModal').hidden=true;
+  document.body.style.overflow='';
+}
+
+$('classTitle').onclick=openPrompt;
+$('closePromptBtn').onclick=closePrompt;
+$('promptModal').addEventListener('click',e=>{if(e.target===$('promptModal'))closePrompt()});
+$('savePromptBtn').onclick=async()=>{
+  if(!currentClass)return;
+  const btn=$('savePromptBtn');
+  btn.disabled=true;
+  const st=$('promptSaveStatus');
+  st.textContent='Đang lưu...';st.className='save-status';
+  try{
+    const d=await api('/api/examination/classes/'+encodeURIComponent(currentClass.id),{
+      method:'PUT',headers:{'content-type':'application/json'},
+      body:JSON.stringify({prompt:$('promptInput').value})
+    });
+    currentClass=d.class;
+    const now=new Date().toLocaleTimeString('vi-VN',{hour12:false});
+    st.textContent='Đã lưu lúc '+now+'.';st.className='save-status ok';
+  }catch(err){st.textContent=err.message;st.className='save-status err'}
+  btn.disabled=false;
+};
+
+/* ---------- Popup xem + chấm một bài ---------- */
+function updateModalMeta(){
+  const s=currentStudent;
+  if(!s)return;
+  const info=s.kind==='photos'?((s.photoCount||0)+' ảnh · '+fmtSize(s.size)):fmtSize(s.size);
+  $('modalMeta').textContent=(s.studentClass?('Lớp: '+s.studentClass+' · '):'')+(s.studentCode?('Mã sinh viên: '+s.studentCode+' · '):'')+(s.examCode?('Mã đề: '+s.examCode+' · '):'')+info+' · '+(s.score?('Đã chấm: '+s.score):'Chưa chấm')+(s.approved?' · ✓ Đã duyệt':'');
+}
+
+// Đề thi (1 file PDF của lớp) hiển thị cùng bài kiểm tra trong popup để
+// đối chiếu khi chấm. Chỉ có 1 đề nên không cần chọn.
+function renderExamView(){
+  const section=$('examViewSection');
+  if(!currentPaper){section.hidden=true;$('examViewFrame').src='about:blank';return}
+  section.hidden=false;
+  $('examViewFrame').src=currentPaper.fileUrl;
+  $('examViewOpen').href=currentPaper.fileUrl;
+}
+
+// Đáp án trắc nghiệm (file XLSX của lớp) hiển thị trong popup để AI
+// (extension Muse) tự đọc đáp án theo mã đề của bài này mà chấm.
+// Đọc file ngay trên trình duyệt bằng thư viện SheetJS (CDN), vẽ thành
+// bảng chữ — không cần biết trước bố cục file: AI tự tìm cột mã đề.
+// Cột đúng mã đề của bài được tô vàng cho dễ nhìn.
+let answersRowsCache=null; // mảng các hàng đã đọc từ XLSX, đọc 1 lần/lớp
+async function renderAnswersView(){
+  const section=$('answersViewSection');
+  const table=$('answersViewTable');
+  const msg=$('answersViewMsg');
+  if(!currentAnswers){section.hidden=true;table.innerHTML='';msg.textContent='';return}
+  section.hidden=false;
+  $('answersViewTitle').textContent='Đáp án trắc nghiệm'+(currentStudent&&currentStudent.examCode?(' — mã đề '+currentStudent.examCode):'');
+  $('answersViewDownload').href=currentAnswers.fileUrl+'?download=1';
+  if(answersRowsCache){renderAnswersTable(answersRowsCache);return}
+  try{
+    msg.textContent='Đang tải file đáp án...';
+    const ctrl=new AbortController();
+    const fetchTimer=setTimeout(()=>ctrl.abort(),20000);
+    let res;
+    try{res=await fetch(currentAnswers.fileUrl,{signal:ctrl.signal})}finally{clearTimeout(fetchTimer)}
+    if(!res.ok)throw new Error('Không tải được file đáp án.');
+    msg.textContent='Đang giải nén file đáp án...';
+    const buf=await res.arrayBuffer();
+    msg.textContent='Đang đọc bảng đáp án...';
+    const timeout=new Promise((_,rej)=>setTimeout(()=>rej(new Error('đọc file quá 20 giây')),20000));
+    const rows=await Promise.race([readXlsxRows(buf),timeout]);
+    answersRowsCache=rows;
+    renderAnswersTable(rows);
+    msg.textContent='';
+  }catch(err){msg.textContent='Không đọc được file đáp án ('+err.message+'). Bấm "Tải file đáp án (XLSX)" để xem file.'}
+}
+// Đọc file XLSX ngay trên trình duyệt, không cần thư viện ngoài hay CDN:
+// XLSX là file ZIP chứa XML (sharedStrings + sheet đầu tiên).
+// Đọc + giải nén song song: bắt đầu đọc TRƯỚC khi ghi. Ghi hết rồi mới
+// đọc sẽ kẹt (DecompressionStream chặn ghi khi chưa ai đọc đầu ra —
+// file thật lớn hơn file test nhiều nên cứ đứng ở "Đang đọc..." mãi).
+async function inflateRaw(data){
+  const ds=new DecompressionStream('deflate-raw');
+  const reader=ds.readable.getReader();
+  const pump=(async()=>{
+    const chunks=[];
+    for(;;){
+      const {done,value}=await reader.read();
+      if(done)break;
+      chunks.push(value);
+    }
+    const total=chunks.reduce((a,c)=>a+c.length,0);
+    const out=new Uint8Array(total);
+    let off=0;
+    for(const c of chunks){out.set(c,off);off+=c.length}
+    return out;
+  })();
+  const writer=ds.writable.getWriter();
+  await writer.write(data);
+  await writer.close();
+  return pump;
+}
+async function unzipXlsx(buf){
+  const bytes=new Uint8Array(buf);
+  const view=new DataView(buf);
+  // Tìm End of Central Directory (đi ngược từ cuối file, tối đa 64KB comment).
+  let eocd=-1;
+  for(let i=bytes.length-22;i>=Math.max(0,bytes.length-22-65557);i--){
+    if(view.getUint32(i,true)===0x06054b50){eocd=i;break}
+  }
+  if(eocd<0)throw new Error('không tìm thấy cấu trúc file ZIP');
+  const count=view.getUint16(eocd+10,true);
+  let off=view.getUint32(eocd+16,true);
+  const entries=new Map();
+  for(let n=0;n<count;n++){
+    if(view.getUint32(off,true)!==0x02014b50)break;
+    const method=view.getUint16(off+10,true);
+    const compSize=view.getUint32(off+20,true);
+    const nameLen=view.getUint16(off+28,true);
+    const extraLen=view.getUint16(off+30,true);
+    const commentLen=view.getUint16(off+32,true);
+    const localOff=view.getUint32(off+42,true);
+    const name=new TextDecoder().decode(bytes.subarray(off+46,off+46+nameLen));
+    const lNameLen=view.getUint16(localOff+26,true);
+    const lExtraLen=view.getUint16(localOff+28,true);
+    const dataOff=localOff+30+lNameLen+lExtraLen;
+    const comp=bytes.subarray(dataOff,dataOff+compSize);
+    let raw;
+    if(method===0)raw=comp.slice();
+    else if(method===8)raw=await inflateRaw(comp);
+    else throw new Error('không giải nén được (kiểu nén '+method+')');
+    entries.set(name,raw);
+    off+=46+nameLen+extraLen+commentLen;
+  }
+  return entries;
+}
+function colIndex(ref){
+  const m=/^([A-Z]+)\d+$/.exec(ref||'');
+  if(!m)return 0;
+  let n=0;
+  for(const ch of m[1])n=n*26+(ch.charCodeAt(0)-64);
+  return n-1;
+}
+async function readXlsxRows(buf){
+  if(typeof DecompressionStream==='undefined')throw new Error('trình duyệt không hỗ trợ giải nén');
+  const entries=await unzipXlsx(buf);
+  // Sheet đầu tiên: lấy từ workbook rels, không có thì mặc định sheet1.xml.
+  let sheetPath='xl/worksheets/sheet1.xml';
+  const rels=entries.get('xl/_rels/workbook.xml.rels');
+  if(rels){
+    const relDoc=new DOMParser().parseFromString(new TextDecoder().decode(rels),'text/xml');
+    for(const rel of relDoc.getElementsByTagName('Relationship')){
+      if(String(rel.getAttribute('Type')||'').endsWith('/worksheet')){
+        const target=String(rel.getAttribute('Target')||'').replace(/^\//,'');
+        if(target){sheetPath=target.startsWith('xl/')?target:'xl/'+target}
+        break;
+      }
+    }
+  }
+  const shared=entries.get('xl/sharedStrings.xml');
+  const strings=[];
+  if(shared){
+    const sDoc=new DOMParser().parseFromString(new TextDecoder().decode(shared),'text/xml');
+    for(const si of sDoc.getElementsByTagName('si')){
+      let text='';
+      for(const t of si.getElementsByTagName('t'))text+=t.textContent;
+      strings.push(text);
+    }
+  }
+  const sheet=entries.get(sheetPath);
+  if(!sheet)throw new Error('không tìm thấy sheet đầu tiên');
+  const doc=new DOMParser().parseFromString(new TextDecoder().decode(sheet),'text/xml');
+  const rows=[];
+  for(const rowEl of doc.getElementsByTagName('row')){
+    const cells=[];
+    for(const c of rowEl.getElementsByTagName('c')){
+      const j=colIndex(c.getAttribute('r'));
+      const t=c.getAttribute('t');
+      let v='';
+      if(t==='s'){
+        const idx=Number(c.getElementsByTagName('v')[0]?.textContent||0);
+        v=strings[idx]??'';
+      }else if(t==='inlineStr'){
+        const is=c.getElementsByTagName('is')[0];
+        if(is)for(const tt of is.getElementsByTagName('t'))v+=tt.textContent;
+      }else if(t==='b'){
+        v=c.getElementsByTagName('v')[0]?.textContent==='1'?'TRUE':'FALSE';
+      }else{
+        v=c.getElementsByTagName('v')[0]?.textContent??'';
+      }
+      while(cells.length<j)cells.push('');
+      cells[j]=v;
+    }
+    rows.push(cells);
+  }
+  return rows;
+}
+function renderAnswersTable(rows){
+  const table=$('answersViewTable');
+  const maxRows=200;
+  const shown=rows.filter(r=>r.some(c=>String(c).trim()!=='')).slice(0,maxRows);
+  if(!shown.length){table.innerHTML='<div class="empty" style="padding:12px">File đáp án trống.</div>';return}
+  // Tô vàng cột có ô tiêu đề trùng đúng mã đề của bài này (vd "101").
+  let hlCol=-1;
+  const code=currentStudent&&currentStudent.examCode?String(currentStudent.examCode).trim():'';
+  if(code)hlCol=shown[0].findIndex(c=>String(c).trim()===code);
+  const cell=(v,tag,j)=>`<${tag} class="${j===hlCol?'hl':''}">${esc(String(v??''))}</${tag}>`;
+  table.innerHTML='<table><thead><tr>'+shown[0].map((c,j)=>cell(c,'th',j)).join('')+'</tr></thead><tbody>'+
+    shown.slice(1).map(r=>'<tr>'+r.map((c,j)=>cell(c,'td',j)).join('')+'</tr>').join('')+'</tbody></table>'+
+    (rows.length>maxRows?`<div class="empty" style="padding:8px 12px">Chỉ hiện ${maxRows} hàng đầu — mở file XLSX để xem đủ.</div>`:'');
+}
+
+function renderGallery(){
+  const s=currentStudent;
+  if(!s)return;
+  const g=$('photoGallery');
+  const photos=s.photos||[];
+  if(!photos.length){g.innerHTML='<div class="empty">Chưa có ảnh nào.</div>';return}
+  g.innerHTML=photos.map((p,i)=>`<figure>
+    <img src="${esc(p.url)}" alt="Ảnh ${i+1} của ${esc(s.displayName)}" loading="lazy">
+    <figcaption><span>Ảnh ${i+1}</span><span><a href="${esc(p.url)}" target="_blank" rel="noopener">Mở ảnh</a> &nbsp;·&nbsp; <button type="button" class="del" data-photo-id="${esc(p.id)}">Xóa ảnh</button></span></figcaption>
+  </figure>`).join('');
+  g.querySelectorAll('.del').forEach(b=>{b.onclick=async()=>{
+    if(!confirm('Xóa ảnh này khỏi bài kiểm tra?'))return;
+    try{
+      setMsg($('photoMsg'),'Đang xóa ảnh...');
+      const d=await api('/api/examination/classes/'+encodeURIComponent(currentClass.id)+'/students/'+encodeURIComponent(currentStudent.id)+'/photos/'+encodeURIComponent(b.dataset.photoId),{method:'DELETE'});
+      const idx=students.findIndex(x=>x.id===currentStudent.id);
+      if(idx>=0)students[idx]=d.student;
+      currentStudent=d.student;
+      updateModalMeta();renderGallery();renderStudents();
+      setMsg($('photoMsg'),'Đã xóa ảnh.','ok');
+    }catch(err){setMsg($('photoMsg'),err.message,'err')}
+  }});
+}
+
+function autoGrowNote(){noteInput.style.height='auto';noteInput.style.height=noteInput.scrollHeight+'px'}
+function openStudent(studentId){
+  const s=students.find(x=>x.id===studentId);
+  if(!s)return;
+  currentStudent=s;
+  $('modalTitle').textContent=s.displayName;
+  updateModalMeta();
+  if(s.kind==='photos'){
+    $('pdfWrap').hidden=true;$('photoWrap').hidden=false;
+    renderGallery();
+  }else{
+    $('pdfWrap').hidden=false;$('photoWrap').hidden=true;
+    pdfFrame.title='Bài kiểm tra PDF của '+s.displayName;
+    pdfFrame.src=s.fileUrl;
+    $('openPdfNewTab').href=s.fileUrl;
+    $('downloadPdf').href=s.fileUrl+(s.fileUrl.includes('?')?'&':'?')+'download=1';
+  }
+  renderExamView();
+  renderAnswersView();
+  $('studentNameEditInput').value=s.name||'';
+  $('studentCodeEditInput').value=s.studentCode||'';
+  $('examCodeEditInput').value=s.examCode||'';
+  // Bài cũ chưa có lớp thì ô vẫn để trống (không tự điền mặc định sai);
+  // chỉ hiện tên lớp của lớp môn làm gợi ý mờ trong ô.
+  $('studentClassEditInput').value=s.studentClass||'';
+  $('studentClassEditInput').placeholder=currentClass.className||'';
+  scoreInput.value=s.score||'';
+  noteInput.value=s.note||'';
+  saveStatus.textContent='';saveStatus.className='save-status';
+  setMsg($('photoMsg'),'',null);
+  modal.hidden=false;
+  document.body.style.overflow='hidden';
+  history.replaceState(null,'',location.pathname+'?class='+encodeURIComponent(currentClass.id)+'&student='+encodeURIComponent(s.id));
+  scoreInput.focus();
+  autoGrowNote();
+}
+
+function closeStudent(){
+  modal.hidden=true;
+  pdfFrame.src='about:blank';
+  $('examViewFrame').src='about:blank';
+  $('answersViewTable').innerHTML='';
+  $('photoGallery').innerHTML='';
+  document.body.style.overflow='';
+  currentStudent=null;
+  if(currentClass)history.replaceState(null,'',location.pathname+'?class='+encodeURIComponent(currentClass.id));
+}
+
+$('closeModalBtn').onclick=closeStudent;
+noteInput.addEventListener('input',autoGrowNote);
+window.addEventListener('resize',()=>{if(!modal.hidden)autoGrowNote()});
+$('deleteStudentBtn').onclick=async()=>{
+  if(!currentClass||!currentStudent)return;
+  if(!confirm(`Xóa bài kiểm tra của "${currentStudent.displayName}"?\n\nToàn bộ ảnh, điểm và ghi chú của bài này sẽ bị xóa vĩnh viễn và không khôi phục được.`))return;
+  try{
+    await api('/api/examination/classes/'+encodeURIComponent(currentClass.id)+'/students/'+encodeURIComponent(currentStudent.id),{method:'DELETE'});
+    closeStudent();
+    await refreshStudents();
+    setMsg($('studentsMsg'),'Đã xóa bài kiểm tra.','ok');
+  }catch(err){saveStatus.textContent=err.message;saveStatus.className='save-status err'}
+};
+modal.addEventListener('click',e=>{if(e.target===modal)closeStudent()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('promptModal').hidden)closePrompt();else if(!modal.hidden)closeStudent()}});
+
+// Lưu form chấm bài. approve=false: nút "Lưu thay đổi". approve=true:
+// nút "Duyệt" — lưu y như vậy, đánh dấu đã duyệt rồi đóng popup luôn.
+// Duyệt cần có điểm. Lưu thường sau khi đã duyệt mà nội dung (điểm, ghi
+// chú, tên, mã, lớp, mã đề) thay đổi thì gỡ duyệt để khỏi duyệt nhầm điểm mới.
+async function saveStudentForm(approve){
+  if(!currentClass||!currentStudent)return;
+  const btn=$('saveScoreBtn'),apprBtn=$('approveBtn');
+  const score=scoreInput.value.trim();
+  if(approve&&!score){saveStatus.textContent='Chưa có điểm, không duyệt được.';saveStatus.className='save-status err';return}
+  const displayName=combineStudentName($('studentNameEditInput').value,$('studentCodeEditInput').value);
+  const examCode=$('examCodeEditInput').value.trim()||null;
+  const studentClass=$('studentClassEditInput').value.trim()||null;
+  const note=noteInput.value.trim();
+  const body={score:scoreInput.value,note:noteInput.value,displayName,examCode,studentClass};
+  let cleared=false;
+  if(approve){body.approved=true}
+  else if(currentStudent.approved){
+    const changed=score!==String(currentStudent.score||'').trim()
+      ||note!==String(currentStudent.note||'')
+      ||displayName!==currentStudent.displayName
+      ||examCode!==(currentStudent.examCode||null)
+      ||studentClass!==(currentStudent.studentClass||null);
+    if(changed){body.approved=false;cleared=true}
+  }
+  btn.disabled=true;apprBtn.disabled=true;
+  saveStatus.textContent='Đang lưu...';saveStatus.className='save-status';
+  try{
+    const d=await api('/api/examination/classes/'+encodeURIComponent(currentClass.id)+'/students/'+encodeURIComponent(currentStudent.id),{
+      method:'PUT',headers:{'content-type':'application/json'},
+      body:JSON.stringify(body)
+    });
+    const idx=students.findIndex(x=>x.id===currentStudent.id);
+    if(idx>=0)students[idx]=d.student;
+    currentStudent=d.student;
+    $('modalTitle').textContent=d.student.displayName;
+    updateModalMeta();
+    renderStudents();
+    renderAnswersView(); // mã đề đổi thì tô lại cột đáp án đúng mã đề mới
+    if(approve){closeStudent();return}
+    const now=new Date().toLocaleTimeString('vi-VN',{hour12:false});
+    saveStatus.textContent='Đã lưu lúc '+now+(cleared?'. Nội dung đã thay đổi nên đã gỡ duyệt, cần duyệt lại.':'.');
+    saveStatus.className='save-status ok';
+  }catch(err){saveStatus.textContent=err.message;saveStatus.className='save-status err'}
+  finally{btn.disabled=false;apprBtn.disabled=false}
+}
+
+$('scoreForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  await saveStudentForm(false);
+});
+$('approveBtn').onclick=async()=>{await saveStudentForm(true)};
+
+/* ---------- Xuất CSV + xóa lớp ---------- */
+$('exportCsvBtn').onclick=()=>{
+  if(!currentClass)return;
+  window.location.assign('/api/examination/classes/'+encodeURIComponent(currentClass.id)+'/export');
+};
+$('deleteClassBtn').onclick=async()=>{
+  if(!currentClass)return;
+  if(!confirm(`Xóa lớp "${currentClass.title}"?\n\nToàn bộ bài kiểm tra, ảnh, điểm và ghi chú trong lớp sẽ bị xóa vĩnh viễn và không khôi phục được.`))return;
+  try{
+    setMsg(classMsg,'Đang xóa lớp...');
+    await api('/api/examination/classes/'+encodeURIComponent(currentClass.id),{method:'DELETE'});
+    showHub();
+  }catch(err){setMsg(classMsg,err.message,'err')}
+};
+$('backToHubBtn').onclick=()=>showHub();
+
+/* ---------- Khởi động ---------- */
+(function init(){
+  const params=new URLSearchParams(location.search);
+  const classId=params.get('class'),studentId=params.get('student');
+  if(classId){openClass(classId,studentId||undefined)}
+  else{loadClasses()}
+})();
+</script>
+</body>
+</html>
