@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { assemble, createCPU, parseIntelHex, exportHex, disassemble, ProgramRunner, cyclesForElapsedMs, LCD, applySolvedVoltages, configFoscMode, cpuStateSnapshot, REGISTERS, FIELD_NAMES } from './public/pic16.js';
 import { defaultNetlist, resolvePeripherals, checkWiring, ledStates, buzzerStates, sevenSegStates, SEVEN_SEG_TERMS, applyButtonToCpu, applyPotToCpu, applyKeypadToCpu, KEYPAD_KEYS, PIC_PINS, netLevel, SIGNAL_COLORS } from './public/wiring.js';
-import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picLegOffsets, picAnchor, legsFor, legOffsets, canPlace, rotateComponent, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps } from './public/bench-model.js';
+import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picLegOffsets, picAnchor, legsFor, legOffsets, canPlace, rotateComponent, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps, labelRectAt, labelRect, compFootprint, overlapsLabel, checkLabelPlacement } from './public/bench-model.js';
 import { LABS, getLab, buildLabState } from './public/labs.js';
 import { buildSolverNets, solveLinear, solveCircuit, meterReadings, motorReadings, MOTOR_MAX_RPM, scopeVoltages, pushScopeSample, SCOPE_MAX_SAMPLES, formatVolts, formatAmps, formatCurrentDirection, LED_FORWARD_VOLTS, LED_SERIES_OHMS, PIC_OUTPUT_VOLTS, sevenSegReadings, sevenSegDigit, BUZZER_OHMS, BUZZER_ON_VOLTS, LED_MAX_VOLTS, serialWiringMap } from './public/circuit-solver.js';
 import { compileC, C_VERSION } from './public/c-compiler.js';
@@ -855,6 +855,178 @@ function rewire(netlist, a, b, a2, b2) {
       return src.includes("type: 'ledbar'") && src.includes('LED 1 thanh')
         && src.includes("comp.type === 'ledbar'") && src.includes('ledMats.set(comp.id, mat)')
         && src.includes("LB\\d+");
+    })(), '');
+}
+
+// (lbl-a) Nhãn dán: rect theo rot (w/h đổi nhau khi xoay 90°), id,
+// props mặc định, cleanNewProps kẹp giá trị.
+{
+  const rect = (anchor, rot, w, h) => labelRectAt(anchor, rot, w, h, 830);
+  check('(lbl-a) labelRect e10 4x2 rot 0: 2 hàng × 4 cột',
+    JSON.stringify(rect('e10', 0, 4, 2)) === JSON.stringify({ r0: 4, r1: 5, c0: 10, c1: 13 }), JSON.stringify(rect('e10', 0, 4, 2)));
+  check('(lbl-a) labelRect e10 4x2 rot 1: w/h đổi nhau, 4 hàng × 2 cột',
+    JSON.stringify(rect('e10', 1, 4, 2)) === JSON.stringify({ r0: 4, r1: 7, c0: 9, c1: 10 }), JSON.stringify(rect('e10', 1, 4, 2)));
+  check('(lbl-a) labelRect e10 4x2 rot 2: lật 180°',
+    JSON.stringify(rect('e10', 2, 4, 2)) === JSON.stringify({ r0: 3, r1: 4, c0: 7, c1: 10 }), JSON.stringify(rect('e10', 2, 4, 2)));
+  check('(lbl-a) labelRect e10 4x2 rot 3: 4 hàng × 2 cột, ngược hướng rot 1',
+    JSON.stringify(rect('e10', 3, 4, 2)) === JSON.stringify({ r0: 1, r1: 4, c0: 10, c1: 11 }), JSON.stringify(rect('e10', 3, 4, 2)));
+  check('(lbl-a) labelRect(comp) dùng props w/h + rot của nhãn',
+    JSON.stringify(labelRect({ type: 'label', anchor: 'e10', rot: 1, props: { w: 4, h: 2 } }, 830)) === JSON.stringify({ r0: 4, r1: 7, c0: 9, c1: 10 }), '');
+  check('(lbl-a) defaultProps label: Nhãn 4x1, nền vàng #FDE68A, chữ tối',
+    JSON.stringify(defaultProps('label')) === JSON.stringify({ text: 'Nhãn', w: 4, h: 1, bg: '#FDE68A', fg: '#1F2937' }), JSON.stringify(defaultProps('label')));
+  const st0 = defaultBenchState();
+  check('(lbl-a) nextComponentId label -> LBL0, thêm LBL0 rồi -> LBL1',
+    nextComponentId(st0, 'label') === 'LBL0'
+    && (() => { st0.components.push({ id: 'LBL0', type: 'label', anchor: 'a14', rot: 0, props: defaultProps('label') }); return nextComponentId(st0, 'label') === 'LBL1'; })(), '');
+  check('(lbl-a) compLabel LBL0 = "Nhãn dán 0"',
+    compLabel({ id: 'LBL0', type: 'label' }) === 'Nhãn dán 0', compLabel({ id: 'LBL0', type: 'label' }));
+  check('(lbl-a) cleanNewProps kẹp w/h + chữ + màu sai về mặc định',
+    (() => { const p = cleanNewProps('label', { text: '  ', w: 99, h: 0, bg: 'x', fg: '#fff' }); return p.w === 20 && p.h === 1 && p.text === 'Nhãn' && p.bg === '#FDE68A' && p.fg === '#1F2937'; })(),
+    JSON.stringify(cleanNewProps('label', { text: '  ', w: 99, h: 0, bg: 'x', fg: '#fff' })));
+}
+
+// (lbl-b) Chồng lấn: chặn khi giao footprint (chân LED, thân PIC, nhãn
+// khác), cho phép khi kề nhau không giao và khi vùng trống.
+{
+  const st = defaultBenchState(830);
+  st.components.push({ id: 'LED0', type: 'led', anchor: 'a10', rot: 0, props: { color: '#DC2626' } });
+  check('(lbl-b) nhãn a14 (vùng trống): cho đặt',
+    canPlace(st, 'label', 'a14', 0).ok === true, '');
+  check('(lbl-b) nhãn a12 (giao chân LED a10/a11): chặn, báo vùng có linh kiện',
+    (() => { const c = canPlace(st, 'label', 'a12', 0); return !c.ok && c.reason === 'Vùng này có linh kiện.'; })(), JSON.stringify(canPlace(st, 'label', 'a12', 0)));
+  check('(lbl-b) nhãn b12 (chạm biên footprint LED): chặn',
+    overlapsLabel(st, 'b12', 0, 4, 1) === true, '');
+  check('(lbl-b) nhãn c10 (kề LED, cách 1 hàng sau biên): cho đặt',
+    canPlace(st, 'label', 'c10', 0).ok === true, '');
+  check('(lbl-b) nhãn i30 (giao thân PIC): chặn',
+    canPlace(st, 'label', 'i30', 0).ok === false, '');
+  check('(lbl-b) nhãn j10 (hàng j dưới chip): cho đặt',
+    canPlace(st, 'label', 'j10', 0).ok === true, '');
+  check('(lbl-b) nhãn j61 (tràn cột 63): chặn, rơi ngoài board',
+    (() => { const c = canPlace(st, 'label', 'j61', 0); return !c.ok && c.reason === 'Nhãn rơi ra ngoài board.'; })(), '');
+  check('(lbl-b) compFootprint PIC mở rộng 1 ô: hàng 0..8, cột 21..42',
+    JSON.stringify(compFootprint(st.components.find((c) => c.type === 'pic'), 830)) === JSON.stringify({ r0: 0, r1: 8, c0: 21, c1: 42 }), '');
+  // 2 nhãn ở hàng j (dưới chip, trống cả hàng): kề nhau được, giao nhau thì chặn.
+  st.components.push({ id: 'LBL0', type: 'label', anchor: 'j10', rot: 0, props: defaultProps('label') });
+  check('(lbl-b) nhãn thứ 2 ở j14 (kề LBL0, không giao): cho đặt',
+    canPlace(st, 'label', 'j14', 0).ok === true, '');
+  check('(lbl-b) nhãn thứ 2 ở j13 (giao LBL0 1 cột): chặn',
+    overlapsLabel(st, 'j13', 0, 4, 1, 'LBL1') === true, '');
+}
+
+// (lbl-c) Đổi cỡ/xoay nhãn: vượt sang linh kiện thì bị chặn, còn chỗ thì được.
+{
+  const st = defaultBenchState(830);
+  st.components.push({ id: 'LED0', type: 'led', anchor: 'a10', rot: 0, props: { color: '#DC2626' } });
+  st.components.push({ id: 'LBL0', type: 'label', anchor: 'a14', rot: 0, props: { text: 'Mở đèn', w: 4, h: 1, bg: '#FDE68A', fg: '#1F2937' } });
+  check('(lbl-c) nới rộng nhãn a14 lên 6 cột (14..19): còn chỗ, được',
+    checkLabelPlacement(st, 'a14', 0, 6, 1, 'LBL0').ok === true, '');
+  check('(lbl-c) nới rộng nhãn a14 lên 7 cột (14..20, kề biên PIC, không giao): được',
+    checkLabelPlacement(st, 'a14', 0, 7, 1, 'LBL0').ok === true, '');
+  check('(lbl-c) nới rộng nhãn a14 lên 8 cột (14..21, chạm biên PIC): chặn',
+    checkLabelPlacement(st, 'a14', 0, 8, 1, 'LBL0').ok === false, '');
+  check('(lbl-c) tăng cao nhãn a14 lên 2 hàng (vùng trống): được',
+    checkLabelPlacement(st, 'a14', 0, 4, 2, 'LBL0').ok === true, '');
+  // Xoay: rot 1 đứng dọc (4 hàng × 1 cột) còn chỗ; xoay tiếp sang
+  // rot 2 thì rect lật về phía LED -> chặn, rot giữ nguyên.
+  const r1 = rotateComponent(st, 'LBL0');
+  const lbl = st.components.find((c) => c.id === 'LBL0');
+  check('(lbl-c) xoay nhãn a14 sang rot 1 (dọc, cột 14): được',
+    r1.ok === true && lbl.rot === 1, JSON.stringify(r1));
+  const r2 = rotateComponent(st, 'LBL0');
+  check('(lbl-c) xoay tiếp sang rot 2 (lật về phía LED): chặn, rot giữ 1',
+    r2.ok === false && lbl.rot === 1, JSON.stringify(r2));
+}
+
+// (lbl-d) Nhãn không vào netlist/solver, không ảnh hưởng mạch; load giữ nhãn.
+{
+  const st = defaultBenchState(830);
+  st.components.push({ id: 'LB0', type: 'ledbar', anchor: 'c10', rot: 0, props: { color: '#DC2626' } });
+  st.components.push({ id: 'LBL0', type: 'label', anchor: 'a14', rot: 0, props: { text: 'Mở đèn', w: 4, h: 1, bg: '#FDE68A', fg: '#1F2937' } });
+  st.wires.push({ id: 'T-N1', a: 'c10', b: 'T+10', color: '#DC2626' });
+  st.wires.push({ id: 'T-N2', a: 'c13', b: 'T-13', color: '#0F172A' });
+  const nl = benchToNetlist(st);
+  check('(lbl-d) netlist không chứa nhãn (không chân, không nối điện)',
+    !nl.components.some((c) => c.kind === 'label' || c.id === 'LBL0'), JSON.stringify(nl.components.map((c) => c.id)));
+  const states = ledStates(solveCircuit(st, createCPU()), st);
+  check('(lbl-d) thêm nhãn vào bàn: LB0 vẫn sáng như khi chưa có nhãn',
+    states.find((s) => s.id === 'LB0').on === true, JSON.stringify(states));
+  check('(lbl-d) checkWiring không báo gì về nhãn',
+    !checkWiring(nl).some((w) => JSON.stringify(w).includes('LBL0')), '');
+  const s = sanitizeState({ size: 830, components: [{ id: 'LBL0', type: 'label', anchor: 'a14', rot: 0, props: { text: 'Mở đèn', w: 6, h: 2, bg: '#FFFFFF', fg: '#DC2626' } }], wires: [] });
+  check('(lbl-d) sanitizeState giữ nhãn + props chữ/cỡ/màu',
+    s.components.some((c) => c.id === 'LBL0' && c.type === 'label' && c.props.text === 'Mở đèn' && c.props.w === 6 && c.props.h === 2 && c.props.bg === '#FFFFFF'), JSON.stringify(s.components));
+  // Nhãn đã lưu mà chồng lấn (vd linh kiện cắm sau đè lên vùng nhãn):
+  // load vẫn giữ, không tự xóa.
+  const s2 = sanitizeState({ size: 830, components: [
+    { id: 'LED0', type: 'led', anchor: 'a10', rot: 0, props: { color: '#DC2626' } },
+    { id: 'LBL0', type: 'label', anchor: 'a12', rot: 0, props: defaultProps('label') },
+  ], wires: [] });
+  check('(lbl-d) nhãn chồng lấn khi load vẫn giữ nguyên, không tự xóa',
+    s2.components.some((c) => c.id === 'LBL0'), JSON.stringify(s2.components.map((c) => c.id)));
+  // Nhãn tràn board khi load thì bỏ (không đoán bừa vị trí).
+  const s3 = sanitizeState({ size: 830, components: [{ id: 'LBL0', type: 'label', anchor: 'j61', rot: 0, props: defaultProps('label') }], wires: [] });
+  check('(lbl-d) nhãn tràn board khi load thì bỏ',
+    !s3.components.some((c) => c.id === 'LBL0'), '');
+  // Đổi size giữ nhãn còn vừa, bỏ nhãn không vừa.
+  const stP = defaultBenchState(830);
+  stP.components.push({ id: 'LBL0', type: 'label', anchor: 'a14', rot: 0, props: defaultProps('label') });
+  stP.components.push({ id: 'LBL1', type: 'label', anchor: 'j60', rot: 0, props: defaultProps('label') });
+  const pr = pruneStateForSize(stP, 400);
+  check('(lbl-d) prune sang board 400: giữ nhãn vừa, bỏ nhãn tràn (cột > 30)',
+    pr.state.components.some((c) => c.id === 'LBL0') && !pr.state.components.some((c) => c.id === 'LBL1'), JSON.stringify(pr.state.components.map((c) => c.id)));
+}
+
+// (lbl-e) bench.js: palette + mesh + inspector + highlight có nhãn (soát
+// mã nguồn, vì Node không chạy được Three.js/DOM của bench.js).
+{
+  check('(lbl-e) bench.js: palette + mesh + inspector + highlight có nhãn',
+    (() => {
+      const src = readFileSync(new URL('./public/bench.js', import.meta.url), 'utf8');
+      return src.includes("type: 'label'") && src.includes('Nhãn dán')
+        && src.includes("comp.type === 'label'") && src.includes('drawLabelTexture')
+        && src.includes('labelTexs') && src.includes('checkLabelPlacement')
+        && src.includes('inspLabelText') && src.includes('inspLabelW') && src.includes('inspLabelH')
+        && src.includes('inspLabelBg') && src.includes('inspLabelFg')
+        && src.includes('footprintBox');
+    })(), '');
+  check('(lbl-e) bench-model.js: có labelRect/compFootprint/overlapsLabel + lý do chặn',
+    (() => {
+      const src = readFileSync(new URL('./public/bench-model.js', import.meta.url), 'utf8');
+      return src.includes('export function labelRectAt') && src.includes('export function compFootprint')
+        && src.includes('export function overlapsLabel') && src.includes('export function checkLabelPlacement')
+        && src.includes('Vùng này có linh kiện.');
+    })(), '');
+  // (lbl-e2) drawLabelTexture chạy thật với ctx giả: chữ ngắn vừa 1 dòng,
+  // chữ dài tự ngắt dòng + co font, canvas đúng tỉ lệ tấm (24px/mm).
+  check('(lbl-e2) drawLabelTexture: chữ ngắn 1 dòng, chữ dài ngắt dòng, canvas 244x61 cho nhãn 4x1',
+    (() => {
+      const src = readFileSync(new URL('./public/bench.js', import.meta.url), 'utf8');
+      const start = src.indexOf('function drawLabelTexture(t, props, wmm, dmm) {');
+      const end = src.indexOf('function drawMeterTexture(', start);
+      if (start < 0 || end < 0) return false;
+      const fnSrc = src.slice(start, end);
+      const body = fnSrc.slice(fnSrc.indexOf('{') + 1, fnSrc.lastIndexOf('\n  }'));
+      const mkCtx = () => {
+        const calls = [];
+        return { calls, _size: 10,
+          set font(v) { const m = String(v).match(/(\d+)px/); this._size = m ? Number(m[1]) : 10; },
+          measureText(s) { return { width: String(s).length * this._size * 0.6 }; },
+          fillRect() {}, fillText(text, x, y) { calls.push(String(text)); },
+          set fillStyle(_v) {}, set textAlign(_v) {}, set textBaseline(_v) {}, };
+      };
+      const draw = new Function('t', 'props', 'wmm', 'dmm', body);
+      const ctx1 = mkCtx();
+      const t1 = { canvas: {}, ctx: ctx1, tex: {} };
+      draw(t1, { text: 'Mở đèn', bg: '#FDE68A', fg: '#1F2937' }, 10.16, 2.54);
+      if (t1.canvas.width !== 244 || t1.canvas.height !== 61) return false;
+      if (t1.tex.needsUpdate !== true) return false;
+      if (ctx1.calls.length !== 1 || ctx1.calls[0] !== 'Mở đèn') return false;
+      const ctx2 = mkCtx();
+      const t2 = { canvas: {}, ctx: ctx2, tex: {} };
+      draw(t2, { text: 'Không nối dây vào đây', bg: '#FFFFFF', fg: '#DC2626' }, 10.16, 2.54);
+      // Chữ dài trên nhãn 1 hàng: phải ngắt thành nhiều dòng, không lỗi.
+      return ctx2.calls.length >= 2 && ctx2.calls.join(' ').replace(/\s+/g, ' ').trim() === 'Không nối dây vào đây' && t2.tex.needsUpdate === true;
     })(), '');
 }
 
@@ -8406,7 +8578,7 @@ function runLab2Code(state, targetCycles = 200000) {
   check('(lp-r) bench.js: KHÔNG còn pill đếm ngược (gọn theo lệnh Điệp 01/12 — không showHoldHint/benchHoldHint/holdInterval, chỉ giữ 0,5s + khung sáng + status)',
     !benchSrc2.includes('showHoldHint') && !benchSrc2.includes('benchHoldHint') && !benchSrc2.includes('holdHint')
     && !benchSrc2.includes('holdInterval') && !benchSrc2.includes('holdStart')
-    && benchSrc2.includes('HOLD_TO_MOVE_MS = 500') && benchSrc2.includes("showHighlight(c.anchor, c.type, c.rot || 0, true)"), '');
+    && benchSrc2.includes('HOLD_TO_MOVE_MS = 500') && benchSrc2.includes("showHighlight(c.anchor, c.type, c.rot || 0, true, c.props)"), '');
   check('(lp-r) bench.js: thả lệch vẫn đậu lỗ hợp lệ gần nhất (lastValidPos + resolveMoveDrop ở pointerup move/move-psu)',
     benchSrc2.includes('lastValidPos') && benchSrc2.includes('resolveMoveDrop({ moved: d.moved')
     && benchSrc2.includes('Giữ chưa đủ 0,5 giây') && benchSrc2.includes('triedMove'), '');

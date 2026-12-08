@@ -529,6 +529,15 @@ export function occupancy(state, ignoreId = null) {
 export function canPlace(state, type, anchor, rot = 0, ignoreId = null) {
   const size = state.size ?? DEFAULT_SIZE;
   if (type === 'psu' || type === 'oscilloscope' || type === 'serial' || type === 'multimeter') return { ok: true, legs: [] }; // nguồn / hiện sóng / màn hình Serial / đồng hồ đo đặt trên mặt bàn, không cần lỗ
+  if (type === 'label') {
+    // Nhãn dán không chân: chỉ kiểm tra vùng chữ nhật vừa board và
+    // không đè lên linh kiện khác (xem checkLabelPlacement). Kích thước
+    // lấy từ nhãn đang dời/xoay (ignoreId), nhãn mới dùng mặc định.
+    const existing = ignoreId ? state.components.find((c) => c.id === ignoreId && c.type === 'label') : null;
+    const w = existing ? (existing.props?.w ?? 4) : 4;
+    const h = existing ? (existing.props?.h ?? 1) : 1;
+    return checkLabelPlacement(state, anchor, rot, w, h, ignoreId);
+  }
   const legs = legsFor({ type, anchor, rot }, size);
   if (!legs.length) return { ok: false, reason: 'Không đặt được linh kiện này lên lỗ.' };
   for (const leg of legs) {
@@ -579,6 +588,74 @@ export function canPlace(state, type, anchor, rot = 0, ignoreId = null) {
     }
   }
   return { ok: true, legs };
+}
+
+// ---------------------------------------------------------------------------
+// Nhãn dán: hình chữ nhật trên board + kiểm tra chồng lấn.
+// ---------------------------------------------------------------------------
+// Hình chữ nhật (hàng/cột nội bộ, bao cả 2 đầu) của 1 nhãn đặt tại
+// anchor với rot/w/h cho trước. Góc neo là góc gốc local (0,0): xoay
+// rot 1/3 thì w/h đổi vai trong hình bao (tính bằng rotateOffset trên
+// góc đối diện (w-1, h-1) rồi lấy min/max).
+export function labelRectAt(anchor, rot = 0, w = 4, h = 1, size = DEFAULT_SIZE) {
+  const a = typeof anchor === 'string' ? parseHole(anchor, size) : anchor;
+  if (!a) return null;
+  const cw = Math.max(1, Math.round(w)), ch = Math.max(1, Math.round(h));
+  const o = rotateOffset(cw - 1, ch - 1, rot);
+  return {
+    r0: a.r + Math.min(0, o.dr), r1: a.r + Math.max(0, o.dr),
+    c0: a.c + Math.min(0, o.dc), c1: a.c + Math.max(0, o.dc),
+  };
+}
+export function labelRect(comp, size = DEFAULT_SIZE) {
+  const p = comp.props || {};
+  return labelRectAt(comp.anchor, comp.rot || 0, p.w ?? 4, p.h ?? 1, size);
+}
+// Hình bao của 1 linh kiện bất kỳ (để nhãn không đè lên): từ min/max
+// hàng/cột của chân (đã xoay), mở rộng thêm 1 ô biên để thân linh kiện
+// không bị nhãn chạm mép. Nhãn khác dùng đúng rect của nó (không mở
+// rộng — 2 nhãn kề nhau vẫn được). Linh kiện ngoài bàn (không anchor)
+// hoặc không có chân thì trả null (không chặn nhãn).
+export function compFootprint(comp, size = DEFAULT_SIZE) {
+  if (!comp) return null;
+  if (comp.type === 'label') return labelRect(comp, size);
+  if (!comp.anchor) return null;
+  const legs = legsFor(comp, size);
+  const rs = [], cs = [];
+  for (const l of legs) {
+    const p = l.hole ? parseHole(l.hole, size) : null;
+    if (p) { rs.push(p.r); cs.push(p.c); }
+  }
+  if (!rs.length) return null;
+  return { r0: Math.min(...rs) - 1, r1: Math.max(...rs) + 1, c0: Math.min(...cs) - 1, c1: Math.max(...cs) + 1 };
+}
+// Vùng nhãn có giao với hình bao của linh kiện nào khác không?
+// (ignoreId: nhãn đang dời/xoay/đổi cỡ — không tự chặn chính mình.)
+export function overlapsLabel(state, anchor, rot = 0, w = 4, h = 1, ignoreId = null) {
+  const size = state.size ?? DEFAULT_SIZE;
+  const rect = labelRectAt(anchor, rot, w, h, size);
+  if (!rect) return false;
+  for (const comp of state.components) {
+    if (comp.id === ignoreId) continue;
+    const fp = compFootprint(comp, size);
+    if (!fp) continue;
+    if (rect.r0 <= fp.r1 && rect.r1 >= fp.r0 && rect.c0 <= fp.c1 && rect.c1 >= fp.c0) return true;
+  }
+  return false;
+}
+// Kiểm tra đặt nhãn: vừa board + không đè linh kiện. Dùng chung cho
+// canPlace (thả/dời/xoay nhãn) và Inspector (đổi dài/rộng).
+export function checkLabelPlacement(state, anchor, rot = 0, w = 4, h = 1, ignoreId = null) {
+  const size = state.size ?? DEFAULT_SIZE;
+  const rect = labelRectAt(anchor, rot, w, h, size);
+  const rows = rowsOf(size), cols = colsOf(size);
+  if (!rect || rect.r0 < 0 || rect.r1 >= rows || rect.c0 < 1 || rect.c1 > cols) {
+    return { ok: false, reason: 'Nhãn rơi ra ngoài board.' };
+  }
+  if (overlapsLabel(state, anchor, rot, w, h, ignoreId)) {
+    return { ok: false, reason: 'Vùng này có linh kiện.' };
+  }
+  return { ok: true, rect };
 }
 
 // Xoay linh kiện tại chỗ 90° (rot = (rot+1) % 4). Chỉ linh kiện cắm trên
@@ -1081,7 +1158,7 @@ export function meterPostPos(state, id) {
 // này hardcode ở đây, không lấy từ bảng chân nữa).
 export const METER_LEG_DC_OLD = { P: 0, N: 4 };
 
-const KIND_LABEL = { led: 'LED', ledbar: 'LED 1 thanh', button: 'Nút', pot: 'Chiết áp', lcd: 'LCD', buzzer: 'Còi', multimeter: 'Đồng hồ đo', oscilloscope: 'Đồng hồ hiện sóng', capacitor: 'Tụ gốm', crystal: 'Thạch anh', sevenseg: 'LED 7 thanh', keypad: 'Bàn phím 4x4', motor: 'Động cơ DC', serial: 'Màn hình Serial' };
+const KIND_LABEL = { led: 'LED', ledbar: 'LED 1 thanh', button: 'Nút', pot: 'Chiết áp', lcd: 'LCD', buzzer: 'Còi', multimeter: 'Đồng hồ đo', oscilloscope: 'Đồng hồ hiện sóng', capacitor: 'Tụ gốm', crystal: 'Thạch anh', sevenseg: 'LED 7 thanh', keypad: 'Bàn phím 4x4', motor: 'Động cơ DC', serial: 'Màn hình Serial', label: 'Nhãn dán' };
 export function compLabel(comp) {
   const n = comp.id.replace(/^[A-Z]+/, '');
   if (comp.type === 'pic') return 'PIC16F877A';
@@ -1102,8 +1179,9 @@ export function benchToNetlist(state, pressedIds = [], pressedKeypad = null) {
     // mạch với DC); xung nhịp lấy từ crystalFreq(state), không qua netlist.
     // Động cơ DC cũng không đưa vào netlist (tải trở trong solver, không
     // phải ngoại vi CPU). Màn hình Serial cũng vậy (giao tiếp qua CPU
-    // onTx/receiveChar, không qua netlist).
-    if (comp.type === 'pic' || comp.type === 'psu' || comp.type === 'resistor' || comp.type === 'multimeter' || comp.type === 'oscilloscope' || comp.type === 'capacitor' || comp.type === 'crystal' || comp.type === 'motor' || comp.type === 'serial') continue;
+    // onTx/receiveChar, không qua netlist). Nhãn dán cũng vậy: không chân,
+    // không nối điện, chỉ để ghi chú.
+    if (comp.type === 'pic' || comp.type === 'psu' || comp.type === 'resistor' || comp.type === 'multimeter' || comp.type === 'oscilloscope' || comp.type === 'capacitor' || comp.type === 'crystal' || comp.type === 'motor' || comp.type === 'serial' || comp.type === 'label') continue;
     const c = {
       id: comp.id, kind: comp.type, label: compLabel(comp),
       x: 0, y: 0, fixed: !!comp.fixed,
@@ -1151,7 +1229,7 @@ export function benchToNetlist(state, pressedIds = [], pressedKeypad = null) {
 // ---------------------------------------------------------------------------
 // Id linh kiện mới (khớp mẫu wiring.js: LED0, BTN0, POT0, LCD0, BUZ0, R0).
 // ---------------------------------------------------------------------------
-const ID_PREFIX = { led: 'LED', ledbar: 'LB', resistor: 'R', button: 'BTN', pot: 'POT', lcd: 'LCD', buzzer: 'BUZ', psu: 'PSU', multimeter: 'MM', oscilloscope: 'OSC', capacitor: 'C', crystal: 'X', sevenseg: 'SEG', keypad: 'KP', motor: 'M', serial: 'SER' };
+const ID_PREFIX = { led: 'LED', ledbar: 'LB', resistor: 'R', button: 'BTN', pot: 'POT', lcd: 'LCD', buzzer: 'BUZ', psu: 'PSU', multimeter: 'MM', oscilloscope: 'OSC', capacitor: 'C', crystal: 'X', sevenseg: 'SEG', keypad: 'KP', motor: 'M', serial: 'SER', label: 'LBL' };
 export function nextComponentId(state, type) {
   const pre = ID_PREFIX[type] || 'C';
   let n = -1;
@@ -1172,6 +1250,7 @@ export function defaultProps(type) {
   if (type === 'crystal') return { freq: 4000000 }; // Hz
   if (type === 'sevenseg') return { common: 'cathode' }; // 'cathode' | 'anode'
   if (type === 'motor') return { value: 100 }; // Ω (điện trở cuộn dây động cơ DC)
+  if (type === 'label') return { text: 'Nhãn', w: 4, h: 1, bg: '#FDE68A', fg: '#1F2937' }; // chữ, rộng (cột), cao (hàng), màu nền, màu chữ
   return {};
 }
 
@@ -1286,6 +1365,15 @@ export function cleanNewProps(type, props) {
   } else if (type === 'motor') {
     const v = Number(p.value);
     p.value = Number.isFinite(v) && v > 0 ? v : 100;
+  } else if (type === 'label') {
+    // Nhãn dán: rộng 1..20 cột, cao 1..10 hàng, chữ tối đa 60 ký tự,
+    // màu nền/chữ phải là mã hex 6 số, sai thì về mặc định.
+    const w = Math.round(Number(p.w)), h = Math.round(Number(p.h));
+    p.w = Number.isFinite(w) ? Math.max(1, Math.min(20, w)) : 4;
+    p.h = Number.isFinite(h) ? Math.max(1, Math.min(10, h)) : 1;
+    p.text = typeof p.text === 'string' && p.text.trim() ? p.text.slice(0, 60) : 'Nhãn';
+    p.bg = typeof p.bg === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.bg) ? p.bg : '#FDE68A';
+    p.fg = typeof p.fg === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.fg) ? p.fg : '#1F2937';
   }
   return p;
 }
@@ -1454,6 +1542,17 @@ export function sanitizeState(raw) {
       }
       continue;
     }
+    if (c.type === 'label') {
+      // Nhãn dán: không chân, không vào netlist. Giữ nguyên kể cả khi
+      // chồng lấn với linh kiện khác (do đổi size board) — không tự xóa;
+      // chỉ bỏ khi neo không parse được hoặc rect rơi ra ngoài board.
+      const anchor = migrate(c.anchor);
+      if (!parseHole(anchor, size)) continue;
+      const rect = labelRectAt(anchor, (c.rot || 0) % 4, c.props?.w ?? 4, c.props?.h ?? 1, size);
+      if (!rect || rect.r0 < 0 || rect.r1 >= rowsOf(size) || rect.c0 < 1 || rect.c1 > colsOf(size)) continue;
+      components.push({ id: c.id, type: 'label', anchor, rot: (c.rot || 0) % 4, props: cleanNewProps('label', c.props ? { ...c.props } : {}) });
+      continue;
+    }
     let type = c.type;
     let props = c.props ? { ...c.props } : {};
     const anchor = migrate(c.anchor);
@@ -1593,6 +1692,14 @@ export function pruneStateForSize(state, newSize) {
     }
     let type = comp.type;
     let props = comp.props ? { ...comp.props } : {};
+    if (type === 'label') {
+      // Nhãn dán: giữ nguyên kể cả khi chồng lấn (do đổi size board) —
+      // không tự xóa; chỉ bỏ khi rect rơi ra ngoài size mới.
+      const rect = labelRect(comp, size);
+      if (!rect || rect.r0 < 0 || rect.r1 >= rowsOf(size) || rect.c0 < 1 || rect.c1 > colsOf(size)) { removed.components.push(comp.id); continue; }
+      keptComponents.push({ id: comp.id, type: 'label', anchor: comp.anchor, rot: comp.rot || 0, props: cleanNewProps('label', props) });
+      continue;
+    }
     if (!LEG_LAYOUTS[type] || !parseHole(comp.anchor, size)) { removed.components.push(comp.id); continue; }
     const chk = canPlace(probe, type, comp.anchor, comp.rot || 0);
     if (!chk.ok) { removed.components.push(comp.id); continue; }

@@ -14,13 +14,14 @@ import {
   pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop,
   normalizeSize, holeCount, sizeLabel, sameSize,
   PIC_PIN_IDS_LEFT, PIC_PIN_IDS_RIGHT,
+  rotateOffset, checkLabelPlacement,
   psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ,
   parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ,
   parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ,
   parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ,
   clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf,
   stripKey, buildBenchNets,
-} from './bench-model.js?v=20261208lb';
+} from './bench-model.js?v=20261208lbl';
 import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261208lb';
 import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261208lb';
 import { LABS, getLab, buildLabState } from './labs.js?v=20261125cp';
@@ -54,6 +55,9 @@ const LED_COLORS = [
   { name: 'Xanh dương', value: '#2563EB' },
   { name: 'Trắng', value: '#F8FAFC' },
 ];
+// Màu preset cho nhãn dán: nền giấy note + chữ tối (mặc định vàng).
+const LABEL_BG_COLORS = ['#FDE68A', '#FFFFFF', '#DBEAFE', '#DCFCE7', '#FCE7F3', '#FECACA', '#E0E7FF', '#FEF3C7'];
+const LABEL_FG_COLORS = ['#1F2937', '#FFFFFF', '#DC2626', '#1E3A5F', '#065F46', '#7C2D12'];
 const BAND_COLORS = ['#0F172A', '#92400E', '#DC2626', '#EA580C', '#D97706', '#059669', '#2563EB', '#7C3AED', '#64748B', '#F8FAFC'];
 
 function main() {
@@ -95,6 +99,7 @@ function main() {
   const ledMats = new Map();      // compId -> material phát sáng LED
   const segMats = new Map();      // compId -> {a,b,c,d,e,f,g,dp: material phát sáng từng đoạn LED 7 thanh}
   const lcdTexs = new Map();      // compId -> {canvas, ctx, tex, last}
+  const labelTexs = new Map();    // compId -> {canvas, ctx, tex} (nhãn dán)
   const meterTexs = new Map();    // compId -> {canvas, ctx, tex, last, kind}
   const scopeTexs = new Map();    // compId -> {canvas, ctx, tex, last}
   const serialTexs = new Map();   // compId -> {canvas, ctx, tex, last}
@@ -322,6 +327,7 @@ function main() {
     { type: 'crystal', name: 'Thạch anh', hint: 'Kéo vào lỗ breadboard — nối 2 chân OSC1/OSC2 của PIC', svg: '<svg viewBox="0 0 76 30"><rect x="14" y="7" width="48" height="16" rx="8" fill="#CBD5E1" stroke="#64748B" stroke-width="1.5"/><line x1="24" y1="15" x2="52" y2="15" stroke="#64748B" stroke-width="1.5"/><line x1="30" y1="23" x2="30" y2="30" stroke="#94A3B8" stroke-width="3"/><line x1="46" y1="23" x2="46" y2="30" stroke="#94A3B8" stroke-width="3"/></svg>' },
     { type: 'sevenseg', name: 'LED 7 thanh', hint: 'Kéo vào lỗ breadboard — nối các đoạn tới chân PORT, chân chung về VCC/GND', svg: '<svg viewBox="0 0 48 64"><rect x="6" y="6" width="36" height="52" rx="4" fill="#1F2937" stroke="#0F172A" stroke-width="2"/><g stroke="#EF4444" stroke-width="3" stroke-linecap="round"><line x1="14" y1="14" x2="34" y2="14"/><line x1="14" y1="32" x2="34" y2="32"/><line x1="14" y1="50" x2="34" y2="50"/><line x1="14" y1="18" x2="14" y2="28"/><line x1="34" y1="18" x2="34" y2="28"/><line x1="14" y1="36" x2="14" y2="46"/><line x1="34" y1="36" x2="34" y2="46"/></g><circle cx="40" cy="50" r="2" fill="#EF4444"/></svg>' },
     { type: 'ledbar', name: 'LED 1 thanh', hint: 'Kéo vào lỗ breadboard — 1 đoạn thẳng, xếp 7 thanh thành số 7 đoạn', svg: '<svg viewBox="0 0 76 30"><rect x="2" y="3" width="72" height="24" rx="4" fill="#1F2937" stroke="#0F172A" stroke-width="1.5"/><rect x="14" y="10" width="48" height="10" rx="2" fill="#EF4444"/><line x1="14" y1="20" x2="14" y2="29" stroke="#94A3B8" stroke-width="3"/><line x1="62" y1="20" x2="62" y2="29" stroke="#94A3B8" stroke-width="3"/></svg>' },
+    { type: 'label', name: 'Nhãn dán', hint: 'Kéo vào vùng trống trên board — ghi chú (vd nút này mở đèn), không nối điện, không đè lên linh kiện', svg: '<svg viewBox="0 0 76 30"><rect x="2" y="3" width="72" height="24" rx="4" fill="#FDE68A" stroke="#D97706" stroke-width="1.5"/><line x1="10" y1="12" x2="66" y2="12" stroke="#1F2937" stroke-width="2.5" stroke-linecap="round"/><line x1="10" y1="20" x2="48" y2="20" stroke="#1F2937" stroke-width="2.5" stroke-linecap="round"/></svg>' },
     { type: 'keypad', name: 'Bàn phím 4x4', hint: 'Kéo vào lỗ breadboard — nối 4 hàng R0–R3 tới chân PORT (lái xuống 0 để quét), 4 cột C0–C3 tới chân PORT (đọc, pull-up)', svg: '<svg viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="4" fill="#1F2937" stroke="#0F172A" stroke-width="2"/><g fill="#334155" stroke="#64748B" stroke-width="1"><rect x="6" y="6" width="10" height="10" rx="2"/><rect x="20" y="6" width="10" height="10" rx="2"/><rect x="34" y="6" width="10" height="10" rx="2"/><rect x="48" y="6" width="10" height="10" rx="2"/><rect x="6" y="20" width="10" height="10" rx="2"/><rect x="20" y="20" width="10" height="10" rx="2"/><rect x="34" y="20" width="10" height="10" rx="2"/><rect x="48" y="20" width="10" height="10" rx="2"/><rect x="6" y="34" width="10" height="10" rx="2"/><rect x="20" y="34" width="10" height="10" rx="2"/><rect x="34" y="34" width="10" height="10" rx="2"/><rect x="48" y="34" width="10" height="10" rx="2"/><rect x="6" y="48" width="10" height="10" rx="2"/><rect x="20" y="48" width="10" height="10" rx="2"/><rect x="34" y="48" width="10" height="10" rx="2"/><rect x="48" y="48" width="10" height="10" rx="2"/></g></svg>' },
     { type: 'motor', name: 'Động cơ DC', hint: 'Kéo vào lỗ breadboard — nối 2 chân +/− tới nguồn hoặc chân PIC (qua điện trở hạn dòng nếu cần); tốc độ theo điện áp', svg: '<svg viewBox="0 0 64 64"><circle cx="32" cy="28" r="18" fill="#64748B" stroke="#334155" stroke-width="2"/><circle cx="32" cy="28" r="7" fill="#94A3B8" stroke="#334155" stroke-width="1.5"/><g stroke="#1E3A5F" stroke-width="3" stroke-linecap="round"><line x1="32" y1="28" x2="32" y2="12"/><line x1="32" y1="28" x2="46" y2="36"/><line x1="32" y1="28" x2="18" y2="36"/></g><line x1="24" y1="44" x2="24" y2="60" stroke="#94A3B8" stroke-width="3"/><line x1="40" y1="44" x2="40" y2="60" stroke="#94A3B8" stroke-width="3"/></svg>' },
     { type: 'multimeter', name: 'Đồng hồ đo', hint: 'Kéo thả lên mặt bàn — nối dây vào cọc P (+)/N (−)', svg: '<svg viewBox="0 0 76 44"><rect x="6" y="4" width="64" height="28" rx="4" fill="#1E3A5F" stroke="#0F172A" stroke-width="2"/><rect x="12" y="10" width="52" height="16" rx="2" fill="#0F172A"/><text x="38" y="22" text-anchor="middle" font-family="Fira Code, monospace" font-size="10" fill="#7DD3FC">5.00 V</text><circle cx="22" cy="36" r="3" fill="#DC2626"/><circle cx="54" cy="36" r="3" fill="#0F172A" stroke="#94A3B8" stroke-width="1"/></svg>' },
@@ -1115,6 +1121,30 @@ void main() {
           <p class="sub">${comp.type === 'ledbar'
             ? 'LED 1 thanh sáng khi anode ở mức 1 và cathode về GND (hoặc mức 0). Chân A là anode, chân K là cathode. Xếp 7 thanh thành số 7 đoạn: nối các chân A tới chân PORT, các chân K chung về GND.'
             : 'LED sáng khi anode ở mức 1 và cathode về GND (hoặc mức 0). Bên bị cắt vát trên vành LED là cathode (chân K); bên tròn là anode (chân A).'}</p>`;
+      } else if (comp.type === 'label') {
+        // Nhãn dán: chỉ ghi chú, không nối điện. Chữ + dài/rộng (theo
+        // lỗ) + màu nền/chữ. Đổi dài/rộng thì kiểm tra chồng lấn trước
+        // khi lưu (xem listener bên dưới) — bị chặn thì trả ô về cũ.
+        const lp = comp.props || {};
+        const lw = lp.w ?? 4, lh = lp.h ?? 1;
+        const bg = lp.bg || '#FDE68A', fg = lp.fg || '#1F2937';
+        const bgSw = LABEL_BG_COLORS.map((c) => `<button type="button" class="bench-color${c === bg ? ' sel' : ''}" data-bg="${c}" style="background:${c}" aria-label="Màu nền ${c}"></button>`).join('');
+        const fgSw = LABEL_FG_COLORS.map((c) => `<button type="button" class="bench-color${c === fg ? ' sel' : ''}" data-fg="${c}" style="background:${c}" aria-label="Màu chữ ${c}"></button>`).join('');
+        body = `<label class="bench-insp-label" for="inspLabelText">Chữ trên nhãn</label>
+          <input class="input" id="inspLabelText" type="text" maxlength="60" value="${esc(lp.text ?? 'Nhãn')}">
+          <label class="bench-insp-label" for="inspLabelW">Rộng (số cột)</label>
+          <input class="input" id="inspLabelW" type="number" min="1" max="20" step="1" value="${lw}">
+          <label class="bench-insp-label" for="inspLabelH">Cao (số hàng)</label>
+          <input class="input" id="inspLabelH" type="number" min="1" max="10" step="1" value="${lh}">
+          <label class="bench-insp-label">Màu nền</label>
+          <div class="bench-colors">${bgSw}</div>
+          <label class="bench-insp-label" for="inspLabelBg">Màu nền khác</label>
+          <input class="input" id="inspLabelBg" type="color" value="${bg}">
+          <label class="bench-insp-label">Màu chữ</label>
+          <div class="bench-colors">${fgSw}</div>
+          <label class="bench-insp-label" for="inspLabelFg">Màu chữ khác</label>
+          <input class="input" id="inspLabelFg" type="color" value="${fg}">
+          <p class="sub">Nhãn dán không nối điện — chỉ để ghi chú trên board (vd dán cạnh nút bấm ghi "Mở đèn"). Không đặt đè lên linh kiện: đổi dài/rộng sang vùng có linh kiện thì giữ nguyên cỡ cũ.</p>`;
       } else if (comp.type === 'pot') {
         // Số volt wiper đọc từ SOLVER (điện áp thật của net chân VCC ×
         // pct), không tính (pct/100)*5: PSU 3V, núm 50% thì ~1,5V; chân
@@ -1280,7 +1310,7 @@ void main() {
       // Serial vào netlist: vừa tránh wiring.js thiếu định nghĩa loại này,
       // vừa tránh làm đứt chuỗi dây nối trong benchToNetlist (dây nối các
       // terminal liên tiếp trong cùng net, terminal lạ ở giữa sẽ chặn mạch).
-      const skipConns = comp.type === 'multimeter' || comp.type === 'oscilloscope' || comp.type === 'serial';
+      const skipConns = comp.type === 'multimeter' || comp.type === 'oscilloscope' || comp.type === 'serial' || comp.type === 'label';
       const conns = comp.type !== 'pic' && comp.type !== 'psu' && !skipConns
         ? `<div class="bench-conns">${legsFor(comp, state.size).map((l) => {
           const term = comp.id + '.' + l.term;
@@ -1367,6 +1397,45 @@ void main() {
         save(); rebuildAll(); renderInspector();
         setStatus('Đã đổi màu LED.');
       });
+      // Nhãn dán: đổi chữ/màu thì lưu + vẽ lại; đổi dài/rộng thì kiểm
+      // tra chồng lấn trước — bị chặn thì báo + trả ô nhập về cỡ cũ.
+      const labelText = inspectorEl.querySelector('#inspLabelText');
+      if (labelText) labelText.addEventListener('change', () => {
+        const t = labelText.value.trim().slice(0, 60) || 'Nhãn';
+        comp.props = { ...(comp.props || {}), text: t };
+        save(); rebuildAll(); renderInspector();
+        setStatus('Đã đổi chữ nhãn thành "' + t + '".');
+      });
+      const labelW = inspectorEl.querySelector('#inspLabelW');
+      const labelH = inspectorEl.querySelector('#inspLabelH');
+      const applyLabelSize = () => {
+        const wRaw = Math.round(Number(labelW?.value)), hRaw = Math.round(Number(labelH?.value));
+        const w = Number.isFinite(wRaw) ? Math.max(1, Math.min(20, wRaw)) : (comp.props?.w ?? 4);
+        const h = Number.isFinite(hRaw) ? Math.max(1, Math.min(10, hRaw)) : (comp.props?.h ?? 1);
+        const chk = checkLabelPlacement(state, comp.anchor, comp.rot || 0, w, h, comp.id);
+        if (!chk.ok) {
+          if (labelW) labelW.value = comp.props?.w ?? 4;
+          if (labelH) labelH.value = comp.props?.h ?? 1;
+          setStatus(chk.reason);
+          return;
+        }
+        comp.props = { ...(comp.props || {}), w, h };
+        save(); rebuildAll(); renderInspector();
+        setStatus('Đã đổi kích thước nhãn thành ' + w + ' cột × ' + h + ' hàng.');
+      };
+      if (labelW) labelW.addEventListener('change', applyLabelSize);
+      if (labelH) labelH.addEventListener('change', applyLabelSize);
+      const applyLabelColor = (key, value) => {
+        comp.props = { ...(comp.props || {}), [key]: value };
+        save(); rebuildAll(); renderInspector();
+        setStatus('Đã đổi ' + (key === 'bg' ? 'màu nền' : 'màu chữ') + ' nhãn.');
+      };
+      inspectorEl.querySelectorAll('[data-bg]').forEach((b) => b.addEventListener('click', () => applyLabelColor('bg', b.dataset.bg)));
+      inspectorEl.querySelectorAll('[data-fg]').forEach((b) => b.addEventListener('click', () => applyLabelColor('fg', b.dataset.fg)));
+      const labelBg = inspectorEl.querySelector('#inspLabelBg');
+      if (labelBg) labelBg.addEventListener('change', () => applyLabelColor('bg', labelBg.value));
+      const labelFg = inspectorEl.querySelector('#inspLabelFg');
+      if (labelFg) labelFg.addEventListener('change', () => applyLabelColor('fg', labelFg.value));
       const potRange = inspectorEl.querySelector('#inspPotRange');
       const potNum = inspectorEl.querySelector('#inspPotNum');
       // Đặt lại núm xoay (dùng chung cho slider + ô nhập số): đổi props,
@@ -2224,6 +2293,41 @@ void main() {
       body.castShadow = true;
       g.add(body);
       ledMats.set(comp.id, mat);
+    } else if (comp.type === 'label') {
+      // Nhãn dán: tấm mỏng phẳng sát mặt board, chữ vẽ trên mặt trên
+      // bằng CanvasTexture (mẫu LCD). Không chân — vòng legOffsets ở
+      // trên đã không vẽ gì (label không có trong LEG_LAYOUTS).
+      // Kích thước theo lỗ: trục local x dài w lỗ, trục local z dài h
+      // hàng. Trục nào nằm dọc hàng thì dùng rowZ (có khe đoạn), trục
+      // nào dọc cột thì đúng PITCH/lỗ. Tấm cao 0,5mm, đáy ở +0,4mm trên
+      // mặt board (lỗ board cao 0,35mm) để không bị z-fighting.
+      const p = comp.props || {};
+      const w = p.w ?? 4, h = p.h ?? 1;
+      const vertical = (comp.rot || 0) === 1 || (comp.rot || 0) === 3;
+      const spanX = vertical
+        ? (rowZ(anchorR + w - 1, compRows) - rowZ(anchorR, compRows)) + PITCH
+        : w * PITCH;
+      const spanZ = vertical
+        ? h * PITCH
+        : (rowZ(anchorR + h - 1, compRows) - rowZ(anchorR, compRows)) + PITCH;
+      const plate = new THREE.Mesh(
+        new THREE.BoxGeometry(spanX, 0.5, spanZ),
+        new THREE.MeshStandardMaterial({ color: p.bg || '#FDE68A', roughness: 0.6 }));
+      plate.position.set((spanX - PITCH) / 2, 0.65, (spanZ - PITCH) / 2);
+      plate.castShadow = true;
+      plate.receiveShadow = true;
+      g.add(plate);
+      const cv = document.createElement('canvas');
+      const tex = new THREE.CanvasTexture(cv);
+      const t = { canvas: cv, ctx: cv.getContext('2d'), tex };
+      labelTexs.set(comp.id, t);
+      drawLabelTexture(t, p, spanX, spanZ);
+      const screen = new THREE.Mesh(
+        new THREE.PlaneGeometry(spanX - 1, spanZ - 1),
+        new THREE.MeshBasicMaterial({ map: tex }));
+      screen.rotation.x = -Math.PI / 2;
+      screen.position.set((spanX - PITCH) / 2, 0.92, (spanZ - PITCH) / 2);
+      g.add(screen);
     } else if (comp.type === 'resistor') {
       const value = comp.props?.value ?? 220;
       const body = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 7, 12), stdMat(0xD9A066));
@@ -2463,6 +2567,47 @@ void main() {
   // Chữ xanh cyan khi đo áp (V), vàng hổ phách khi đo dòng (A) — đổi
   // chế độ trong popup thì màu màn hình đổi theo. Chữ co lại nếu dài
   // quá màn hình (vd "-12.34 V").
+  // Vẽ chữ lên mặt nhãn dán (canvas theo đúng tỉ lệ tấm, 24px/mm):
+  // ngắt dòng theo từ, co font cho vừa cả chiều rộng lẫn chiều cao,
+  // chữ căn giữa. Canvas vẽ lại mỗi lần rebuild mesh (đổi chữ/cỡ/màu).
+  // Đặt ở đây (trước drawMeterTexture), KHÔNG đặt giữa drawScopeWaveform
+  // và drawLcdLine — test (ag-g) trích drawScopeWaveform bằng lát cắt
+  // tới 'function drawLcdLine(' nên hàm chen giữa sẽ làm vỡ lát cắt.
+  function drawLabelTexture(t, props, wmm, dmm) {
+    const cv = t.canvas, ctx = t.ctx;
+    cv.width = Math.max(24, Math.round(wmm * 24));
+    cv.height = Math.max(24, Math.round(dmm * 24));
+    const text = (props.text || 'Nhãn').trim() || 'Nhãn';
+    ctx.fillStyle = props.bg || '#FDE68A';
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = props.fg || '#1F2937';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const padX = cv.width * 0.06, padY = cv.height * 0.08;
+    const maxW = cv.width - padX * 2, maxH = cv.height - padY * 2;
+    const wrap = (fontPx) => {
+      ctx.font = '700 ' + fontPx + 'px "Fira Code", monospace';
+      const lines = [];
+      let cur = '';
+      for (const wd of text.split(/\s+/)) {
+        const trial = cur ? cur + ' ' + wd : wd;
+        if (ctx.measureText(trial).width <= maxW || !cur) cur = trial;
+        else { lines.push(cur); cur = wd; }
+      }
+      if (cur) lines.push(cur);
+      return lines;
+    };
+    let size = Math.max(10, Math.floor(maxH));
+    let lines = wrap(size);
+    while (size > 10 && (lines.length * size * 1.2 > maxH || lines.some((l) => ctx.measureText(l).width > maxW))) {
+      size -= 2;
+      lines = wrap(size);
+    }
+    const lineH = size * 1.2;
+    const y0 = cv.height / 2 - ((lines.length - 1) * lineH) / 2;
+    lines.forEach((l, i) => ctx.fillText(l, cv.width / 2, y0 + i * lineH));
+    t.tex.needsUpdate = true;
+  }
   function drawMeterTexture(t, text) {
     const ctx = t.ctx;
     ctx.fillStyle = '#0F172A';
@@ -2671,7 +2816,7 @@ void main() {
     scopeHitMeshes.length = 0;
     serialHitMeshes.length = 0;
     meterHitMeshes.length = 0;
-    ledMats.clear(); lcdTexs.clear(); meterTexs.clear(); scopeTexs.clear(); serialTexs.clear(); keypadKeyMeshes.clear(); motorFans.clear(); buzzerMats.clear(); btnTops.clear(); segMats.clear();
+    ledMats.clear(); lcdTexs.clear(); labelTexs.clear(); meterTexs.clear(); scopeTexs.clear(); serialTexs.clear(); keypadKeyMeshes.clear(); motorFans.clear(); buzzerMats.clear(); btnTops.clear(); segMats.clear();
     for (const comp of state.components) {
       const g = buildComponentMesh(comp);
       compRoot.add(g);
@@ -2936,7 +3081,22 @@ void main() {
   // Hộp bao quanh chân linh kiện (highlight khi đặt/chọn): rộng/sâu theo
   // khoảng cách thật giữa các chân — chiều sâu dùng rowZ nên linh kiện xoay
   // mà chân qua ranh giới đoạn thì hộp dài thêm đúng 1 khe hở.
-  function footprintBox(type, rot, anchorR = 0, rows = 10) {
+  function footprintBox(type, rot, anchorR = 0, rows = 10, props = null) {
+    // Nhãn dán không có chân: hộp bao tính từ rect w×h của nhãn
+    // (rot 1/3 thì w/h đổi vai, như labelRectAt trong bench-model.js).
+    if (type === 'label') {
+      const w = props?.w ?? 4, h = props?.h ?? 1;
+      const o = rotateOffset(w - 1, h - 1, rot);
+      const dcMin = Math.min(0, o.dc), dcMax = Math.max(0, o.dc);
+      const drMin = Math.min(0, o.dr), drMax = Math.max(0, o.dr);
+      const zLo = rowZ(anchorR + drMin, rows), zHi = rowZ(anchorR + drMax, rows);
+      return {
+        w: (dcMax - dcMin + 1) * PITCH,
+        d: (zHi - zLo) + PITCH,
+        cx: ((dcMin + dcMax) / 2) * PITCH,
+        cz: ((zLo + zHi) / 2) - rowZ(anchorR, rows),
+      };
+    }
     // Chip PIC không có trong LEG_LAYOUTS — lấy offset chân từ picLegOffsets.
     const offs = type === 'pic' ? picLegOffsets(rot) : legOffsets(type, rot);
     if (!offs.length) return { w: 12, d: 12, cx: 0, cz: 0 };
@@ -2951,12 +3111,12 @@ void main() {
       cz: ((zLo + zHi) / 2) - rowZ(anchorR, rows),
     };
   }
-  function showHighlight(anchor, type, rot, ok) {
+  function showHighlight(anchor, type, rot, ok, props = null) {
     if (!sceneReady) return;
     const p = holePos(anchor, state.size);
     if (!p) { highlightBox.visible = false; return; }
     const pa = parseHole(anchor, state.size);
-    const fp = footprintBox(type, rot, pa ? pa.r : 0, rowsOf(state.size));
+    const fp = footprintBox(type, rot, pa ? pa.r : 0, rowsOf(state.size), props);
     highlightBox.visible = true;
     highlightBox.scale.set(fp.w, 1, fp.d);
     highlightBox.material.color.set(ok ? 0x059669 : 0xDC2626);
@@ -2966,7 +3126,7 @@ void main() {
   function showHighlightForComp(id) {
     const comp = state.components.find((c) => c.id === id);
     if (!comp || comp.type === 'psu' || comp.type === 'oscilloscope' || comp.type === 'serial' || comp.type === 'multimeter' || !sceneReady) { hideHighlight(); return; }
-    showHighlight(comp.anchor, comp.type, comp.rot || 0, true);
+    showHighlight(comp.anchor, comp.type, comp.rot || 0, true, comp.props);
     highlightBox.material.color.set(0x059669);
   }
   function hideHighlight() { if (highlightBox) highlightBox.visible = false; }
@@ -3028,7 +3188,7 @@ void main() {
     drag.anchor = hole;
     const chk = canPlace(state, drag.type, hole, drag.rot);
     drag.valid = chk.ok;
-    showHighlight(hole, drag.type, drag.rot, chk.ok);
+    showHighlight(hole, drag.type, drag.rot, chk.ok, drag.type === 'label' ? defaultProps('label') : null);
   }
   function onPaletteDragEnd(e) {
     window.removeEventListener('pointermove', onPaletteDragMove);
@@ -3163,7 +3323,7 @@ void main() {
         if (!drag || drag.mode !== 'hold' || drag.id !== comp.id) return;
         drag.mode = drag.moveMode;
         const c = state.components.find((x) => x.id === comp.id);
-        if (c) showHighlight(c.anchor, c.type, c.rot || 0, true);
+        if (c) showHighlight(c.anchor, c.type, c.rot || 0, true, c.props);
         setStatus('Đã giữ 0,5 giây — kéo để di chuyển ' + compLabel(comp) + '.');
       }, HOLD_TO_MOVE_MS);
       renderer.domElement.setPointerCapture(e.pointerId);
@@ -3198,7 +3358,7 @@ void main() {
       const hole = pickHole(e);
       if (!hole) { hideHighlight(); return; }
       const chk = canPlace(state, placementMode, hole, placementRot);
-      showHighlight(hole, placementMode, placementRot, chk.ok);
+      showHighlight(hole, placementMode, placementRot, chk.ok, placementMode === 'label' ? defaultProps('label') : null);
       return;
     }
     if (!drag) return;
@@ -3291,7 +3451,7 @@ void main() {
         g.position.set(p.x, BOARD_TOP, p.z);
         g.rotation.y = -((drag.rot || 0) * Math.PI) / 2;
       }
-      showHighlight(hole, comp.type, drag.rot, chk.ok);
+      showHighlight(hole, comp.type, drag.rot, chk.ok, comp.type === 'label' ? comp.props : null);
       return;
     }
     if (drag.mode === 'move-psu') {
@@ -3953,7 +4113,7 @@ void main() {
           const chk = canPlace(state, comp.type, drag.anchor, drag.rot, drag.id);
           drag.valid = chk.ok;
           if (chk.ok) drag.lastValidPos = { anchor: drag.anchor, rot: drag.rot };
-          showHighlight(drag.anchor, comp.type, drag.rot, chk.ok);
+          showHighlight(drag.anchor, comp.type, drag.rot, chk.ok, comp.type === 'label' ? comp.props : null);
         }
       }
     } else if ((e.key === 'r' || e.key === 'R') && placementMode) {
