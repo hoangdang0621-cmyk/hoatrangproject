@@ -14,17 +14,17 @@ import {
   pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop,
   normalizeSize, holeCount, sizeLabel, sameSize,
   PIC_PIN_IDS_LEFT, PIC_PIN_IDS_RIGHT,
-  rotateOffset, checkLabelPlacement,
+  rotateOffset, checkLabelPlacement, ledbarSpanMM,
   psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ,
   parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ,
   parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ,
   parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ,
   clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf,
   stripKey, buildBenchNets,
-} from './bench-model.js?v=20261208lbl';
+} from './bench-model.js?v=20261208lbf';
 import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261208lb';
-import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261208lb';
-import { LABS, getLab, buildLabState } from './labs.js?v=20261125cp';
+import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261208lbf';
+import { LABS, getLab, buildLabState } from './labs.js?v=20261208lbf';
 
 const $ = (id) => document.getElementById(id);
 const benchView = $('benchView');
@@ -2281,15 +2281,19 @@ void main() {
       g.add(body);
       ledMats.set(comp.id, mat);
     } else if (comp.type === 'ledbar') {
-      // LED 1 thanh: hộp chữ nhật nằm ngang dọc theo 2 chân (A ở x=0,
-      // K ở x=3 cột = 7,62mm), dài 7,62mm, rộng 2mm, cao 2,5mm, đáy
-      // y=5,5 như LED tròn. Thân vẽ trong nhóm g (xoay theo rot) nên
-      // chạy đúng hướng chân ở mọi rot; chân đã xoay đúng lỗ nhờ
-      // legOffsets (nhóm con xoay ngược), không tự tính lại vị trí chân.
+      // LED 1 thanh: hộp chữ nhật dọc theo 2 chân (A ở x=0, K ở đầu kia),
+      // rộng 2mm, cao 2,5mm, đáy y=5,5 như LED tròn. DÀI THÂN PHẢI BẰNG
+      // KHOẢNG CHÂN THẬT (ledbarSpanMM): nằm ngang 7,62mm, dựng đứng qua
+      // ranh giới đoạn 5 hàng thì 10,16mm — thân cố định 7,62mm làm chân
+      // K lòi ra ngoài đầu thanh, hở chân (Điệp 08/12). Thân vẽ trong
+      // nhóm g (xoay theo rot) nên trục local +x luôn chạy từ A tới K ở
+      // mọi rot; chân đã xoay đúng lỗ nhờ legOffsets (nhóm con xoay
+      // ngược), không tự tính lại vị trí chân.
       const color = comp.props?.color || '#DC2626';
       const mat = new THREE.MeshStandardMaterial({ color, emissive: new THREE.Color(color), emissiveIntensity: 0.15, roughness: 0.3 });
-      const body = new THREE.Mesh(new THREE.BoxGeometry(7.62, 2.5, 2), mat);
-      body.position.set(3.81, 6.75, 0);
+      const span = ledbarSpanMM(comp.rot || 0, anchorR, compRows);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(span, 2.5, 2), mat);
+      body.position.set(span / 2, 6.75, 0);
       body.castShadow = true;
       g.add(body);
       ledMats.set(comp.id, mat);

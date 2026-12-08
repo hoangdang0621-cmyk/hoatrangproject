@@ -493,6 +493,22 @@ export function legOffsets(type, rot = 0) {
   });
 }
 
+// LED 1 thanh: chiều dài thân phải bằng khoảng cách VẬT LÝ giữa 2 chân.
+// 2 chân cách nhau 3 lỗ: nằm ngang thì 3×2,54 = 7,62mm; dựng đứng thì 3
+// hàng, nhưng qua ranh giới đoạn 5 hàng (kênh giữa e|f...) thì cộng thêm
+// 1 khe SEGMENT_GAP_MM = 2,54mm → 10,16mm (xem rowZ). Thân cố định
+// 7,62mm sẽ ngắn hơn khoảng chân khi qua khe, chân K lòi ra ngoài đầu
+// thanh, hở chân (Điệp 08/12: ledbar xoay đứng qua 2 bên board, ảnh
+// chụp cho thấy chân phải nằm ngoài đầu thanh). Tính đúng bằng rowZ như
+// chân, bench.js dùng số này làm dài thân.
+export function ledbarSpanMM(rot = 0, anchorR = 0, rows = DEFAULT_SIZE) {
+  const offs = legOffsets('ledbar', rot);
+  const k = offs[1] || { dc: 3, dr: 0 };
+  const dx = k.dc * PITCH;
+  const dz = rowZ(anchorR + k.dr, rows) - rowZ(anchorR, rows);
+  return Math.hypot(dx, dz);
+}
+
 // Lỗ của từng chân linh kiện: [{term, hole}] (hole null nếu rơi ngoài board).
 // size lấy từ state.size khi gọi qua các hàm nhận state, mặc định 830.
 export function legsFor(comp, size = DEFAULT_SIZE) {

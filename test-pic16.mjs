@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { assemble, createCPU, parseIntelHex, exportHex, disassemble, ProgramRunner, cyclesForElapsedMs, LCD, applySolvedVoltages, configFoscMode, cpuStateSnapshot, REGISTERS, FIELD_NAMES } from './public/pic16.js';
 import { defaultNetlist, resolvePeripherals, checkWiring, ledStates, buzzerStates, sevenSegStates, SEVEN_SEG_TERMS, applyButtonToCpu, applyPotToCpu, applyKeypadToCpu, KEYPAD_KEYS, PIC_PINS, netLevel, SIGNAL_COLORS } from './public/wiring.js';
-import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picLegOffsets, picAnchor, legsFor, legOffsets, canPlace, rotateComponent, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps, labelRectAt, labelRect, compFootprint, overlapsLabel, checkLabelPlacement } from './public/bench-model.js';
+import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picLegOffsets, picAnchor, legsFor, legOffsets, ledbarSpanMM, canPlace, rotateComponent, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps, labelRectAt, labelRect, compFootprint, overlapsLabel, checkLabelPlacement } from './public/bench-model.js';
 import { LABS, getLab, buildLabState } from './public/labs.js';
 import { buildSolverNets, solveLinear, solveCircuit, meterReadings, motorReadings, MOTOR_MAX_RPM, scopeVoltages, pushScopeSample, SCOPE_MAX_SAMPLES, formatVolts, formatAmps, formatCurrentDirection, LED_FORWARD_VOLTS, LED_SERIES_OHMS, PIC_OUTPUT_VOLTS, sevenSegReadings, sevenSegDigit, BUZZER_OHMS, BUZZER_ON_VOLTS, LED_MAX_VOLTS, serialWiringMap } from './public/circuit-solver.js';
 import { compileC, C_VERSION } from './public/c-compiler.js';
@@ -856,6 +856,30 @@ function rewire(netlist, a, b, a2, b2) {
         && src.includes("comp.type === 'ledbar'") && src.includes('ledMats.set(comp.id, mat)')
         && src.includes("LB\\d+");
     })(), '');
+  check('(lb-f) bench.js: thân ledbar dài theo ledbarSpanMM, không cố định 7.62',
+    (() => {
+      const src = readFileSync(new URL('./public/bench.js', import.meta.url), 'utf8');
+      return src.includes('ledbarSpanMM(comp.rot') && src.includes('new THREE.BoxGeometry(span, 2.5, 2)')
+        && src.includes('body.position.set(span / 2, 6.75, 0)');
+    })(), '');
+}
+
+// (lb-g) ledbarSpanMM: dài thân bằng khoảng chân thật — dựng đứng qua
+// ranh giới đoạn 5 hàng (kênh giữa) thì 10,16mm, không qua thì 7,62mm.
+// Lỗi gốc (Điệp 08/12, ảnh chụp): thân cố định 7,62mm, chân K lòi ra
+// ngoài đầu thanh khi xoay đứng qua 2 bên board (vd neo c10 rot 1:
+// chân K ở f10, cách 10,16mm).
+{
+  const approx = (v, target, tol) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v - target) <= tol;
+  const rows = 30;
+  check('(lb-g) span rot 0 = 7,62mm', approx(ledbarSpanMM(0, 0, rows), 7.62, 0.01), String(ledbarSpanMM(0, 0, rows)));
+  check('(lb-g) span rot 2 = 7,62mm', approx(ledbarSpanMM(2, 0, rows), 7.62, 0.01), String(ledbarSpanMM(2, 0, rows)));
+  check('(lb-g) span rot 1, neo hàng 0 (không qua khe) = 7,62mm', approx(ledbarSpanMM(1, 0, rows), 7.62, 0.01), String(ledbarSpanMM(1, 0, rows)));
+  check('(lb-g) span rot 1, neo hàng 3 (c->f, qua khe e|f) = 10,16mm', approx(ledbarSpanMM(1, 3, rows), 10.16, 0.01), String(ledbarSpanMM(1, 3, rows)));
+  check('(lb-g) span rot 1, neo hàng 4 (d->g, qua khe e|f) = 10,16mm', approx(ledbarSpanMM(1, 4, rows), 10.16, 0.01), String(ledbarSpanMM(1, 4, rows)));
+  check('(lb-g) span rot 3, neo hàng 6 (g->d, qua khe e|f) = 10,16mm', approx(ledbarSpanMM(3, 6, rows), 10.16, 0.01), String(ledbarSpanMM(3, 6, rows)));
+  check('(lb-g) span rot 3, neo hàng 8 (i->f, không qua khe) = 7,62mm', approx(ledbarSpanMM(3, 8, rows), 7.62, 0.01), String(ledbarSpanMM(3, 8, rows)));
+  check('(lb-g) span rot 1, neo hàng 13 (n->q, qua khe o|p) = 10,16mm', approx(ledbarSpanMM(1, 13, rows), 10.16, 0.01), String(ledbarSpanMM(1, 13, rows)));
 }
 
 // (lbl-a) Nhãn dán: rect theo rot (w/h đổi nhau khi xoay 90°), id,
