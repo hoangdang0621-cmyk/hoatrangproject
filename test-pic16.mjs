@@ -862,6 +862,13 @@ function rewire(netlist, a, b, a2, b2) {
       return src.includes('ledbarSpanMM(comp.rot') && src.includes('new THREE.BoxGeometry(span, 2.5, 2)')
         && src.includes('body.position.set(span / 2, 6.75, 0)');
     })(), '');
+  check('(lb-f) ledbar: vạch trắng nhận biết cathode ở đầu K trên mặt thanh',
+    (() => {
+      const src = readFileSync(new URL('./public/bench.js', import.meta.url), 'utf8');
+      return src.includes('Vạch trắng') && src.includes('new THREE.BoxGeometry(0.8, 0.25, 2.05)')
+        && src.includes('stripe.position.set(span - 1.2, 8.05, 0)')
+        && src.includes('Vạch trắng trên mặt thanh ở đầu chân K');
+    })(), '');
 }
 
 // (lb-g) ledbarSpanMM: dài thân bằng khoảng chân thật — dựng đứng qua

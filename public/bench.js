@@ -1119,7 +1119,7 @@ void main() {
             <div class="bench-conn"><span>LED</span><span id="inspLedState">${ledSt ? (ledSt.on ? 'Đang sáng' : 'Tắt') : '—'}</span></div>
           </div>
           <p class="sub">${comp.type === 'ledbar'
-            ? 'LED 1 thanh sáng khi anode ở mức 1 và cathode về GND (hoặc mức 0). Chân A là anode, chân K là cathode. Xếp 7 thanh thành số 7 đoạn: nối các chân A tới chân PORT, các chân K chung về GND.'
+            ? 'LED 1 thanh sáng khi anode ở mức 1 và cathode về GND (hoặc mức 0). Chân A là anode, chân K là cathode. Vạch trắng trên mặt thanh ở đầu chân K (cathode), như vạch trên diode thật; đầu không có vạch là chân A. Xếp 7 thanh thành số 7 đoạn: nối các chân A tới chân PORT, các chân K chung về GND.'
             : 'LED sáng khi anode ở mức 1 và cathode về GND (hoặc mức 0). Bên bị cắt vát trên vành LED là cathode (chân K); bên tròn là anode (chân A).'}</p>`;
       } else if (comp.type === 'label') {
         // Nhãn dán: chỉ ghi chú, không nối điện. Chữ + dài/rộng (theo
@@ -2296,6 +2296,17 @@ void main() {
       body.position.set(span / 2, 6.75, 0);
       body.castShadow = true;
       g.add(body);
+      // Dấu nhận biết cathode: vạch trắng ngang trên mặt thanh, ở đầu K
+      // (chân K), như vạch cathode trên diode thật. LED tròn dùng vành
+      // cắt vát để nhận biết, thanh chữ nhật thì vạch này là dấu duy
+      // nhất phân biệt A/K (Điệp 08/12). Vạch hơi lồi lên khỏi mặt thanh
+      // (đỉnh y=8,0) và hơi rộng hơn thân một chút để nhìn được cả từ
+      // trên xuống lẫn từ bên hông.
+      const stripe = new THREE.Mesh(
+        new THREE.BoxGeometry(0.8, 0.25, 2.05),
+        stdMat(0xF8FAFC, { roughness: 0.4 }));
+      stripe.position.set(span - 1.2, 8.05, 0);
+      g.add(stripe);
       ledMats.set(comp.id, mat);
     } else if (comp.type === 'label') {
       // Nhãn dán: tấm mỏng phẳng sát mặt board, chữ vẽ trên mặt trên
