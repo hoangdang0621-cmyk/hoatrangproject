@@ -315,6 +315,9 @@ export function allHoles(size = DEFAULT_SIZE) {
 // ---------------------------------------------------------------------------
 export const LEG_LAYOUTS = {
   led: [{ term: 'A', dc: 0, dr: 0 }, { term: 'K', dc: 1, dr: 0 }],
+  // LED 1 thanh: 1 đoạn thẳng duy nhất, 2 chân A/K cách nhau 3 cột
+  // (ngắn hơn điện trở 4 cột) — xếp 7 cái thành hàng LED 7 thanh.
+  ledbar: [{ term: 'A', dc: 0, dr: 0 }, { term: 'K', dc: 3, dr: 0 }],
   resistor: [{ term: 'L1', dc: 0, dr: 0 }, { term: 'L2', dc: 4, dr: 0 }],
   button: [{ term: 'T1', dc: 0, dr: 0 }, { term: 'T2', dc: 1, dr: 0 }],
   pot: [{ term: 'VCC', dc: 0, dr: 0 }, { term: 'W', dc: 1, dr: 0 }, { term: 'GND', dc: 2, dr: 0 }],
@@ -1078,7 +1081,7 @@ export function meterPostPos(state, id) {
 // này hardcode ở đây, không lấy từ bảng chân nữa).
 export const METER_LEG_DC_OLD = { P: 0, N: 4 };
 
-const KIND_LABEL = { led: 'LED', button: 'Nút', pot: 'Chiết áp', lcd: 'LCD', buzzer: 'Còi', multimeter: 'Đồng hồ đo', oscilloscope: 'Đồng hồ hiện sóng', capacitor: 'Tụ gốm', crystal: 'Thạch anh', sevenseg: 'LED 7 thanh', keypad: 'Bàn phím 4x4', motor: 'Động cơ DC', serial: 'Màn hình Serial' };
+const KIND_LABEL = { led: 'LED', ledbar: 'LED 1 thanh', button: 'Nút', pot: 'Chiết áp', lcd: 'LCD', buzzer: 'Còi', multimeter: 'Đồng hồ đo', oscilloscope: 'Đồng hồ hiện sóng', capacitor: 'Tụ gốm', crystal: 'Thạch anh', sevenseg: 'LED 7 thanh', keypad: 'Bàn phím 4x4', motor: 'Động cơ DC', serial: 'Màn hình Serial' };
 export function compLabel(comp) {
   const n = comp.id.replace(/^[A-Z]+/, '');
   if (comp.type === 'pic') return 'PIC16F877A';
@@ -1110,7 +1113,7 @@ export function benchToNetlist(state, pressedIds = [], pressedKeypad = null) {
       // chung về GND) hoặc 'anode' (đoạn sáng khi mức 0, chung về VCC).
       c.common = comp.props?.common === 'anode' ? 'anode' : 'cathode';
     }
-    if (comp.type === 'led') {
+    if (comp.type === 'led' || comp.type === 'ledbar') {
       // LED có điện trở nối tiếp nếu net của anode chứa strip của 1 điện trở,
       // hoặc điện trở nằm sau 1 công tắc (nút bấm) đang mở: anode nối 1 đầu
       // nút, đầu kia của nút nối tới strip có điện trở (nhấn nút thì mạch
@@ -1148,7 +1151,7 @@ export function benchToNetlist(state, pressedIds = [], pressedKeypad = null) {
 // ---------------------------------------------------------------------------
 // Id linh kiện mới (khớp mẫu wiring.js: LED0, BTN0, POT0, LCD0, BUZ0, R0).
 // ---------------------------------------------------------------------------
-const ID_PREFIX = { led: 'LED', resistor: 'R', button: 'BTN', pot: 'POT', lcd: 'LCD', buzzer: 'BUZ', psu: 'PSU', multimeter: 'MM', oscilloscope: 'OSC', capacitor: 'C', crystal: 'X', sevenseg: 'SEG', keypad: 'KP', motor: 'M', serial: 'SER' };
+const ID_PREFIX = { led: 'LED', ledbar: 'LB', resistor: 'R', button: 'BTN', pot: 'POT', lcd: 'LCD', buzzer: 'BUZ', psu: 'PSU', multimeter: 'MM', oscilloscope: 'OSC', capacitor: 'C', crystal: 'X', sevenseg: 'SEG', keypad: 'KP', motor: 'M', serial: 'SER' };
 export function nextComponentId(state, type) {
   const pre = ID_PREFIX[type] || 'C';
   let n = -1;
@@ -1160,7 +1163,7 @@ export function nextComponentId(state, type) {
 }
 
 export function defaultProps(type) {
-  if (type === 'led') return { color: '#DC2626' };
+  if (type === 'led' || type === 'ledbar') return { color: '#DC2626' };
   if (type === 'resistor') return { value: 220 };
   if (type === 'pot') return { pct: 0 };
   if (type === 'psu') return { volts: PSU_VOLTS_DEFAULT };

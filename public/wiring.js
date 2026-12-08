@@ -64,6 +64,9 @@ export const SIGNAL_COLORS = ['#2563EB', '#059669', '#D97706', '#7C3AED', '#0891
 // ---------------------------------------------------------------------------
 export const COMPONENT_DEFS = {
   led: { name: 'LED', terms: ['A', 'K'], termLabels: { A: 'Anode (+)', K: 'Cathode (−)' } },
+  // LED 1 thanh: cùng 2 chân A/K như LED tròn (xem LEG_LAYOUTS trong
+  // bench-model.js) — buildNets cần định nghĩa này để nối mạch.
+  ledbar: { name: 'LED 1 thanh', terms: ['A', 'K'], termLabels: { A: 'Anode (+)', K: 'Cathode (−)' } },
   button: { name: 'Nút nhấn', terms: ['T1', 'T2'], termLabels: { T1: 'Chân 1', T2: 'Chân 2' } },
   pot: { name: 'Chiết áp', terms: ['VCC', 'W', 'GND'], termLabels: { VCC: '+5V', W: 'Wiper', GND: 'GND' } },
   lcd: { name: 'LCD 16x2', terms: ['VSS', 'VDD', 'RS', 'E', 'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7'], termLabels: { VSS: 'VSS (GND)', VDD: 'VDD (+5V)', RS: 'RS', E: 'E', D0: 'D0', D1: 'D1', D2: 'D2', D3: 'D3', D4: 'D4', D5: 'D5', D6: 'D6', D7: 'D7' } },
@@ -92,8 +95,8 @@ export function componentTerminals(comp) {
   return COMPONENT_DEFS[comp.kind].terms.map((t) => `${comp.id}.${t}`);
 }
 
-const KIND_PREFIX = { led: 'LED', button: 'BTN', pot: 'POT', lcd: 'LCD', buzzer: 'BUZ', keypad: 'KP', motor: 'M' };
-const KIND_LABEL = { led: 'LED', button: 'Nút', pot: 'Chiết áp', lcd: 'LCD', buzzer: 'Còi', keypad: 'Bàn phím 4x4', motor: 'Động cơ DC' };
+const KIND_PREFIX = { led: 'LED', ledbar: 'LB', button: 'BTN', pot: 'POT', lcd: 'LCD', buzzer: 'BUZ', keypad: 'KP', motor: 'M' };
+const KIND_LABEL = { led: 'LED', ledbar: 'LED 1 thanh', button: 'Nút', pot: 'Chiết áp', lcd: 'LCD', buzzer: 'Còi', keypad: 'Bàn phím 4x4', motor: 'Động cơ DC' };
 
 export function nextComponentId(netlist, kind) {
   const pre = KIND_PREFIX[kind];
@@ -246,7 +249,7 @@ export function resolvePeripherals(netlist, pressedKeypad = null) {
     color: netColor.get(n.id),
   }));
 
-  const leds = netlist.components.filter((c) => c.kind === 'led').map((c) => ({
+  const leds = netlist.components.filter((c) => c.kind === 'led' || c.kind === 'ledbar').map((c) => ({
     id: c.id, label: c.label, hasResistor: c.hasResistor !== false,
     pin: picPinInNet(c.id + '.A'),
     // Cathode về GND và anode nối VCC: tính cả đường qua phím bàn phím
@@ -469,7 +472,7 @@ export function ledStates(a, b) {
   const solveResult = a, state = b;
   const onMap = solveResult && solveResult.ledOn;
   return (state && state.components ? state.components : [])
-    .filter((c) => c.type === 'led')
+    .filter((c) => c.type === 'led' || c.type === 'ledbar')
     .map((c) => ({ id: c.id, on: onMap ? onMap.get(c.id) === true : false }));
 }
 
@@ -669,7 +672,7 @@ export function checkWiring(netlist, tris = null) {
   }
 
   // 3. LED không qua điện trở / nối thẳng VCC–GND
-  for (const c of netlist.components.filter((x) => x.kind === 'led')) {
+  for (const c of netlist.components.filter((x) => x.kind === 'led' || x.kind === 'ledbar')) {
     if (c.hasResistor === false) {
       warnings.push({
         id: 'ledr-' + c.id, kind: 'warn',

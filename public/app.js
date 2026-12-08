@@ -7,9 +7,9 @@ import { createCPU, ProgramRunner, cyclesForElapsedMs, applySolvedVoltages, pars
 import {
   resolvePeripherals, ledStates, buzzerStates, sevenSegStates,
   applyButtonToCpu, applyPotToCpu, applyKeypadToCpu,
-} from './wiring.js?v=20261125by';
-import { defaultBenchState, benchToNetlist, crystalFreq } from './bench-model.js?v=20261125co';
-import { meterReadings, motorReadings, scopeVoltages, pushScopeSample, SCOPE_MAX_SAMPLES, solveCircuit, serialWiringMap } from './circuit-solver.js?v=20261125cp';
+} from './wiring.js?v=20261208lb';
+import { defaultBenchState, benchToNetlist, crystalFreq } from './bench-model.js?v=20261208lb';
+import { meterReadings, motorReadings, scopeVoltages, pushScopeSample, SCOPE_MAX_SAMPLES, solveCircuit, serialWiringMap } from './circuit-solver.js?v=20261208lb';
 import { compileC } from './c-compiler.js?v=20261125cl';
 
 const cpu = createCPU();

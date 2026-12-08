@@ -22,8 +22,8 @@
 import {
   DEFAULT_SIZE, legsFor, stripKey, parseHole, parsePsuPost, parseScopePost, parseSerialPost, parseMeterPost, psuVolts,
   normalizeWireEnd, meterMode,
-} from './bench-model.js?v=20261125co';
-import { netLevel, sevenSegStates, SEVEN_SEG_TERMS, PIC_PINS } from './wiring.js?v=20261125by';
+} from './bench-model.js?v=20261208lb';
+import { netLevel, sevenSegStates, SEVEN_SEG_TERMS, PIC_PINS } from './wiring.js?v=20261208lb';
 
 export const LED_FORWARD_VOLTS = 2.0;  // sụt áp thuận LED khi sáng
 export const LED_SERIES_OHMS = 10;     // điện trở nối tiếp trong mô hình LED
@@ -362,7 +362,7 @@ export function solveCircuit(state, cpu, pressedIds = [], pressedKeypad = null) 
         const R = Number(comp.props?.value);
         if (!n1 || !n2 || n1 === n2 || !(R > 0) || !Number.isFinite(R)) continue;
         conductances.push({ nodeA: n1, nodeB: n2, g: 1 / R, key: comp.id, kind: 'resistor' });
-      } else if (comp.type === 'led') {
+      } else if (comp.type === 'led' || comp.type === 'ledbar') {
         if (!ledSet.has(comp.id)) continue; // tắt: hở mạch
         const nA = nets.nodeOfTerm(comp.id, 'A');
         const nK = nets.nodeOfTerm(comp.id, 'K');
@@ -578,7 +578,7 @@ export function solveCircuit(state, cpu, pressedIds = [], pressedKeypad = null) 
   // Quyết định LED + đoạn 7 thanh từ điện áp đã giải.
   const decideDiodes = (nodeVoltage) => {
     for (const comp of state.components) {
-      if (comp.type === 'led') {
+      if (comp.type === 'led' || comp.type === 'ledbar') {
         ledOn.set(comp.id, diodeOn(fwdVolts(nodeVoltage, comp.id + '.A', comp.id + '.K')));
       } else if (comp.type === 'sevenseg') {
         const common = comp.props?.common === 'anode' ? 'anode' : 'cathode';

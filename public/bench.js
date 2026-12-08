@@ -20,9 +20,9 @@ import {
   parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ,
   clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf,
   stripKey, buildBenchNets,
-} from './bench-model.js?v=20261125co';
-import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261125by';
-import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261125cp';
+} from './bench-model.js?v=20261208lb';
+import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261208lb';
+import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261208lb';
 import { LABS, getLab, buildLabState } from './labs.js?v=20261125cp';
 
 const $ = (id) => document.getElementById(id);
@@ -302,13 +302,13 @@ function main() {
   function compIdFromKey(key) {
     if (!key) return null;
     if (key.startsWith('PIC.')) return 'PIC1';
-    const m = key.match(/^(LED\d+|BTN\d+|POT\d+|LCD\d+|BUZ\d+|VM\d+|AM\d+|MM\d+|OSC\d+|SEG\d+|KP\d+|M\d+|SER\d+|PSU\d+)/);
+    const m = key.match(/^(LED\d+|LB\d+|BTN\d+|POT\d+|LCD\d+|BUZ\d+|VM\d+|AM\d+|MM\d+|OSC\d+|SEG\d+|KP\d+|M\d+|SER\d+|PSU\d+)/);
     return m ? m[1] : null;
   }
   function compIdFromWarning(w) {
     for (const id of [...(w.compIds || []), ...(w.terminalIds || [])]) {
       if (id.startsWith('PIC.')) return 'PIC1';
-      const m = id.match(/^(LED\d+|BTN\d+|POT\d+|LCD\d+|BUZ\d+|VM\d+|AM\d+|MM\d+|OSC\d+|SEG\d+|KP\d+|M\d+|SER\d+)/);
+      const m = id.match(/^(LED\d+|LB\d+|BTN\d+|POT\d+|LCD\d+|BUZ\d+|VM\d+|AM\d+|MM\d+|OSC\d+|SEG\d+|KP\d+|M\d+|SER\d+)/);
       if (m && state.components.some((c) => c.id === m[1])) return m[1];
     }
     return null;
@@ -321,6 +321,7 @@ function main() {
     { type: 'capacitor', name: 'Tụ gốm', hint: 'Kéo vào lỗ breadboard — tụ nạp cho thạch anh (22pF)', svg: '<svg viewBox="0 0 48 56"><circle cx="24" cy="18" r="13" fill="#D9A066" stroke="#92400E" stroke-width="2"/><circle cx="24" cy="18" r="5" fill="#B45309"/><line x1="14" y1="29" x2="14" y2="54" stroke="#94A3B8" stroke-width="3"/><line x1="34" y1="29" x2="34" y2="54" stroke="#94A3B8" stroke-width="3"/></svg>' },
     { type: 'crystal', name: 'Thạch anh', hint: 'Kéo vào lỗ breadboard — nối 2 chân OSC1/OSC2 của PIC', svg: '<svg viewBox="0 0 76 30"><rect x="14" y="7" width="48" height="16" rx="8" fill="#CBD5E1" stroke="#64748B" stroke-width="1.5"/><line x1="24" y1="15" x2="52" y2="15" stroke="#64748B" stroke-width="1.5"/><line x1="30" y1="23" x2="30" y2="30" stroke="#94A3B8" stroke-width="3"/><line x1="46" y1="23" x2="46" y2="30" stroke="#94A3B8" stroke-width="3"/></svg>' },
     { type: 'sevenseg', name: 'LED 7 thanh', hint: 'Kéo vào lỗ breadboard — nối các đoạn tới chân PORT, chân chung về VCC/GND', svg: '<svg viewBox="0 0 48 64"><rect x="6" y="6" width="36" height="52" rx="4" fill="#1F2937" stroke="#0F172A" stroke-width="2"/><g stroke="#EF4444" stroke-width="3" stroke-linecap="round"><line x1="14" y1="14" x2="34" y2="14"/><line x1="14" y1="32" x2="34" y2="32"/><line x1="14" y1="50" x2="34" y2="50"/><line x1="14" y1="18" x2="14" y2="28"/><line x1="34" y1="18" x2="34" y2="28"/><line x1="14" y1="36" x2="14" y2="46"/><line x1="34" y1="36" x2="34" y2="46"/></g><circle cx="40" cy="50" r="2" fill="#EF4444"/></svg>' },
+    { type: 'ledbar', name: 'LED 1 thanh', hint: 'Kéo vào lỗ breadboard — 1 đoạn thẳng, xếp 7 thanh thành số 7 đoạn', svg: '<svg viewBox="0 0 76 30"><rect x="2" y="3" width="72" height="24" rx="4" fill="#1F2937" stroke="#0F172A" stroke-width="1.5"/><rect x="14" y="10" width="48" height="10" rx="2" fill="#EF4444"/><line x1="14" y1="20" x2="14" y2="29" stroke="#94A3B8" stroke-width="3"/><line x1="62" y1="20" x2="62" y2="29" stroke="#94A3B8" stroke-width="3"/></svg>' },
     { type: 'keypad', name: 'Bàn phím 4x4', hint: 'Kéo vào lỗ breadboard — nối 4 hàng R0–R3 tới chân PORT (lái xuống 0 để quét), 4 cột C0–C3 tới chân PORT (đọc, pull-up)', svg: '<svg viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="4" fill="#1F2937" stroke="#0F172A" stroke-width="2"/><g fill="#334155" stroke="#64748B" stroke-width="1"><rect x="6" y="6" width="10" height="10" rx="2"/><rect x="20" y="6" width="10" height="10" rx="2"/><rect x="34" y="6" width="10" height="10" rx="2"/><rect x="48" y="6" width="10" height="10" rx="2"/><rect x="6" y="20" width="10" height="10" rx="2"/><rect x="20" y="20" width="10" height="10" rx="2"/><rect x="34" y="20" width="10" height="10" rx="2"/><rect x="48" y="20" width="10" height="10" rx="2"/><rect x="6" y="34" width="10" height="10" rx="2"/><rect x="20" y="34" width="10" height="10" rx="2"/><rect x="34" y="34" width="10" height="10" rx="2"/><rect x="48" y="34" width="10" height="10" rx="2"/><rect x="6" y="48" width="10" height="10" rx="2"/><rect x="20" y="48" width="10" height="10" rx="2"/><rect x="34" y="48" width="10" height="10" rx="2"/><rect x="48" y="48" width="10" height="10" rx="2"/></g></svg>' },
     { type: 'motor', name: 'Động cơ DC', hint: 'Kéo vào lỗ breadboard — nối 2 chân +/− tới nguồn hoặc chân PIC (qua điện trở hạn dòng nếu cần); tốc độ theo điện áp', svg: '<svg viewBox="0 0 64 64"><circle cx="32" cy="28" r="18" fill="#64748B" stroke="#334155" stroke-width="2"/><circle cx="32" cy="28" r="7" fill="#94A3B8" stroke="#334155" stroke-width="1.5"/><g stroke="#1E3A5F" stroke-width="3" stroke-linecap="round"><line x1="32" y1="28" x2="32" y2="12"/><line x1="32" y1="28" x2="46" y2="36"/><line x1="32" y1="28" x2="18" y2="36"/></g><line x1="24" y1="44" x2="24" y2="60" stroke="#94A3B8" stroke-width="3"/><line x1="40" y1="44" x2="40" y2="60" stroke="#94A3B8" stroke-width="3"/></svg>' },
     { type: 'multimeter', name: 'Đồng hồ đo', hint: 'Kéo thả lên mặt bàn — nối dây vào cọc P (+)/N (−)', svg: '<svg viewBox="0 0 76 44"><rect x="6" y="4" width="64" height="28" rx="4" fill="#1E3A5F" stroke="#0F172A" stroke-width="2"/><rect x="12" y="10" width="52" height="16" rx="2" fill="#0F172A"/><text x="38" y="22" text-anchor="middle" font-family="Fira Code, monospace" font-size="10" fill="#7DD3FC">5.00 V</text><circle cx="22" cy="36" r="3" fill="#DC2626"/><circle cx="54" cy="36" r="3" fill="#0F172A" stroke="#94A3B8" stroke-width="1"/></svg>' },
@@ -1089,7 +1090,7 @@ void main() {
           <label class="bench-insp-label" for="inspMotorVal">Điện trở cuộn dây (Ω)</label>
           <input class="input" id="inspMotorVal" type="number" min="1" max="10000" step="1" value="${comp.props?.value ?? 100}">
           <p class="sub">Động cơ là tải trở: dòng = điện áp / điện trở cuộn dây (mặc định 100Ω, 5V → 50mA). Tốc độ tỷ lệ với điện áp (20V = 1000 vòng/phút). Tốc độ hiện là trung bình trượt (EMA) theo điện áp tức thời — PWM thì hiện tốc độ trung bình theo duty cycle. Đấu qua chân PIC thì tốc độ theo mức chân; PWM (CCP) thì tốc độ theo điện áp trung bình (duty cycle). Nối 2 chân +/− tới nguồn hoặc chân PIC; đảo cực thì quay ngược.</p>`;
-      } else if (comp.type === 'led') {
+      } else if (comp.type === 'led' || comp.type === 'ledbar') {
         // Ô chọn màu luôn hiện đúng màu thật của LED: nếu màu hiện tại
         // không nằm trong bảng màu (vd LED Lab 2 cũ màu #16A34A, hoặc
         // mạch đã lưu từ trước) thì thêm nó làm lựa chọn đang chọn, tránh
@@ -1111,7 +1112,9 @@ void main() {
           <div class="bench-conns">
             <div class="bench-conn"><span>LED</span><span id="inspLedState">${ledSt ? (ledSt.on ? 'Đang sáng' : 'Tắt') : '—'}</span></div>
           </div>
-          <p class="sub">LED sáng khi anode ở mức 1 và cathode về GND (hoặc mức 0). Bên bị cắt vát trên vành LED là cathode (chân K); bên tròn là anode (chân A).</p>`;
+          <p class="sub">${comp.type === 'ledbar'
+            ? 'LED 1 thanh sáng khi anode ở mức 1 và cathode về GND (hoặc mức 0). Chân A là anode, chân K là cathode. Xếp 7 thanh thành số 7 đoạn: nối các chân A tới chân PORT, các chân K chung về GND.'
+            : 'LED sáng khi anode ở mức 1 và cathode về GND (hoặc mức 0). Bên bị cắt vát trên vành LED là cathode (chân K); bên tròn là anode (chân A).'}</p>`;
       } else if (comp.type === 'pot') {
         // Số volt wiper đọc từ SOLVER (điện áp thật của net chân VCC ×
         // pct), không tính (pct/100)*5: PSU 3V, núm 50% thì ~1,5V; chân
@@ -1297,7 +1300,7 @@ void main() {
         const term = l.term.startsWith('PIC.') ? l.term.slice(4) : l.term;
         // LED: ghi rõ luôn chân nào anode/cathode (Điệp 01/12) — chân A
         // là anode, chân K là cathode (bên vành bị cắt vát).
-        const termLabel = comp.type === 'led' ? (l.term === 'A' ? 'A · anode' : l.term === 'K' ? 'K · cathode' : term) : term;
+        const termLabel = (comp.type === 'led' || comp.type === 'ledbar') ? (l.term === 'A' ? 'A · anode' : l.term === 'K' ? 'K · cathode' : term) : term;
         return `<div class="bench-conn"><span>${esc(termLabel)}</span><span>${l.hole ? esc(holeName(l.hole)) : 'ngoài board'}</span></div>`;
       }).join('')}</div>` : '';
       // Mục "Cọc" (chỉ hiện sóng ngoài bàn): 3 cọc CH1/CH2/GND + trạng
@@ -2205,6 +2208,19 @@ void main() {
       g.add(flange);
       const body = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 5.5, 16), mat);
       body.position.set(1.27, 8.25, 0);
+      body.castShadow = true;
+      g.add(body);
+      ledMats.set(comp.id, mat);
+    } else if (comp.type === 'ledbar') {
+      // LED 1 thanh: hộp chữ nhật nằm ngang dọc theo 2 chân (A ở x=0,
+      // K ở x=3 cột = 7,62mm), dài 7,62mm, rộng 2mm, cao 2,5mm, đáy
+      // y=5,5 như LED tròn. Thân vẽ trong nhóm g (xoay theo rot) nên
+      // chạy đúng hướng chân ở mọi rot; chân đã xoay đúng lỗ nhờ
+      // legOffsets (nhóm con xoay ngược), không tự tính lại vị trí chân.
+      const color = comp.props?.color || '#DC2626';
+      const mat = new THREE.MeshStandardMaterial({ color, emissive: new THREE.Color(color), emissiveIntensity: 0.15, roughness: 0.3 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(7.62, 2.5, 2), mat);
+      body.position.set(3.81, 6.75, 0);
       body.castShadow = true;
       g.add(body);
       ledMats.set(comp.id, mat);
@@ -3756,7 +3772,7 @@ void main() {
   function updateInspectorLed(ledStates) {
     if (!selected || selected.kind !== 'comp') return;
     const comp = state.components.find((c) => c.id === selected.id);
-    if (!comp || comp.type !== 'led') return;
+    if (!comp || (comp.type !== 'led' && comp.type !== 'ledbar')) return;
     const s = (ledStates || []).find((x) => x.id === comp.id);
     const el = inspectorEl.querySelector('#inspLedState');
     if (el) el.textContent = s ? (s.on ? 'Đang sáng' : 'Tắt') : '—';

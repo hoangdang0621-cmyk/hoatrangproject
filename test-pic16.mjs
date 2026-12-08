@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { assemble, createCPU, parseIntelHex, exportHex, disassemble, ProgramRunner, cyclesForElapsedMs, LCD, applySolvedVoltages, configFoscMode, cpuStateSnapshot, REGISTERS, FIELD_NAMES } from './public/pic16.js';
 import { defaultNetlist, resolvePeripherals, checkWiring, ledStates, buzzerStates, sevenSegStates, SEVEN_SEG_TERMS, applyButtonToCpu, applyPotToCpu, applyKeypadToCpu, KEYPAD_KEYS, PIC_PINS, netLevel, SIGNAL_COLORS } from './public/wiring.js';
-import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picLegOffsets, picAnchor, legsFor, canPlace, rotateComponent, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps } from './public/bench-model.js';
+import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picLegOffsets, picAnchor, legsFor, legOffsets, canPlace, rotateComponent, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps } from './public/bench-model.js';
 import { LABS, getLab, buildLabState } from './public/labs.js';
 import { buildSolverNets, solveLinear, solveCircuit, meterReadings, motorReadings, MOTOR_MAX_RPM, scopeVoltages, pushScopeSample, SCOPE_MAX_SAMPLES, formatVolts, formatAmps, formatCurrentDirection, LED_FORWARD_VOLTS, LED_SERIES_OHMS, PIC_OUTPUT_VOLTS, sevenSegReadings, sevenSegDigit, BUZZER_OHMS, BUZZER_ON_VOLTS, LED_MAX_VOLTS, serialWiringMap } from './public/circuit-solver.js';
 import { compileC, C_VERSION } from './public/c-compiler.js';
@@ -721,6 +721,141 @@ function rewire(netlist, a, b, a2, b2) {
   check('(b-h) LED vào a10 đặt được', canPlace(st, 'led', 'a10', 0).ok === true, '');
   check('(b-h) LED ở j62 xoay 90° rơi ra ngoài board', canPlace(st, 'led', 'j62', 1).ok === false, JSON.stringify(canPlace(st, 'led', 'j62', 1)));
   check('(b-h) LED ở a10 xoay 90° đặt được (chân sang b10)', canPlace(st, 'led', 'a10', 1).ok === true, '');
+}
+
+// Nhóm (lb): LED 1 thanh ('ledbar') — 1 đoạn thẳng duy nhất, 2 chân
+// A/K cách nhau 3 cột; điện như LED tròn (diode 2V nối tiếp 10Ω),
+// xếp 7 cái thành hàng LED 7 thanh. Test độc lập, không qua chương
+// trình C (trừ lb-e chạy blink như LED tròn để chứng minh đường CPU).
+// (lb-a) Chân, xoay, id, props mặc định, nhãn, sanitizeState
+{
+  const offs = (rot) => legOffsets('ledbar', rot).map((o) => o.term + ':' + o.dc + ',' + o.dr).join(' ');
+  check('(lb-a) ledbar có 2 chân A/K, rot 0: A 0,0 K 3,0', offs(0) === 'A:0,0 K:3,0', offs(0));
+  check('(lb-a) ledbar rot 1: K 0,3', offs(1) === 'A:0,0 K:0,3', offs(1));
+  check('(lb-a) ledbar rot 2: K -3,0', offs(2) === 'A:0,0 K:-3,0', offs(2));
+  check('(lb-a) ledbar rot 3: K 0,-3', offs(3) === 'A:0,0 K:0,-3', offs(3));
+  const legsAt = (anchor, rot) => legsFor({ type: 'ledbar', anchor, rot }).map((l) => l.term + '=' + l.hole).join(',');
+  check('(lb-a) chân c10 rot 0: A=c10, K=c13', legsAt('c10', 0) === 'A=c10,K=c13', legsAt('c10', 0));
+  check('(lb-a) chân c10 rot 1: A=c10, K=f10', legsAt('c10', 1) === 'A=c10,K=f10', legsAt('c10', 1));
+  check('(lb-a) chân c10 rot 2: A=c10, K=c7', legsAt('c10', 2) === 'A=c10,K=c7', legsAt('c10', 2));
+  check('(lb-a) chân e10 rot 3: A=e10, K=b10', legsAt('e10', 3) === 'A=e10,K=b10', legsAt('e10', 3));
+  const st0 = defaultBenchState();
+  check('(lb-a) canPlace ledbar c10 được, b22 (chân PIC) không',
+    canPlace(st0, 'ledbar', 'c10', 0).ok === true && canPlace(st0, 'ledbar', 'b22', 0).ok === false, '');
+  check('(lb-a) nextComponentId ledbar -> LB0, thêm LB0 rồi -> LB1',
+    nextComponentId(st0, 'ledbar') === 'LB0'
+    && (() => { st0.components.push({ id: 'LB0', type: 'ledbar', anchor: 'c10', rot: 0, props: { color: '#DC2626' } }); return nextComponentId(st0, 'ledbar') === 'LB1'; })(), '');
+  check('(lb-a) defaultProps ledbar màu đỏ #DC2626 như LED tròn',
+    JSON.stringify(defaultProps('ledbar')) === JSON.stringify({ color: '#DC2626' }), JSON.stringify(defaultProps('ledbar')));
+  check('(lb-a) compLabel LB0 = "LED 1 thanh 0"',
+    compLabel({ id: 'LB0', type: 'ledbar' }) === 'LED 1 thanh 0', compLabel({ id: 'LB0', type: 'ledbar' }));
+  const s = sanitizeState({ size: 830, components: [{ id: 'LB0', type: 'ledbar', anchor: 'c10', rot: 0, props: { color: '#16A34A' } }], wires: [] });
+  check('(lb-a) sanitizeState giữ ledbar + props màu',
+    s.components.some((c) => c.id === 'LB0' && c.type === 'ledbar' && c.props.color === '#16A34A'), JSON.stringify(s.components));
+}
+
+// (lb-b) Solver (không qua CPU): A=5V/K=GND sáng, dòng nhánh ≈ 0,3A
+// = (5-2)/10; ngược cực tắt; không nối tắt. LED tròn cùng mạch vẫn sáng.
+{
+  const approx = (v, target, tol) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v - target) <= tol;
+  const ledOnOf = (st, cpu) => ledStates(solveCircuit(st, cpu), st);
+  const st = defaultBenchState(830);
+  st.components.push({ id: 'LB0', type: 'ledbar', anchor: 'c10', rot: 0, props: { color: '#DC2626' } });
+  st.components.push({ id: 'LED0', type: 'led', anchor: 'a48', rot: 0, props: { color: '#DC2626' } });
+  st.wires.push({ id: 'T-L1', a: 'c10', b: 'T+10', color: '#DC2626' });
+  st.wires.push({ id: 'T-L2', a: 'c13', b: 'T-13', color: '#0F172A' });
+  st.wires.push({ id: 'T-L3', a: 'a48', b: 'T+48', color: '#DC2626' });
+  st.wires.push({ id: 'T-L4', a: 'a49', b: 'T-49', color: '#0F172A' });
+  const cpu = createCPU();
+  const states = ledOnOf(st, cpu);
+  check('(lb-b) LB0 A=5V/K=GND: SÁNG, LED tròn cùng mạch cũng SÁNG',
+    states.find((s) => s.id === 'LB0').on === true && states.find((s) => s.id === 'LED0').on === true, JSON.stringify(states));
+  check('(lb-b) dòng qua LB0 ≈ 0,3A (diode 2V + 10Ω)',
+    approx(solveCircuit(st, cpu).branchCurrent.get('LB0'), 0.3, 0.02), String(solveCircuit(st, cpu).branchCurrent.get('LB0')));
+  // Ngược cực: A về GND, K về +5V thì tắt.
+  const stRev = defaultBenchState(830);
+  stRev.components.push({ id: 'LB0', type: 'ledbar', anchor: 'c10', rot: 0, props: { color: '#DC2626' } });
+  stRev.wires.push({ id: 'T-R1', a: 'c10', b: 'T-10', color: '#0F172A' });
+  stRev.wires.push({ id: 'T-R2', a: 'c13', b: 'T+13', color: '#DC2626' });
+  check('(lb-b) LB0 ngược cực (A=GND, K=5V): TẮT',
+    ledOnOf(stRev, createCPU()).find((s) => s.id === 'LB0').on === false, '');
+  // Không nối gì: lơ lửng thì tắt.
+  const stFloat = defaultBenchState(830);
+  stFloat.components.push({ id: 'LB0', type: 'ledbar', anchor: 'c10', rot: 0, props: { color: '#DC2626' } });
+  check('(lb-b) LB0 không nối dây: TẮT',
+    ledOnOf(stFloat, createCPU()).find((s) => s.id === 'LB0').on === false, '');
+}
+
+// (lb-c) 7 LED 1 thanh độc lập: 4 sáng / 3 tắt theo đúng cách đấu
+// của từng cái, không ảnh hưởng nhau.
+{
+  const st = defaultBenchState(830);
+  const anchors = ['c10', 'c14', 'c18', 'c42', 'c46', 'h10', 'h14'];
+  const wantOn = [true, false, true, false, true, false, true];
+  anchors.forEach((a, i) => st.components.push({ id: 'LB' + i, type: 'ledbar', anchor: a, rot: 0, props: { color: '#DC2626' } }));
+  const legsOf = (a) => legsFor({ type: 'ledbar', anchor: a, rot: 0 });
+  anchors.forEach((a, i) => {
+    const [la, lk] = legsOf(a);
+    const on = wantOn[i];
+    st.wires.push({ id: 'T-7A' + i, a: la.hole, b: on ? 'T+' + (10 + i) : 'T-' + (10 + i), color: '#DC2626' });
+    st.wires.push({ id: 'T-7K' + i, a: lk.hole, b: on ? 'T-' + (10 + i) : 'T+' + (10 + i), color: '#0F172A' });
+  });
+  const states = ledStates(solveCircuit(st, createCPU()), st);
+  check('(lb-c) 7 ledbar: đủ 7 trạng thái, LB0..LB6 đúng sáng/tắt từng cái',
+    states.length === 7 && wantOn.every((w, i) => states.find((s) => s.id === 'LB' + i).on === w),
+    JSON.stringify(states));
+}
+
+// (lb-d) Mapping + cảnh báo như LED tròn: anode -> chân PIC, cathode
+// về GND, thiếu điện trở thì cảnh báo, có điện trở nối tiếp thì hết.
+{
+  const st = defaultBenchState();
+  st.components.push({ id: 'LB0', type: 'ledbar', anchor: 'b29', rot: 0, props: { color: '#DC2626' } });
+  st.wires.push({ id: 'W10', a: 'b32', b: 'T-5', color: '#0F172A' });
+  const mapping = resolvePeripherals(benchToNetlist(st));
+  const lb = mapping.leds.find((x) => x.id === 'LB0');
+  check('(lb-d) LB0 bàn: anode -> RB0, cathode -> GND, không kèm điện trở',
+    lb && lb.pin.id === 'RB0' && lb.gnd === true && lb.hasResistor === false, JSON.stringify(lb));
+  const warns = checkWiring(benchToNetlist(st));
+  check('(lb-d) LB0 không điện trở được cảnh báo', warns.some((w) => w.message.includes('không có điện trở')), JSON.stringify(warns.map((w) => w.message)));
+  const stR = defaultBenchState();
+  stR.components.push({ id: 'LB0', type: 'ledbar', anchor: 'c20', rot: 0, props: { color: '#DC2626' } });
+  stR.components.push({ id: 'R0', type: 'resistor', anchor: 'c10', rot: 0, props: { value: 220 } });
+  stR.wires.push({ id: 'W10', a: 'c10', b: 'h38', color: '#2563EB' });
+  stR.wires.push({ id: 'W11', a: 'c14', b: 'c20', color: '#2563EB' });
+  stR.wires.push({ id: 'W12', a: 'c23', b: 'T-5', color: '#0F172A' });
+  const nlR = benchToNetlist(stR);
+  const lbR = resolvePeripherals(nlR).leds.find((x) => x.id === 'LB0');
+  check('(lb-d) điện trở nối tiếp: LB0 hasResistor=true, anode -> RC2',
+    lbR && lbR.hasResistor === true && lbR.pin.id === 'RC2', JSON.stringify(lbR));
+  check('(lb-d) điện trở nối tiếp: hết cảnh báo thiếu điện trở',
+    !checkWiring(nlR).some((w) => w.message.includes('không có điện trở')), '');
+}
+
+// (lb-e) LB0 chạy thật theo code blink RB0 (đường legacy như LED tròn)
+{
+  const st = defaultBenchState();
+  st.components.push({ id: 'LB0', type: 'ledbar', anchor: 'b29', rot: 0, props: { color: '#DC2626' } });
+  st.wires.push({ id: 'W10', a: 'b32', b: 'T-5', color: '#0F172A' });
+  const { cpu, mapping } = loadWiredExample('blink', benchToNetlist(st));
+  runUntil(cpu, 100000);
+  const on = ledStates(cpu, mapping).find((s) => s.id === 'LB0').on;
+  check('(lb-e) LB0 RB0: sau 100k chu kỳ LB0 sáng', on, `LB0=${on} PORTB=${cpu.readPort(1).toString(16)}`);
+  runUntil(cpu, 300000);
+  const off = ledStates(cpu, mapping).find((s) => s.id === 'LB0').on;
+  check('(lb-e) LB0 RB0: sau 300k chu kỳ LB0 tắt', !off, `LB0=${off}`);
+}
+
+// (lb-f) bench.js: palette + mesh + inspector có ledbar (soát mã nguồn,
+// vì Node không chạy được Three.js/DOM của bench.js).
+{
+  check('(lb-f) bench.js: palette + mesh + inspector có ledbar',
+    (() => {
+      const src = readFileSync(new URL('./public/bench.js', import.meta.url), 'utf8');
+      return src.includes("type: 'ledbar'") && src.includes('LED 1 thanh')
+        && src.includes("comp.type === 'ledbar'") && src.includes('ledMats.set(comp.id, mat)')
+        && src.includes("LB\\d+");
+    })(), '');
 }
 
 // (b-i) sanitizeState: dữ liệu rác -> về bàn mặc định
