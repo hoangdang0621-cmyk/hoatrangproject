@@ -320,6 +320,9 @@ export const LEG_LAYOUTS = {
   ledbar: [{ term: 'A', dc: 0, dr: 0 }, { term: 'K', dc: 3, dr: 0 }],
   resistor: [{ term: 'L1', dc: 0, dr: 0 }, { term: 'L2', dc: 4, dr: 0 }],
   button: [{ term: 'T1', dc: 0, dr: 0 }, { term: 'T2', dc: 1, dr: 0 }],
+  // Nút bấm giữ (latchbtn): 2 chân T1/T2 như nút nhấn thường, nhưng đóng
+  // mạch theo props.latched (bấm 1 lần chốt luôn) thay vì theo nhấn giữ.
+  latchbtn: [{ term: 'T1', dc: 0, dr: 0 }, { term: 'T2', dc: 1, dr: 0 }],
   pot: [{ term: 'VCC', dc: 0, dr: 0 }, { term: 'W', dc: 1, dr: 0 }, { term: 'GND', dc: 2, dr: 0 }],
   // LCD 16x2 HD44780: 12 chân. Thứ tự khớp chân thật của module:
   // VSS(1), VDD(2), RS(4), E(6), D0–D7(7–14) — VO(3) chỉnh độ tương
@@ -501,12 +504,28 @@ export function legOffsets(type, rot = 0) {
 // thanh, hở chân (Điệp 08/12: ledbar xoay đứng qua 2 bên board, ảnh
 // chụp cho thấy chân phải nằm ngoài đầu thanh). Tính đúng bằng rowZ như
 // chân, bench.js dùng số này làm dài thân.
-export function ledbarSpanMM(rot = 0, anchorR = 0, rows = DEFAULT_SIZE) {
-  const offs = legOffsets('ledbar', rot);
-  const k = offs[1] || { dc: 3, dr: 0 };
-  const dx = k.dc * PITCH;
-  const dz = rowZ(anchorR + k.dr, rows) - rowZ(anchorR, rows);
+// Khoảng cách VẬT LÝ giữa 2 chân ngoài cùng của 1 linh kiện 1 hàng chân
+// (điện trở, tụ, thạch anh, còi, LED, nút, LED 1 thanh, chiết áp): tính
+// từ legOffsets đã xoay + rowZ, như chân thật. Nằm ngang thì bằng số lỗ ×
+// 2,54mm; dựng đứng qua ranh giới đoạn 5 hàng (kênh giữa e|f...) thì cộng
+// thêm 1 khe SEGMENT_GAP_MM = 2,54mm mỗi khe qua (xem rowZ). Thân/link
+// cố định theo khoảng nằm ngang sẽ ngắn hơn khoảng chân thật khi qua khe,
+// chân lòi ra ngoài đầu thân, hở chân (Điệp 08/12: ledbar xoay đứng;
+// điện trở xoay đứng, cùng gốc). Chỉ dùng cho linh kiện 1 hàng chân —
+// chân đầu và chân cuối trong LEG_LAYOUTS là 2 đầu của hàng đó.
+// (sevenseg/keypad/LCD/PIC nhiều hàng chân không dùng hàm này; sevenseg
+// đã tự tính thân từ offs của chân.)
+export function legSpanMM(type, rot = 0, anchorR = 0, rows = DEFAULT_SIZE) {
+  const offs = legOffsets(type, rot);
+  if (offs.length < 2) return 0;
+  const a = offs[0], b = offs[offs.length - 1];
+  const dx = (b.dc - a.dc) * PITCH;
+  const dz = rowZ(anchorR + b.dr, rows) - rowZ(anchorR + a.dr, rows);
   return Math.hypot(dx, dz);
+}
+
+export function ledbarSpanMM(rot = 0, anchorR = 0, rows = DEFAULT_SIZE) {
+  return legSpanMM('ledbar', rot, anchorR, rows);
 }
 
 // Lỗ của từng chân linh kiện: [{term, hole}] (hole null nếu rơi ngoài board).
@@ -775,6 +794,17 @@ function makeUnionFind() {
   return { find, union, ensure };
 }
 
+// Id các nút bấm giữ đang chốt (props.latched === true) trong state —
+// nguồn duy nhất quyết định latchbtn nào đang đóng mạch. bench.js đưa
+// danh sách này vào pressedIds() để netlist/solver/CPU thấy nút giữ đã
+// chốt như nút thường đang được nhấn giữ; test Node dùng thẳng hàm này.
+export function latchedButtonIds(state) {
+  if (!state || !Array.isArray(state.components)) return [];
+  return state.components
+    .filter((c) => c.type === 'latchbtn' && c.props && c.props.latched === true)
+    .map((c) => c.id);
+}
+
 // Nhóm các terminal theo net: { groups: Map root -> {terms, vcc, gnd, strips},
 //   termRoot: Map term -> root, resistorRoots: Set root }.
 // - terminal = 'LED0.A', 'PIC.RB0'...
@@ -853,9 +883,12 @@ export function buildBenchNets(state, pressedIds = [], pressedKeypad = null) {
   // Nút bấm đang nhấn giữ = công tắc đóng: nối 2 strip của 2 chân T1–T2
   // lại với nhau (như 1 dây nối tắt 2 strip). Trạng thái nhấn giữ là nhất
   // thời (nhấn giữ chuột), không lưu vào localStorage — người gọi truyền
-  // pressedIds vào mỗi lần dựng netlist.
+  // pressedIds vào mỗi lần dựng netlist. Nút bấm GIỮ cũng vậy khi đã chốt
+  // (props.latched): pressedIds đã gồm id các latchbtn đang chốt (xem
+  // latchedButtonIds + pressedIds() trong bench.js) nên vòng này không
+  // cần đọc props — chỉ cần nhận cả 2 type.
   for (const comp of state.components) {
-    if (comp.type !== 'button' || !pressedIds.includes(comp.id)) continue;
+    if ((comp.type !== 'button' && comp.type !== 'latchbtn') || !pressedIds.includes(comp.id)) continue;
     const keys = legsFor(comp, size).map((l) => (l.hole ? stripKey(l.hole, size) : null)).filter(Boolean);
     keys.forEach((k) => ensure(k));
     for (let i = 1; i < keys.length; i++) union(keys[0], keys[i]);
@@ -1174,7 +1207,7 @@ export function meterPostPos(state, id) {
 // này hardcode ở đây, không lấy từ bảng chân nữa).
 export const METER_LEG_DC_OLD = { P: 0, N: 4 };
 
-const KIND_LABEL = { led: 'LED', ledbar: 'LED 1 thanh', button: 'Nút', pot: 'Chiết áp', lcd: 'LCD', buzzer: 'Còi', multimeter: 'Đồng hồ đo', oscilloscope: 'Đồng hồ hiện sóng', capacitor: 'Tụ gốm', crystal: 'Thạch anh', sevenseg: 'LED 7 thanh', keypad: 'Bàn phím 4x4', motor: 'Động cơ DC', serial: 'Màn hình Serial', label: 'Nhãn dán' };
+const KIND_LABEL = { led: 'LED', ledbar: 'LED 1 thanh', button: 'Nút', latchbtn: 'Nút bấm giữ', pot: 'Chiết áp', lcd: 'LCD', buzzer: 'Còi', multimeter: 'Đồng hồ đo', oscilloscope: 'Đồng hồ hiện sóng', capacitor: 'Tụ gốm', crystal: 'Thạch anh', sevenseg: 'LED 7 thanh', keypad: 'Bàn phím 4x4', motor: 'Động cơ DC', serial: 'Màn hình Serial', label: 'Nhãn dán' };
 export function compLabel(comp) {
   const n = comp.id.replace(/^[A-Z]+/, '');
   if (comp.type === 'pic') return 'PIC16F877A';
@@ -1216,7 +1249,7 @@ export function benchToNetlist(state, pressedIds = [], pressedKeypad = null) {
       let hasR = !!(root && resistorRoots.has(root));
       if (!hasR && root) {
         for (const b of state.components) {
-          if (b.type !== 'button') continue;
+          if (b.type !== 'button' && b.type !== 'latchbtn') continue;
           const r1 = termRoot.get(b.id + '.T1');
           const r2 = termRoot.get(b.id + '.T2');
           if ((r1 === root && r2 !== undefined && resistorRoots.has(r2))
@@ -1245,7 +1278,7 @@ export function benchToNetlist(state, pressedIds = [], pressedKeypad = null) {
 // ---------------------------------------------------------------------------
 // Id linh kiện mới (khớp mẫu wiring.js: LED0, BTN0, POT0, LCD0, BUZ0, R0).
 // ---------------------------------------------------------------------------
-const ID_PREFIX = { led: 'LED', ledbar: 'LB', resistor: 'R', button: 'BTN', pot: 'POT', lcd: 'LCD', buzzer: 'BUZ', psu: 'PSU', multimeter: 'MM', oscilloscope: 'OSC', capacitor: 'C', crystal: 'X', sevenseg: 'SEG', keypad: 'KP', motor: 'M', serial: 'SER', label: 'LBL' };
+const ID_PREFIX = { led: 'LED', ledbar: 'LB', resistor: 'R', button: 'BTN', latchbtn: 'LT', pot: 'POT', lcd: 'LCD', buzzer: 'BUZ', psu: 'PSU', multimeter: 'MM', oscilloscope: 'OSC', capacitor: 'C', crystal: 'X', sevenseg: 'SEG', keypad: 'KP', motor: 'M', serial: 'SER', label: 'LBL' };
 export function nextComponentId(state, type) {
   const pre = ID_PREFIX[type] || 'C';
   let n = -1;
@@ -1258,6 +1291,7 @@ export function nextComponentId(state, type) {
 
 export function defaultProps(type) {
   if (type === 'led' || type === 'ledbar') return { color: '#DC2626' };
+  if (type === 'latchbtn') return { latched: false }; // bấm 1 lần chốt đóng, bấm nữa mới ngắt
   if (type === 'resistor') return { value: 220 };
   if (type === 'pot') return { pct: 0 };
   if (type === 'psu') return { volts: PSU_VOLTS_DEFAULT };
@@ -1381,6 +1415,9 @@ export function cleanNewProps(type, props) {
   } else if (type === 'motor') {
     const v = Number(p.value);
     p.value = Number.isFinite(v) && v > 0 ? v : 100;
+  } else if (type === 'latchbtn') {
+    // Nút bấm giữ: trạng thái chốt chỉ true/false (state cũ/prop lạ về false = đang mở).
+    p.latched = p.latched === true;
   } else if (type === 'label') {
     // Nhãn dán: rộng 1..20 cột, cao 1..10 hàng, chữ tối đa 60 ký tự,
     // màu nền/chữ phải là mã hex 6 số, sai thì về mặc định.
@@ -1579,7 +1616,7 @@ export function sanitizeState(raw) {
     // thạch anh đúng 1 trong 3 tần số, common chỉ cathode/anode, động cơ
     // điện trở cuộn dây Ω dương); loại khác giữ nguyên props đã lưu
     // (thiếu thì lấy mặc định).
-    const finalProps = (type === 'capacitor' || type === 'crystal' || type === 'sevenseg' || type === 'motor')
+    const finalProps = (type === 'capacitor' || type === 'crystal' || type === 'sevenseg' || type === 'motor' || type === 'latchbtn')
       ? cleanNewProps(type, props)
       : (Object.keys(props).length ? props : defaultProps(type));
     components.push({ id: c.id, type, anchor, rot: c.rot || 0, props: finalProps });
@@ -1719,7 +1756,7 @@ export function pruneStateForSize(state, newSize) {
     if (!LEG_LAYOUTS[type] || !parseHole(comp.anchor, size)) { removed.components.push(comp.id); continue; }
     const chk = canPlace(probe, type, comp.anchor, comp.rot || 0);
     if (!chk.ok) { removed.components.push(comp.id); continue; }
-    const finalProps = (type === 'capacitor' || type === 'crystal' || type === 'sevenseg' || type === 'motor')
+    const finalProps = (type === 'capacitor' || type === 'crystal' || type === 'sevenseg' || type === 'motor' || type === 'latchbtn')
       ? cleanNewProps(type, props)
       : (Object.keys(props).length ? props : defaultProps(type));
     keptComponents.push({ id: comp.id, type, anchor: comp.anchor, rot: comp.rot || 0, props: finalProps });

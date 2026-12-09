@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { assemble, createCPU, parseIntelHex, exportHex, disassemble, ProgramRunner, cyclesForElapsedMs, LCD, applySolvedVoltages, configFoscMode, cpuStateSnapshot, REGISTERS, FIELD_NAMES } from './public/pic16.js';
 import { defaultNetlist, resolvePeripherals, checkWiring, ledStates, buzzerStates, sevenSegStates, SEVEN_SEG_TERMS, applyButtonToCpu, applyPotToCpu, applyKeypadToCpu, KEYPAD_KEYS, PIC_PINS, netLevel, SIGNAL_COLORS } from './public/wiring.js';
-import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picLegOffsets, picAnchor, legsFor, legOffsets, ledbarSpanMM, canPlace, rotateComponent, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps, labelRectAt, labelRect, compFootprint, overlapsLabel, checkLabelPlacement } from './public/bench-model.js';
+import { PITCH, SEGMENT_GAP_MM, rowZ, HOLE_RADIUS, HOLE_HEIGHT, HOLE_TOP_ABOVE_BOARD, holeCenterY, depthPrecisionAt, MAX_CAMERA_DISTANCE, SEGMENT_LINE_WIDTH_MM, segmentBoundaries, allHoles, stripKey, parseHole, holePos, holeId, rowLabel, rowIndexFromLabel, migrateOldHoleId, picLegs, picLegsForAnchor, picLegOffsets, picAnchor, legsFor, legOffsets, ledbarSpanMM, legSpanMM, latchedButtonIds, canPlace, rotateComponent, buildBenchNets, benchToNetlist, defaultBenchState, sanitizeState, boardSize, picCol, picRows, picBodyDepth, picBodyDepthForRows, bodyDepth, pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop, normalizeSize, holeCount, sizeLabel, sameSize, compLabel, nextComponentId, defaultProps, psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ, parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ, parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ, parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ, normalizeWireEnd, clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf, CRYSTAL_FREQS, cleanNewProps, labelRectAt, labelRect, compFootprint, overlapsLabel, checkLabelPlacement } from './public/bench-model.js';
 import { LABS, getLab, buildLabState } from './public/labs.js';
 import { buildSolverNets, solveLinear, solveCircuit, meterReadings, motorReadings, MOTOR_MAX_RPM, scopeVoltages, pushScopeSample, SCOPE_MAX_SAMPLES, formatVolts, formatAmps, formatCurrentDirection, LED_FORWARD_VOLTS, LED_SERIES_OHMS, PIC_OUTPUT_VOLTS, sevenSegReadings, sevenSegDigit, BUZZER_OHMS, BUZZER_ON_VOLTS, LED_MAX_VOLTS, serialWiringMap } from './public/circuit-solver.js';
 import { compileC, C_VERSION } from './public/c-compiler.js';
@@ -2342,6 +2342,181 @@ function switchCircuit() {
   check('(i-d) nút nối thẳng VCC–GND: cảnh báo nối tắt nguồn cả khi mở lẫn khi nhấn',
     warnsOpen.some((m) => m.includes('nối thẳng VCC–GND')) && warnsPressed.some((m) => m.includes('nối thẳng VCC–GND')),
     JSON.stringify(warnsOpen));
+}
+
+// ===========================================================================
+// (lt) NÚT BẤM GIỮ (latchbtn) — bấm 1 lần chốt đóng mạch, bấm nữa mới ngắt
+// (Điệp 09/12). Điện như nút thường nhưng trạng thái chốt lưu trong
+// props.latched; netlist/solver/CPU thấy nút đã chốt qua pressedIds chung
+// (latchedButtonIds). Tương tác click/mesh/Inspector là DOM/Three.js nên
+// chỉ soát mã nguồn bench.js, không test được bằng Node.
+// ===========================================================================
+// (lt-a) Model: chân, id, props mặc định, cleanNewProps, sanitizeState, latchedButtonIds
+{
+  const offs = (rot) => legOffsets('latchbtn', rot).map((o) => `${o.term}:${o.dc},${o.dr}`).join(' ');
+  check('(lt-a) latchbtn có 2 chân T1/T2, rot 0: T1 0,0 T2 1,0', offs(0) === 'T1:0,0 T2:1,0', offs(0));
+  check('(lt-a) latchbtn rot 1: T2 0,1', offs(1) === 'T1:0,0 T2:0,1', offs(1));
+  check('(lt-a) latchbtn rot 2: T2 -1,0', offs(2) === 'T1:0,0 T2:-1,0', offs(2));
+  check('(lt-a) chân c10 rot 0: T1=c10, T2=c11',
+    legsFor({ id: 'LT0', type: 'latchbtn', anchor: 'c10', rot: 0 }, 830).map((l) => `${l.term}=${l.hole}`).join(',') === 'T1=c10,T2=c11', '');
+  const st0 = defaultBenchState();
+  check('(lt-a) nextComponentId latchbtn -> LT0, thêm LT0 rồi -> LT1',
+    nextComponentId(st0, 'latchbtn') === 'LT0'
+    && (() => { st0.components.push({ id: 'LT0', type: 'latchbtn', anchor: 'c10', rot: 0, props: { latched: true } }); return nextComponentId(st0, 'latchbtn') === 'LT1'; })(), '');
+  check('(lt-a) defaultProps latchbtn = { latched: false }',
+    JSON.stringify(defaultProps('latchbtn')) === JSON.stringify({ latched: false }), JSON.stringify(defaultProps('latchbtn')));
+  check('(lt-a) compLabel LT0 = "Nút bấm giữ 0"',
+    compLabel({ id: 'LT0', type: 'latchbtn' }) === 'Nút bấm giữ 0', compLabel({ id: 'LT0', type: 'latchbtn' }));
+  check('(lt-a) cleanNewProps latchbtn: true giữ, chuỗi lạ về false',
+    cleanNewProps('latchbtn', { latched: true }).latched === true && cleanNewProps('latchbtn', { latched: 'yes' }).latched === false, '');
+  const s = sanitizeState({ size: 830, components: [
+    { id: 'LT0', type: 'latchbtn', anchor: 'c10', rot: 0, props: { latched: true } },
+    { id: 'LT1', type: 'latchbtn', anchor: 'c14', rot: 0, props: { latched: 'yes' } },
+  ], wires: [] });
+  check('(lt-a) sanitizeState giữ LT0 đã chốt + chuẩn hóa LT1 về mở',
+    s.components.some((c) => c.id === 'LT0' && c.props.latched === true)
+    && s.components.some((c) => c.id === 'LT1' && c.props.latched === false), JSON.stringify(s.components));
+  const s2 = sanitizeState(JSON.parse(JSON.stringify({ size: 830, components: [
+    { id: 'LT0', type: 'latchbtn', anchor: 'c10', rot: 0, props: { latched: true } },
+  ], wires: [] })));
+  check('(lt-a) tải lại state (JSON round-trip): LT0 vẫn chốt',
+    s2.components.some((c) => c.id === 'LT0' && c.props.latched === true), JSON.stringify(s2.components));
+  check('(lt-a) latchedButtonIds: chốt -> [LT0], mở -> []',
+    JSON.stringify(latchedButtonIds({ components: [{ id: 'LT0', type: 'latchbtn', props: { latched: true } }] })) === JSON.stringify(['LT0'])
+    && JSON.stringify(latchedButtonIds({ components: [{ id: 'LT0', type: 'latchbtn', props: { latched: false } }] })) === JSON.stringify([])
+    && JSON.stringify(latchedButtonIds({ components: [] })) === JSON.stringify([]), '');
+}
+
+// (lt-b) Nút giữ là công tắc ở tầng strip: mở thì T1/T2 khác net, chốt thì cùng net
+{
+  const st = defaultBenchState();
+  st.components.push({ id: 'LT0', type: 'latchbtn', anchor: 'c14', rot: 0, props: { latched: false } });
+  const open = buildBenchNets(st, latchedButtonIds(st));
+  check('(lt-b) nút giữ mở: T1/T2 khác net, latchedButtonIds=[]',
+    open.termRoot.get('LT0.T1') !== open.termRoot.get('LT0.T2') && latchedButtonIds(st).length === 0, '');
+  st.components.find((c) => c.id === 'LT0').props.latched = true;
+  const closed = buildBenchNets(st, latchedButtonIds(st));
+  check('(lt-b) nút giữ chốt: T1/T2 cùng net, latchedButtonIds=[LT0]',
+    closed.termRoot.get('LT0.T1') === closed.termRoot.get('LT0.T2') && JSON.stringify(latchedButtonIds(st)) === JSON.stringify(['LT0']), '');
+}
+
+// (lt-c) Mạch PSU+ -> nút giữ -> LED -> GND: chốt thì SÁNG, mở thì TỐI
+{
+  const cpu = createCPU();
+  const ledOn = (st, pressedIds = []) => {
+    const mapping = resolvePeripherals(benchToNetlist(st, pressedIds));
+    return { on: ledStates(cpu, mapping).find((s) => s.id === 'LED0').on, mapping };
+  };
+  const mkSt = (latched) => {
+    const st = defaultBenchState();
+    st.components.push({ id: 'LED0', type: 'led', anchor: 'c10', rot: 0, props: { color: '#DC2626' } });
+    st.components.push({ id: 'LT0', type: 'latchbtn', anchor: 'c14', rot: 0, props: { latched } });
+    st.wires.push({ id: 'W10', a: 'PSU1.+', b: 'c14', color: '#DC2626' });
+    st.wires.push({ id: 'W11', a: 'c15', b: 'c10', color: '#DC2626' });
+    st.wires.push({ id: 'W12', a: 'c11', b: 'T-5', color: '#0F172A' });
+    return st;
+  };
+  const stOn = mkSt(true), stOff = mkSt(false);
+  check('(lt-c) PSU+ -> nút giữ -> LED -> GND: chốt thì SÁNG, mở thì TỐI',
+    ledOn(stOn, latchedButtonIds(stOn)).on === true && ledOn(stOff, latchedButtonIds(stOff)).on === false, '');
+  // Bấm 2 lần về mở: chốt rồi mở lại thì TỐI (mô phỏng toggle bằng props)
+  {
+    const st = mkSt(true);
+    const on1 = ledOn(st, latchedButtonIds(st)).on;
+    st.components.find((c) => c.id === 'LT0').props.latched = false;
+    const on2 = ledOn(st, latchedButtonIds(st)).on;
+    check('(lt-c) bấm 2 lần: lần 1 SÁNG, lần 2 TỐI', on1 === true && on2 === false, '');
+  }
+  // Điện trở nằm sau nút giữ đang mở: hasResistor=true như nút thường
+  {
+    const st = defaultBenchState();
+    st.components.push({ id: 'LED0', type: 'led', anchor: 'c10', rot: 0, props: { color: '#DC2626' } });
+    st.components.push({ id: 'R0', type: 'resistor', anchor: 'd12', rot: 0, props: { value: 1 } });
+    st.components.push({ id: 'LT0', type: 'latchbtn', anchor: 'c14', rot: 0, props: { latched: false } });
+    st.wires.push({ id: 'W10', a: 'PSU1.+', b: 'd12', color: '#DC2626' });
+    st.wires.push({ id: 'W11', a: 'd16', b: 'c14', color: '#DC2626' });
+    st.wires.push({ id: 'W12', a: 'c15', b: 'c10', color: '#DC2626' });
+    st.wires.push({ id: 'W13', a: 'c11', b: 'T-5', color: '#0F172A' });
+    const r = ledOn(st);
+    check('(lt-c) R 1Ω sau nút giữ đang mở: hasResistor=true, LED TỐI',
+      r.on === false && r.mapping.leds[0].hasResistor === true, JSON.stringify(r.mapping.leds[0]));
+  }
+}
+
+// (lt-d) Nút giữ với chân PIC vẫn active-low + pull-up (T1 nối dây tới RB1 lỗ b28, T2 về GND)
+{
+  const st = defaultBenchState();
+  st.components.push({ id: 'LT0', type: 'latchbtn', anchor: 'c10', rot: 0, props: { latched: false } });
+  st.wires.push({ id: 'W10', a: 'c10', b: 'b28', color: '#2563EB' });
+  st.wires.push({ id: 'W11', a: 'c11', b: 'T-5', color: '#0F172A' });
+  const cpu = createCPU();
+  const mapping = resolvePeripherals(benchToNetlist(st));
+  cpu.setWiring(mapping);
+  check('(lt-d) nút giữ nối RB1–GND: mapping pin=RB1, otherLevel=0',
+    mapping.buttons[0].pin && mapping.buttons[0].pin.id === 'RB1' && mapping.buttons[0].otherLevel === 0,
+    JSON.stringify(mapping.buttons[0]));
+  applyButtonToCpu(cpu, mapping, 'LT0', true);
+  check('(lt-d) nút giữ RB1: chốt -> RB1 đọc mức 0', cpu.pinLevel(1, 1) === 0, '');
+  applyButtonToCpu(cpu, mapping, 'LT0', false);
+  check('(lt-d) nút giữ RB1: mở -> RB1 đọc mức 1 (pull-up)', cpu.pinLevel(1, 1) === 1, '');
+  // Chốt (netlist đóng công tắc): chân RB1 nối về GND nhưng KHÔNG báo xung đột giả
+  const warnsLatched = checkWiring(benchToNetlist(st, ['LT0']));
+  check('(lt-d) nút giữ RB1 đang chốt: không cảnh báo "2 nguồn tín hiệu" giả',
+    !warnsLatched.some((w) => w.id.startsWith('conflict-') || w.message.includes('2 nguồn tín hiệu')),
+    JSON.stringify(warnsLatched.map((w) => w.message)));
+  // Mapping với netlist đóng: pin vẫn là RB1, otherLevel vẫn 0, chốt vẫn kéo về 0
+  const mapping2 = resolvePeripherals(benchToNetlist(st, ['LT0']));
+  const cpu2 = createCPU();
+  cpu2.setWiring(mapping2);
+  applyButtonToCpu(cpu2, mapping2, 'LT0', true);
+  check('(lt-d) nút giữ RB1 đang chốt (mapping mới): chốt -> RB1 vẫn mức 0',
+    mapping2.buttons[0].pin.id === 'RB1' && mapping2.buttons[0].otherLevel === 0 && cpu2.pinLevel(1, 1) === 0,
+    JSON.stringify(mapping2.buttons[0]));
+}
+
+// (lt-e) Nút giữ và nút thường độc lập: chốt LT0 không đóng BTN0 bên cạnh
+{
+  const st = defaultBenchState();
+  st.components.push({ id: 'BTN0', type: 'button', anchor: 'c14', rot: 0, props: {} });
+  st.components.push({ id: 'LT0', type: 'latchbtn', anchor: 'c18', rot: 0, props: { latched: true } });
+  const nets = buildBenchNets(st, latchedButtonIds(st));
+  check('(lt-e) chốt LT0: LT0.T1=LT0.T2 nhưng BTN0.T1≠BTN0.T2',
+    nets.termRoot.get('LT0.T1') === nets.termRoot.get('LT0.T2')
+    && nets.termRoot.get('BTN0.T1') !== nets.termRoot.get('BTN0.T2')
+    && JSON.stringify(latchedButtonIds(st)) === JSON.stringify(['LT0']), '');
+  check('(lt-e) nextComponentId không lẫn: có BTN0 thì nút tiếp là BTN1, có LT0 thì nút giữ tiếp là LT1',
+    nextComponentId(st, 'button') === 'BTN1' && nextComponentId(st, 'latchbtn') === 'LT1', '');
+}
+
+// (lt-f) legSpanMM: khoảng chân thật qua khe đoạn 5 hàng + soát mã nguồn
+// mesh (nút chỉ 2 chân thật, thân/link theo span)
+{
+  const approx = (v, target, tol) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v - target) <= tol;
+  const rows = 30;
+  check('(lt-f) span điện trở rot 0 = 10,16mm', approx(legSpanMM('resistor', 0, 0, rows), 10.16, 0.01), String(legSpanMM('resistor', 0, 0, rows)));
+  check('(lt-f) span điện trở rot 1 neo hàng 0 (không qua khe) = 10,16mm', approx(legSpanMM('resistor', 1, 0, rows), 10.16, 0.01), String(legSpanMM('resistor', 1, 0, rows)));
+  check('(lt-f) span điện trở rot 1 neo hàng 3 (qua khe e|f) = 12,7mm', approx(legSpanMM('resistor', 1, 3, rows), 12.7, 0.01), String(legSpanMM('resistor', 1, 3, rows)));
+  check('(lt-f) span điện trở rot 3 neo hàng 7 (qua khe e|f ngược) = 12,7mm', approx(legSpanMM('resistor', 3, 7, rows), 12.7, 0.01), String(legSpanMM('resistor', 3, 7, rows)));
+  check('(lt-f) span tụ gốm rot 1 neo hàng 3 = 12,7mm', approx(legSpanMM('capacitor', 1, 3, rows), 12.7, 0.01), String(legSpanMM('capacitor', 1, 3, rows)));
+  check('(lt-f) span LED tròn rot 1 neo hàng 4 (qua khe) = 5,08mm, neo hàng 3 = 2,54mm',
+    approx(legSpanMM('led', 1, 4, rows), 5.08, 0.01) && approx(legSpanMM('led', 1, 3, rows), 2.54, 0.01), '');
+  check('(lt-f) span chiết áp rot 1 neo hàng 3 = 7,62mm, rot 0 = 5,08mm',
+    approx(legSpanMM('pot', 1, 3, rows), 7.62, 0.01) && approx(legSpanMM('pot', 0, 0, rows), 5.08, 0.01), '');
+  check('(lt-f) span nút bấm rot 1 neo hàng 4 = 5,08mm, rot 0 = 2,54mm',
+    approx(legSpanMM('button', 1, 4, rows), 5.08, 0.01) && approx(legSpanMM('button', 0, 0, rows), 2.54, 0.01), '');
+  check('(lt-f) span thạch anh rot 1 neo hàng 4 = 5,08mm', approx(legSpanMM('crystal', 1, 4, rows), 5.08, 0.01), String(legSpanMM('crystal', 1, 4, rows)));
+  check('(lt-f) ledbarSpanMM vẫn đúng qua wrapper (rot 1 neo hàng 3 = 10,16mm)',
+    approx(ledbarSpanMM(1, 3, rows), 10.16, 0.01) && approx(legSpanMM('ledbar', 1, 3, rows), 10.16, 0.01), '');
+  check('(lt-f) bench.js: mesh nút không còn chân trang trí, thân/link theo span; có latchbtn + toggle',
+    (() => {
+      const src = readFileSync(new URL('./public/bench.js', import.meta.url), 'utf8');
+      return !src.includes('[[0, 2.54], [2.54, 2.54]]')
+        && src.includes("legSpanMM('resistor'") && src.includes("legSpanMM('capacitor'")
+        && src.includes("legSpanMM('led'") && src.includes("legSpanMM('pot'")
+        && src.includes('discR') && src.includes("type: 'latchbtn'")
+        && src.includes('toggleLatchBtn') && src.includes('data-act="toggle-latch"')
+        && src.includes('Đang đóng (đã chốt)');
+    })(), '');
 }
 
 // ===========================================================================

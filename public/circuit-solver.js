@@ -22,8 +22,8 @@
 import {
   DEFAULT_SIZE, legsFor, stripKey, parseHole, parsePsuPost, parseScopePost, parseSerialPost, parseMeterPost, psuVolts,
   normalizeWireEnd, meterMode,
-} from './bench-model.js?v=20261208lbf';
-import { netLevel, sevenSegStates, SEVEN_SEG_TERMS, PIC_PINS } from './wiring.js?v=20261208lb';
+} from './bench-model.js?v=20261209lt';
+import { netLevel, sevenSegStates, SEVEN_SEG_TERMS, PIC_PINS } from './wiring.js?v=20261209lt';
 
 export const LED_FORWARD_VOLTS = 2.0;  // sụt áp thuận LED khi sáng
 export const LED_SERIES_OHMS = 10;     // điện trở nối tiếp trong mô hình LED
@@ -132,7 +132,7 @@ export function buildSolverNets(state, pressedIds = [], pressedKeypad = null) {
   }
   // Nút bấm đang nhấn giữ = công tắc đóng: nối 2 strip của 2 chân T1–T2.
   for (const comp of state.components) {
-    if (comp.type !== 'button' || !pressedIds.includes(comp.id)) continue;
+    if ((comp.type !== 'button' && comp.type !== 'latchbtn') || !pressedIds.includes(comp.id)) continue;
     const keys = legsFor(comp, size).map((l) => (l.hole ? stripKey(l.hole, size) : null)).filter(Boolean);
     keys.forEach((k) => ensure(k));
     for (let i = 1; i < keys.length; i++) union(keys[0], keys[i]);

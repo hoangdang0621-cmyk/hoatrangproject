@@ -14,16 +14,16 @@ import {
   pruneStateForSize, validateWireEnd, retargetWireEnd, togglePlacement, resolveMoveDrop,
   normalizeSize, holeCount, sizeLabel, sameSize,
   PIC_PIN_IDS_LEFT, PIC_PIN_IDS_RIGHT,
-  rotateOffset, checkLabelPlacement, ledbarSpanMM,
+  rotateOffset, checkLabelPlacement, ledbarSpanMM, legSpanMM, latchedButtonIds,
   psuVolts, validatePsuVolts, parsePsuPost, psuPostPos, PSU_SCALE, PSU_POST_DX, PSU_POST_Y, PSU_POST_DZ,
   parseScopePost, scopePostPos, SCOPE_POST_DX, SCOPE_POST_Y, SCOPE_POST_DZ, SCOPE_DEFAULT_TX, SCOPE_DEFAULT_TZ,
   parseSerialPost, serialPostPos, SERIAL_POST_DX, SERIAL_POST_Y, SERIAL_POST_DZ, SERIAL_DEFAULT_TX, SERIAL_DEFAULT_TZ,
   parseMeterPost, meterPostPos, METER_POST_DX, METER_POST_Y, METER_POST_DZ, METER_DEFAULT_TX, METER_DEFAULT_TZ,
   clampCamTarget, zoomTowardPoint, panTarget, meterMode, crystalFreq, crystalFreqOf,
   stripKey, buildBenchNets,
-} from './bench-model.js?v=20261208lbf';
-import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261208lb';
-import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261208lbf';
+} from './bench-model.js?v=20261209lt';
+import { checkWiring, SIGNAL_COLORS, SEVEN_SEG_TERMS, KEYPAD_KEYS } from './wiring.js?v=20261209lt';
+import { formatVolts, formatAmps, formatCurrentDirection, sevenSegDigit } from './circuit-solver.js?v=20261209lt';
 import { LABS, getLab, buildLabState } from './labs.js?v=20261208lbf';
 
 const $ = (id) => document.getElementById(id);
@@ -140,7 +140,11 @@ function main() {
   // chỉ trạng thái đóng/mở đổi khi nhấn, nên mapping chân phải lấy từ
   // netlist chưa nhấn. CPU phát hiện phím qua pinLevel (keypadPressed),
   // không qua netlist.
-  const pressedIds = () => (pressedBtn ? [pressedBtn] : []);
+  // MỘT NGUỒN DUY NHẤT quyết định nút nào đang đóng mạch: nút thường
+  // đang được nhấn giữ (pressedBtn) + mọi nút bấm giữ đã chốt
+  // (props.latched, xem latchedButtonIds). Netlist, solver và CPU đều
+  // nhận danh sách này nên nút giữ đã chốt chạy y hệt nút đang giữ.
+  const pressedIds = () => (pressedBtn ? [pressedBtn] : []).concat(latchedButtonIds(state));
   function syncToCpu() {
     const b = bridge();
     if (b && typeof b.applyBenchNetlist === 'function') {
@@ -307,13 +311,13 @@ function main() {
   function compIdFromKey(key) {
     if (!key) return null;
     if (key.startsWith('PIC.')) return 'PIC1';
-    const m = key.match(/^(LED\d+|LB\d+|BTN\d+|POT\d+|LCD\d+|BUZ\d+|VM\d+|AM\d+|MM\d+|OSC\d+|SEG\d+|KP\d+|M\d+|SER\d+|PSU\d+)/);
+    const m = key.match(/^(LED\d+|LB\d+|BTN\d+|LT\d+|POT\d+|LCD\d+|BUZ\d+|VM\d+|AM\d+|MM\d+|OSC\d+|SEG\d+|KP\d+|M\d+|SER\d+|PSU\d+)/);
     return m ? m[1] : null;
   }
   function compIdFromWarning(w) {
     for (const id of [...(w.compIds || []), ...(w.terminalIds || [])]) {
       if (id.startsWith('PIC.')) return 'PIC1';
-      const m = id.match(/^(LED\d+|LB\d+|BTN\d+|POT\d+|LCD\d+|BUZ\d+|VM\d+|AM\d+|MM\d+|OSC\d+|SEG\d+|KP\d+|M\d+|SER\d+)/);
+      const m = id.match(/^(LED\d+|LB\d+|BTN\d+|LT\d+|POT\d+|LCD\d+|BUZ\d+|VM\d+|AM\d+|MM\d+|OSC\d+|SEG\d+|KP\d+|M\d+|SER\d+)/);
       if (m && state.components.some((c) => c.id === m[1])) return m[1];
     }
     return null;
@@ -334,6 +338,7 @@ function main() {
     { type: 'oscilloscope', name: 'Đồng hồ hiện sóng', hint: 'Kéo thả lên mặt bàn — nối dây vào cọc CH1/CH2/GND', svg: '<svg viewBox="0 0 76 44"><rect x="6" y="4" width="64" height="28" rx="4" fill="#1E3A5F" stroke="#0F172A" stroke-width="2"/><rect x="12" y="10" width="52" height="16" rx="2" fill="#0F172A"/><path d="M14 21 V15 H22 V21 H30 V15 H38 V21 H46 V15 H54 V21" fill="none" stroke="#7DD3FC" stroke-width="1.5"/><path d="M14 24 L20 19 L26 24 L32 19 L38 24 L44 19 L50 24" fill="none" stroke="#FBBF24" stroke-width="1.5"/><circle cx="22" cy="30" r="2" fill="#7DD3FC"/><circle cx="38" cy="30" r="2" fill="#FBBF24"/><circle cx="54" cy="30" r="2" fill="#0F172A" stroke="#94A3B8" stroke-width="1"/><line x1="22" y1="32" x2="22" y2="42" stroke="#94A3B8" stroke-width="3"/><line x1="38" y1="32" x2="38" y2="42" stroke="#94A3B8" stroke-width="3"/><line x1="54" y1="32" x2="54" y2="42" stroke="#94A3B8" stroke-width="3"/></svg>' },
     { type: 'serial', name: 'Màn hình Serial', hint: 'Kéo thả lên mặt bàn — nối dây TX→RC6, RX→RC7, GND→GND (dây chỉ để mạch đầy đủ; dữ liệu chạy qua CPU)', svg: '<svg viewBox="0 0 76 44"><rect x="6" y="4" width="64" height="28" rx="4" fill="#1E3A5F" stroke="#0F172A" stroke-width="2"/><rect x="12" y="10" width="52" height="16" rx="2" fill="#0F172A"/><text x="16" y="22" font-family="Fira Code, monospace" font-size="9" fill="#4ADE80">Hi</text><line x1="28" y1="21" x2="34" y2="21" stroke="#4ADE80" stroke-width="1.5"/><circle cx="22" cy="30" r="2" fill="#4ADE80"/><circle cx="38" cy="30" r="2" fill="#FBBF24"/><circle cx="54" cy="30" r="2" fill="#0F172A" stroke="#94A3B8" stroke-width="1"/><line x1="22" y1="32" x2="22" y2="42" stroke="#94A3B8" stroke-width="3"/><line x1="38" y1="32" x2="38" y2="42" stroke="#94A3B8" stroke-width="3"/><line x1="54" y1="32" x2="54" y2="42" stroke="#94A3B8" stroke-width="3"/></svg>' },
     { type: 'button', name: 'Nút nhấn', hint: 'Kéo vào lỗ breadboard', svg: '<svg viewBox="0 0 56 56"><rect x="6" y="6" width="44" height="44" rx="6" fill="#FFFFFF" stroke="#1E3A5F" stroke-width="2"/><circle cx="28" cy="28" r="11" fill="#F1F3F5" stroke="#1E3A5F" stroke-width="2"/></svg>' },
+    { type: 'latchbtn', name: 'Nút bấm giữ', hint: 'Kéo vào lỗ breadboard — bấm 1 lần đóng mạch luôn, bấm lần nữa mới ngắt', svg: '<svg viewBox="0 0 56 56"><rect x="6" y="6" width="44" height="44" rx="6" fill="#FFFFFF" stroke="#1E3A5F" stroke-width="2"/><circle cx="28" cy="31" r="11" fill="#059669" stroke="#065F46" stroke-width="2"/><rect x="24" y="10" width="8" height="5" rx="2" fill="#059669"/></svg>' },
     { type: 'pot', name: 'Chiết áp', hint: 'Kéo vào lỗ breadboard', svg: '<svg viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="8" fill="#FFFFFF" stroke="#1E3A5F" stroke-width="2"/><circle cx="32" cy="32" r="16" fill="#F1F3F5" stroke="#1E3A5F" stroke-width="2"/><line x1="32" y1="32" x2="32" y2="19" stroke="#DC2626" stroke-width="3"/></svg>' },
     { type: 'lcd', name: 'LCD 16x2', hint: 'Kéo vào lỗ breadboard', svg: '<svg viewBox="0 0 210 84"><rect x="2" y="6" width="206" height="72" rx="6" fill="#123524" stroke="#0F172A" stroke-width="2"/><rect x="16" y="20" width="16" height="16" rx="1" fill="#2E7D4F"/><rect x="38" y="20" width="16" height="16" rx="1" fill="#2E7D4F"/><rect x="60" y="20" width="16" height="16" rx="1" fill="#2E7D4F"/><rect x="16" y="46" width="16" height="16" rx="1" fill="#2E7D4F"/><rect x="38" y="46" width="16" height="16" rx="1" fill="#2E7D4F"/><text x="200" y="14" text-anchor="end" font-family="Fira Code, monospace" font-size="8" fill="#7CFFB2">16x2</text></svg>' },
     { type: 'buzzer', name: 'Còi buzzer', hint: 'Kéo vào lỗ breadboard', svg: '<svg viewBox="0 0 56 56"><circle cx="28" cy="28" r="22" fill="#FFFFFF" stroke="#1E3A5F" stroke-width="2"/><circle cx="28" cy="28" r="9" fill="#F1F3F5" stroke="#94A3B8" stroke-width="2"/><circle cx="28" cy="28" r="3" fill="#475569"/></svg>' },
@@ -1160,14 +1165,25 @@ void main() {
           <label class="bench-insp-label" for="inspPotNum">Vị trí núm xoay (%)</label>
           <input class="input" id="inspPotNum" type="number" min="0" max="100" step="1" value="${pct}">
           <p class="sub">Wiper nối kênh AN nào thì ADC đọc điện áp đó (0 đến điện áp nguồn). Chân GND chưa nối thì wiper lơ lửng, ADC đọc 0.</p>`;
-      } else if (comp.type === 'button') {
+      } else if (comp.type === 'button' || comp.type === 'latchbtn') {
         // Trạng thái sống (Issue 17): vòng poll cập nhật ô này (xem
         // updateInspectorButton) theo nút đang nhấn giữ trên bàn.
+        // Nút bấm GIỮ thì trạng thái lấy từ props.latched (đã chốt hay
+        // chưa), không phải từ nhấn giữ; có nút "Bấm" trong Inspector để
+        // đổi trạng thái luôn (xem listener data-act="toggle-latch").
+        const isLatch = comp.type === 'latchbtn';
+        const latched = isLatch && comp.props?.latched === true;
+        const stateText = isLatch
+          ? (latched ? 'Đang đóng (đã chốt)' : 'Đang mở')
+          : (pressedBtn === comp.id ? 'Đang nhấn' : 'Thả');
         body = `<label class="bench-insp-label">Trạng thái (live)</label>
           <div class="bench-conns">
-            <div class="bench-conn"><span>Nút</span><span id="inspButtonState">${pressedBtn === comp.id ? 'Đang nhấn' : 'Thả'}</span></div>
+            <div class="bench-conn"><span>Nút</span><span id="inspButtonState">${stateText}</span></div>
           </div>
-          <p class="sub">Nhấn giữ linh kiện trên bàn: nối 2 chân T1–T2 với nhau như công tắc (vd nối tiếp nguồn–LED qua nút thì nhấn mới sáng). Nếu 1 chân nối chân PIC thì nhấn kéo chân đó về mức 0 (active-low, có pull-up).</p>`;
+          ${isLatch ? '<button type="button" class="btn btn-accent btn-small" data-act="toggle-latch">Bấm</button>' : ''}
+          <p class="sub">${isLatch
+            ? 'Nút bấm giữ: bấm 1 lần đóng mạch luôn (nút chìm xuống, đầu nút xanh lá), bấm lần nữa mới ngắt. Trạng thái chốt được lưu cùng bài lab, mở lab ra vẫn giữ.'
+            : 'Nhấn giữ linh kiện trên bàn: nối 2 chân T1–T2 với nhau như công tắc (vd nối tiếp nguồn–LED qua nút thì nhấn mới sáng). Nếu 1 chân nối chân PIC thì nhấn kéo chân đó về mức 0 (active-low, có pull-up).'}</p>`;
       } else if (comp.type === 'lcd') {
         const b = bridge();
         const lcd = b && typeof b.getMapping === 'function' ? b.getMapping().lcd : null;
@@ -1574,6 +1590,12 @@ void main() {
     }
     inspectorEl.classList.add('open');
     inspectorEl.querySelector('[data-act="close"]')?.addEventListener('click', () => select(null));
+    inspectorEl.querySelector('[data-act="toggle-latch"]')?.addEventListener('click', () => {
+      // Nút "Bấm" trong Inspector của nút bấm giữ: đảo trạng thái chốt
+      // (như bấm vào mesh trên bàn), cập nhật mesh + trạng thái live.
+      if (!selected || selected.kind !== 'comp') return;
+      toggleLatchBtn(selected.id);
+    });
     inspectorEl.querySelector('[data-act="del-comp"]')?.addEventListener('click', () => deleteSelected());
     inspectorEl.querySelector('[data-act="rotate-comp"]')?.addEventListener('click', () => {
       // comp chỉ tồn tại trong nhánh else ở trên — ở đây phải tìm lại từ
@@ -2261,8 +2283,13 @@ void main() {
       // là cathode, như LED thật (Điệp 01/12). Chân K ở +x (dc=1, chân A
       // ở x=0) nên mặt vát quay về +x, trong khung local của linh kiện
       // (chân đã xoay đúng lỗ từ bản sửa 01/12 nên vành/thân/chân thẳng
-      // hàng ở mọi rot). Hình: cung tròn lớn + dây cung thẳng bên phải.
-      const flangeR = 3.0, flangeFlat = 1.2, flangeCx = 1.27;
+      // hàng ở mọi rot). Vành + thân đặt GIỮA khoảng chân thật
+      // (legSpanMM): nằm ngang 2,54mm thì giữa ở 1,27 như cũ; dựng đứng
+      // qua khe đoạn 5 hàng thì khoảng chân 5,08mm, giữa ở 2,54 — không
+      // thì chân K lòi ra ngoài vành (cùng gốc lỗi ledbar/điện trở,
+      // Điệp 09/12). Hình: cung tròn lớn + dây cung thẳng bên phải.
+      const span = legSpanMM('led', comp.rot || 0, anchorR, compRows);
+      const flangeR = 3.0, flangeFlat = 1.2, flangeCx = span / 2;
       const flangeD = flangeR - flangeFlat; // tâm -> mặt vát = 1,8mm
       const flangeA = Math.acos(flangeD / flangeR); // ~53°
       const flangeShape = new THREE.Shape();
@@ -2276,7 +2303,7 @@ void main() {
       flange.castShadow = true;
       g.add(flange);
       const body = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 5.5, 16), mat);
-      body.position.set(1.27, 8.25, 0);
+      body.position.set(flangeCx, 8.25, 0);
       body.castShadow = true;
       g.add(body);
       ledMats.set(comp.id, mat);
@@ -2344,10 +2371,17 @@ void main() {
       screen.position.set((spanX - PITCH) / 2, 0.92, (spanZ - PITCH) / 2);
       g.add(screen);
     } else if (comp.type === 'resistor') {
+      // Thân + link nối theo khoảng chân thật (legSpanMM): nằm ngang
+      // 10,16mm, dựng đứng qua khe đoạn 5 hàng thì 12,7mm. Thân dài 7mm
+      // đặt GIỮA khoảng chân, 2 link nối từ mỗi chân tới thân (Điệp
+      // 09/12: điện trở xoay đứng qua khe thì chân phải nằm ngoài tầm
+      // thân vì thân cố định ở giữa 10,16mm).
       const value = comp.props?.value ?? 220;
+      const span = legSpanMM('resistor', comp.rot || 0, anchorR, compRows);
+      const cx = span / 2;
       const body = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 7, 12), stdMat(0xD9A066));
       body.rotation.z = Math.PI / 2;
-      body.position.set(5.08, 6.5, 0);
+      body.position.set(cx, 6.5, 0);
       body.castShadow = true;
       g.add(body);
       const bands = resistorBands(value);
@@ -2356,37 +2390,49 @@ void main() {
           new THREE.CylinderGeometry(1.18, 1.18, 0.9, 12),
           stdMat(col));
         band.rotation.z = Math.PI / 2;
-        band.position.set(5.08 + [-2.2, -0.7, 0.8, 2.4][i], 6.5, 0);
+        band.position.set(cx + [-2.2, -0.7, 0.8, 2.4][i], 6.5, 0);
         g.add(band);
       });
-      for (const x of [0, 10.16]) {
+      for (const x of [0, span]) {
         const link = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 3.4, 8), stdMat(0xCBD5E1, { metalness: 0.7, roughness: 0.35 }));
         link.rotation.z = Math.PI / 2;
         link.position.set(x + (x === 0 ? 1.7 : -1.7), 6.5, 0);
         g.add(link);
       }
-    } else if (comp.type === 'button') {
+    } else if (comp.type === 'button' || comp.type === 'latchbtn') {
+      // Nút bấm chỉ có 2 chân thật (từ vòng legOffsets phía trên) — 2
+      // chân trang trí ở hàng sau đã bỏ (Điệp 09/12: nút chỉ 2 chân cho
+      // dễ nhìn). Đế + đầu nút đặt GIỮA khoảng chân thật (legSpanMM):
+      // nằm ngang 2,54mm thì giữa ở 1,27 như cũ; dựng đứng qua khe đoạn
+      // 5 hàng thì khoảng chân 5,08mm, giữa ở 2,54. Nút bấm GIỮ đã chốt
+      // thì đầu nút chìm xuống + xanh lá (#059669) như lúc đang nhấn giữ.
+      const span = legSpanMM(comp.type, comp.rot || 0, anchorR, compRows);
+      const cx = span / 2;
       const base = new THREE.Mesh(new THREE.BoxGeometry(6.5, 2.5, 6.5), stdMat(0xFFFFFF));
-      base.position.set(1.27, 6.75, 1.27);
+      base.position.set(cx, 6.75, 1.27);
       base.castShadow = true;
       g.add(base);
-      // 2 chân trang trí ở hàng sau (cùng strip với 2 chân chính)
-      for (const [x, z] of [[0, 2.54], [2.54, 2.54]]) g.add(legMesh(x, z));
-      const top = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 2, 16), stdMat(0xF1F5F9));
-      top.position.set(1.27, 9, 1.27);
+      const latched = comp.type === 'latchbtn' && comp.props?.latched === true;
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 2, 16), stdMat(latched ? 0x059669 : 0xF1F5F9));
+      top.position.set(cx, latched ? 8.2 : 9, 1.27);
       top.castShadow = true;
       g.add(top);
       btnTops.set(comp.id, top);
     } else if (comp.type === 'pot') {
+      // Hộp + núm + vạch đặt GIỮA khoảng chân ngoài cùng (legSpanMM):
+      // 3 chân cách nhau 2 cột = 5,08mm, dựng đứng qua khe đoạn 5 hàng
+      // thì 7,62mm (cùng gốc lỗi điện trở/ledbar, Điệp 09/12).
+      const span = legSpanMM('pot', comp.rot || 0, anchorR, compRows);
+      const cx = span / 2;
       const box = new THREE.Mesh(new THREE.BoxGeometry(9, 6, 9), stdMat(0x2563EB));
-      box.position.set(2.54, 8, 0);
+      box.position.set(cx, 8, 0);
       box.castShadow = true;
       g.add(box);
       const knob = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 2.5, 16), stdMat(0xF8FAFC));
-      knob.position.set(2.54, 12.2, 0);
+      knob.position.set(cx, 12.2, 0);
       g.add(knob);
       const mark = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.6, 2.6), stdMat(0xDC2626));
-      mark.position.set(2.54, 13.5, 0);
+      mark.position.set(cx, 13.5, 0);
       g.add(mark);
     } else if (comp.type === 'lcd') {
       const body = new THREE.Mesh(new THREE.BoxGeometry(80, 8, 36), stdMat(0x123524, { roughness: 0.5 }));
@@ -2416,21 +2462,26 @@ void main() {
     } else if (comp.type === 'capacitor') {
       // Tụ gốm: đĩa tròn đứng trên cạnh giữa 2 chân (như bánh xe nhỏ),
       // màu nâu vàng gốm. Chân đã vẽ ở vòng legOffsets phía trên.
-      // Đĩa phải đủ lớn để chạm cả 2 chân: 2 chân cách nhau 4 cột =
-      // 10,16mm nên bán kính 5,5mm (đường kính 11mm) để chân cắm vào
-      // mép đĩa; bán kính 3mm cũ để đĩa lơ lửng giữa 2 chân, không chạm.
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 5.5, 1.5, 24), stdMat(0xD9A066));
+      // Đĩa phải đủ lớn để chạm cả 2 chân: bán kính = nửa khoảng chân
+      // thật + 0,42mm để chân cắm vào mép đĩa (nằm ngang 10,16mm thì
+      // r=5,5 như cũ; dựng đứng qua khe đoạn 5 hàng thì khoảng chân
+      // 12,7mm, r=6,77 — cùng gốc lỗi điện trở/ledbar, Điệp 09/12).
+      const span = legSpanMM('capacitor', comp.rot || 0, anchorR, compRows);
+      const discR = span / 2 + 0.42;
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(discR, discR, 1.5, 24), stdMat(0xD9A066));
       disc.rotation.x = Math.PI / 2;
-      disc.position.set(5.08, 8, 0);
+      disc.position.set(span / 2, 8, 0);
       disc.castShadow = true;
       g.add(disc);
     } else if (comp.type === 'crystal') {
       // Thạch anh HC-49/U: vỏ kim loại bạc nằm ngang dọc theo cột, dài
       // 11mm, đường kính 4,5mm, ôm trên 2 chân cách nhau 1 cột. Chân đã
-      // vẽ ở vòng legOffsets phía trên.
+      // vẽ ở vòng legOffsets phía trên. Vỏ dài 11mm đã ôm được cả 2 chân
+      // ở mọi rot (khoảng chân tối đa 5,08mm khi qua khe), chỉ căn giữa
+      // vỏ theo khoảng chân thật (legSpanMM) cho đối xứng.
       const can = new THREE.Mesh(new THREE.CylinderGeometry(2.25, 2.25, 11, 16), stdMat(0xCBD5E1, { metalness: 0.8, roughness: 0.3 }));
       can.rotation.z = Math.PI / 2;
-      can.position.set(1.27, 8, 0);
+      can.position.set(legSpanMM('crystal', comp.rot || 0, anchorR, compRows) / 2, 8, 0);
       can.castShadow = true;
       g.add(can);
     } else if (comp.type === 'sevenseg') {
@@ -3311,6 +3362,11 @@ void main() {
       if (comp.type === 'button') {
         pressBenchButton(comp.id, true);
       }
+      if (comp.type === 'latchbtn') {
+        // Nút bấm giữ: bấm 1 lần (click, không giữ tay) thì đảo trạng
+        // thái chốt — xem toggleLatchBtn.
+        toggleLatchBtn(comp.id);
+      }
       // Chip PIC cũng kéo di chuyển được như linh kiện thường (Điệp 01/12):
       // nhấn giữ 0,5 giây rồi kéo — dây ở lỗ cũ không đi theo, phải nối lại.
       // Dụng cụ ngoài board (nguồn, đồng hồ đo, hiện sóng, Serial): kéo thả
@@ -3613,6 +3669,28 @@ void main() {
     if (b && typeof b.pressButton === 'function') b.pressButton(id, pressed);
     const top = btnTops.get(id);
     if (top) top.position.y = pressed ? 8.2 : 9;
+  }
+  // Nút bấm GIỮ: bấm 1 lần (click, không giữ tay) thì ĐẢO trạng thái
+  // chốt — đóng thì mở, mở thì đóng. Trạng thái lưu vào props.latched
+  // (save() ngay để tải lại trang/lab vẫn giữ), mesh đổi theo (đầu nút
+  // chìm xuống + xanh lá khi đóng, nảy lên + trắng khi mở), rồi đồng bộ
+  // netlist/solver/CPU như nút thường đang nhấn (qua pressedIds).
+  function toggleLatchBtn(id) {
+    const comp = state.components.find((c) => c.id === id);
+    if (!comp || comp.type !== 'latchbtn') return;
+    const latched = comp.props?.latched !== true;
+    comp.props = { ...(comp.props || {}), latched };
+    save();
+    const top = btnTops.get(id);
+    if (top) {
+      top.position.y = latched ? 8.2 : 9;
+      top.material.color.set(latched ? 0x059669 : 0xF1F5F9);
+    }
+    syncToCpu();
+    const b = bridge();
+    if (b && typeof b.pressButton === 'function') b.pressButton(id, latched);
+    updateInspectorButton();
+    setStatus((latched ? 'Đã chốt ' : 'Đã mở ') + compLabel(comp) + '.');
   }
   // Nhấn/nhả 1 phím bàn phím 4x4 (nhấn giữ): key = {row, col} hoặc null
   // (nhả). Phím là công tắc đóng hàng với cột trong netlist (như nút bấm)
@@ -3996,12 +4074,17 @@ void main() {
   }
   // Inspector đang mở trên 1 nút nhấn thì cập nhật trạng thái nhấn/thả
   // live (Issue 17): nút đang nhấn giữ trên bàn (pressedBtn) hay đã thả.
+  // Nút bấm GIỮ thì trạng thái lấy từ props.latched (đã chốt hay chưa).
   function updateInspectorButton() {
     if (!selected || selected.kind !== 'comp') return;
     const comp = state.components.find((c) => c.id === selected.id);
-    if (!comp || comp.type !== 'button') return;
+    if (!comp || (comp.type !== 'button' && comp.type !== 'latchbtn')) return;
     const el = inspectorEl.querySelector('#inspButtonState');
-    if (el) el.textContent = pressedBtn === comp.id ? 'Đang nhấn' : 'Thả';
+    if (el) {
+      el.textContent = comp.type === 'latchbtn'
+        ? (comp.props?.latched === true ? 'Đang đóng (đã chốt)' : 'Đang mở')
+        : (pressedBtn === comp.id ? 'Đang nhấn' : 'Thả');
+    }
   }
   // Inspector đang mở trên 1 bàn phím 4x4 thì cập nhật phím đang nhấn live
   // (chỉ đổi text ô "Đang nhấn" đã có, không render lại Inspector).

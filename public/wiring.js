@@ -68,6 +68,9 @@ export const COMPONENT_DEFS = {
   // bench-model.js) — buildNets cần định nghĩa này để nối mạch.
   ledbar: { name: 'LED 1 thanh', terms: ['A', 'K'], termLabels: { A: 'Anode (+)', K: 'Cathode (−)' } },
   button: { name: 'Nút nhấn', terms: ['T1', 'T2'], termLabels: { T1: 'Chân 1', T2: 'Chân 2' } },
+  // Nút bấm giữ: cùng 2 chân T1/T2 như nút nhấn thường — buildNets cần
+  // định nghĩa này để nối mạch (thiếu thì crash ở componentTerminals).
+  latchbtn: { name: 'Nút bấm giữ', terms: ['T1', 'T2'], termLabels: { T1: 'Chân 1', T2: 'Chân 2' } },
   pot: { name: 'Chiết áp', terms: ['VCC', 'W', 'GND'], termLabels: { VCC: '+5V', W: 'Wiper', GND: 'GND' } },
   lcd: { name: 'LCD 16x2', terms: ['VSS', 'VDD', 'RS', 'E', 'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7'], termLabels: { VSS: 'VSS (GND)', VDD: 'VDD (+5V)', RS: 'RS', E: 'E', D0: 'D0', D1: 'D1', D2: 'D2', D3: 'D3', D4: 'D4', D5: 'D5', D6: 'D6', D7: 'D7' } },
   buzzer: { name: 'Còi buzzer', terms: ['P', 'N'], termLabels: { P: 'Chân +', N: 'Chân −' } },
@@ -95,8 +98,8 @@ export function componentTerminals(comp) {
   return COMPONENT_DEFS[comp.kind].terms.map((t) => `${comp.id}.${t}`);
 }
 
-const KIND_PREFIX = { led: 'LED', ledbar: 'LB', button: 'BTN', pot: 'POT', lcd: 'LCD', buzzer: 'BUZ', keypad: 'KP', motor: 'M' };
-const KIND_LABEL = { led: 'LED', ledbar: 'LED 1 thanh', button: 'Nút', pot: 'Chiết áp', lcd: 'LCD', buzzer: 'Còi', keypad: 'Bàn phím 4x4', motor: 'Động cơ DC' };
+const KIND_PREFIX = { led: 'LED', ledbar: 'LB', button: 'BTN', latchbtn: 'LT', pot: 'POT', lcd: 'LCD', buzzer: 'BUZ', keypad: 'KP', motor: 'M' };
+const KIND_LABEL = { led: 'LED', ledbar: 'LED 1 thanh', button: 'Nút', latchbtn: 'Nút bấm giữ', pot: 'Chiết áp', lcd: 'LCD', buzzer: 'Còi', keypad: 'Bàn phím 4x4', motor: 'Động cơ DC' };
 
 export function nextComponentId(netlist, kind) {
   const pre = KIND_PREFIX[kind];
@@ -262,7 +265,7 @@ export function resolvePeripherals(netlist, pressedKeypad = null) {
     vccAnode: psuLedOn && hasTermClosed(c.id + '.A', 'VCC'),
     cathPin: picPinInNet(c.id + '.K'),
   }));
-  const buttons = netlist.components.filter((c) => c.kind === 'button').map((c) => {
+  const buttons = netlist.components.filter((c) => c.kind === 'button' || c.kind === 'latchbtn').map((c) => {
     const pinT1 = picPinInNet(c.id + '.T1');
     const pinT2 = picPinInNet(c.id + '.T2');
     const pin = pinT1 || pinT2;
@@ -612,7 +615,7 @@ export function checkWiring(netlist, tris = null) {
     const seen = new Set();
     const out = [];
     for (const m of members) {
-      const mm = m.match(/^(BTN\d+)\.T[12]$|^(POT\d+)\.W$/);
+      const mm = m.match(/^(BTN\d+|LT\d+)\.T[12]$|^(POT\d+)\.W$/);
       if (mm) {
         const compId = mm.slice(1).find(Boolean);
         if (!seen.has(compId)) { seen.add(compId); out.push(m); }
@@ -654,8 +657,8 @@ export function checkWiring(netlist, tris = null) {
     }
   }
 
-  // 2. Nút nhấn nối VCC – GND (nhấn sẽ chập nguồn)
-  for (const c of netlist.components.filter((x) => x.kind === 'button')) {
+  // 2. Nút nhấn nối VCC – GND (nhấn sẽ chập nguồn) — nút bấm giữ đã chốt cũng vậy.
+  for (const c of netlist.components.filter((x) => x.kind === 'button' || x.kind === 'latchbtn')) {
     const t1 = buildNets(netlist).nets.find((n) => n.members.includes(c.id + '.T1'));
     const t2 = buildNets(netlist).nets.find((n) => n.members.includes(c.id + '.T2'));
     const t1V = t1 && t1.members.includes('VCC');
