@@ -301,12 +301,6 @@ button { cursor: pointer; }
 .bench-code-status { margin-top: 8px; }
 .bench-code-status.err { color: var(--color-destructive); font-weight: 600; }
 
-/* --- Ghi chú "Lưu ý khi lập trình AI" (tab Nạp viết code) --- */
-.bench-ai-note { margin-top: 12px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-card); padding: 10px 12px; font-size: 0.85rem; }
-.bench-ai-note summary { cursor: pointer; font-weight: 700; color: var(--color-primary); }
-.bench-ai-note ul { margin: 8px 0 0; padding-left: 18px; }
-.bench-ai-note li { margin: 4px 0; line-height: 1.5; }
-
 /* --- Panel "Thanh ghi": trạng thái CPU trực tiếp (tab Nạp viết code) --- */
 /* Nằm trong .bench-side (đã cuộn nội bộ) nên panel cứ chảy tự nhiên, không
    cần cuộn riêng; nội dung gọn bằng bảng nhỏ + chip cờ. */

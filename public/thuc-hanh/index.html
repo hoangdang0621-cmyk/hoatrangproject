@@ -35,7 +35,8 @@
         </span>
         <h2>Thực Hành Vi Xử Lý - PIC16F877A</h2>
         <p>Bàn thực hành 3D: cắm linh kiện, đi dây, chạy thật theo chip PIC16F877A.</p>
-        <p class="landing-note"><strong>Chưa hỗ trợ:</strong> số thực <code>float</code>/<code>double</code>, <code>short</code>, đệ quy, con trỏ hàm, hợp ngữ <code>asm</code>, chương trình trên 2048 từ — dùng sẽ báo lỗi rõ.</p>
+        <p class="landing-note"><strong>Chưa hỗ trợ:</strong> số thực <code>float</code>/<code>double</code>, <code>short</code>, mảng lớn, hàm toán học như <code>exp()</code>, đệ quy, con trỏ hàm, hợp ngữ <code>asm</code>, chương trình trên 8192 từ — dùng sẽ báo lỗi rõ.</p>
+        <p class="landing-note"><strong>Lưu ý khi lập trình AI:</strong> PIC 8-bit, RAM 368 byte, bộ nhớ chương trình tối đa 8192 từ lệnh; không có phần cứng tính số thực, nhân, chia; Weight và Bias nhân 1000 rồi chuyển sang số nguyên; Sigmoid xấp xỉ tuyến tính bằng cộng, trừ, dịch bit; chỉ Forward Propagation để nhận dạng, không huấn luyện lại bằng Gradient Descent; tối ưu số biến, phép toán và kích thước code để tránh tràn RAM và bộ nhớ chương trình.</p>
         <span class="landing-status landing-status-ready"><span class="landing-dot landing-dot-green"></span>Sẵn sàng</span>
       </a>
     </div>
