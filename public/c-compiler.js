@@ -22,9 +22,9 @@
 // Lỗi ở tầng assemble (lẽ ra không xảy ra vì codegen chỉ sinh asm hợp lệ)
 // được map ngược về dòng C gần nhất qua g.asmLineToCLine.
 
-import { parseC } from './c-frontend.js?v=20261125ck';
-import { generateC } from './c-codegen.js?v=20261125cj';
-import { assemble } from './pic16.js?v=20261125cf';
+import { parseC } from './c-frontend.js?v=20261209ck';
+import { generateC } from './c-codegen.js?v=20261209cj';
+import { assemble } from './pic16.js?v=20261209cf';
 
 export const C_VERSION = '20261125ax';
 
@@ -54,7 +54,11 @@ export function compileC(source) {
     return { ok: false, program: null, errors, lineToAddr: new Map(), asm: g.asm, xtalFreq: p.xtalFreq };
   }
   // Bước 4 (ok): dựng lineToAddr (dòng C -> địa chỉ lệnh đầu tiên của
-  // dòng đó). Dòng #define / #include không sinh lệnh nên không có map.
+  // dòng đó) và addrToLine (địa chỉ -> dòng C). addrToLine dựng từ
+  // a.addrToLine của assembler (KHÔNG đảo ngược lineToAddr): 1 dòng C
+  // sinh nhiều lệnh, và PAGESEL tự chèn mang dòng của lệnh nhảy nhưng
+  // nằm ở địa chỉ khác — đảo ngược sẽ mất map của địa chỉ PAGESEL,
+  // debugger dừng ở đó sẽ báo line=null.
   const lineToAddr = new Map();
   for (const [asmLine, addr] of a.lineToAddr) {
     const cLine = g.asmLineToCLine.get(asmLine);
@@ -62,5 +66,10 @@ export function compileC(source) {
       lineToAddr.set(cLine, addr);
     }
   }
-  return { ok: true, program: a.program, errors: [], lineToAddr, asm: g.asm, xtalFreq: p.xtalFreq };
+  const addrToLine = new Map();
+  for (const [addr, asmLine] of a.addrToLine) {
+    const cLine = g.asmLineToCLine.get(asmLine);
+    if (cLine !== null && cLine !== undefined) addrToLine.set(addr, cLine);
+  }
+  return { ok: true, program: a.program, errors: [], lineToAddr, addrToLine, asm: g.asm, xtalFreq: p.xtalFreq };
 }

@@ -1600,6 +1600,7 @@ class Parser {
     // Chụp từ hạn định ngay đầu (trước khi parseInitializer có thể gọi
     // parseType khác trong ép kiểu/sizeof làm sai lệch _lastQualifiers).
     const isStatic = !!this._lastQualifiers?.static;
+    const isConst = !!this._lastQualifiers?.const;
     if (this.enumConsts.has(nameTok.value)) {
       throw this.err(nameTok, `tên ${nameTok.value} trùng với hằng enum đã định nghĩa`);
     }
@@ -1647,6 +1648,10 @@ class Parser {
     // cục bộ thì codegen phải khởi tạo 1 lần lúc khởi động, không phải mỗi
     // lần chạy qua câu khai báo.
     if (isStatic) node.static = true;
+    // const: codegen dùng để đưa mảng hằng toàn cục xuống ROM (bảng
+    // RETLW) thay vì chiếm RAM — mảng const lớn (vd 70 weight int16)
+    // không vừa 1 bank RAM nào (bank lớn nhất 96 byte) nhưng vừa ROM.
+    if (isConst) node.const = true;
     return node;
   }
 

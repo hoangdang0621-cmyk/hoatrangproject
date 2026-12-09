@@ -2475,7 +2475,9 @@ const SLEEP_PROG = `    ORG 0
     // loadC trong app.js cũng gán lại bảng dòng C sau loadAsm (bảng của
     // assembler là dòng ASM, không phải dòng C).
     run.lineToAddr = compiled.lineToAddr;
-    run.addrToLine = new Map([...compiled.lineToAddr].map(([l, a]) => [a, l]));
+    run.addrToLine = compiled.addrToLine instanceof Map
+      ? compiled.addrToLine
+      : new Map([...compiled.lineToAddr].map(([l, a]) => [a, l]));
     return { cpu, run, loaded };
   };
   // Bước từ đầu tới dòng 55: phải đi qua 47 (LOAD A) -> 48 (LOAD B) ->
@@ -2500,14 +2502,16 @@ const SLEEP_PROG = `    ORG 0
   check('(j-f) bước lần nữa từ dòng 55: vẫn dòng 55 (không kẹt, không nhảy đi đâu)',
     s55b.ok && s55b.line === 55, JSON.stringify(s55b));
   // Breakpoint ở dòng 49: bước từ đầu phải dừng TRƯỚC lệnh ADD (dòng 49,
-  // địa chỉ 189), pauseReason='breakpoint'; bước tiếp thì bước QUA lệnh
+  // địa chỉ lấy từ lineToAddr — đổi khi assembler chèn PAGESEL trước đó,
+  // đừng hardcode), pauseReason='breakpoint'; bước tiếp thì bước QUA lệnh
   // breakpoint tới dòng 50 (không kẹt ở breakpoint).
   const { run: run2 } = mkRunner();
   run2.setBreakpointLines([49]);
   let s2 = null;
   for (let i = 0; i < 200; i++) { s2 = run2.stepOnce(); if (s2.pauseReason === 'breakpoint' || s2.line === 55) break; }
-  check('(j-f) breakpoint dòng 49: dừng trước lệnh ADD, PC=189, dòng=49, reason=breakpoint',
-    s2 && s2.line === 49 && s2.pc === 189 && s2.pauseReason === 'breakpoint', JSON.stringify(s2));
+  const pc49 = compiled.lineToAddr.get(49);
+  check('(j-f) breakpoint dòng 49: dừng trước lệnh ADD, PC=lineToAddr[49], dòng=49, reason=breakpoint',
+    s2 && s2.line === 49 && s2.pc === pc49 && s2.pauseReason === 'breakpoint', JSON.stringify(s2));
   const s3 = run2.stepOnce();
   check('(j-f) bước tiếp từ breakpoint dòng 49: bước qua lệnh ADD tới dòng 50, reason=step',
     s3 && s3.line === 50 && s3.pauseReason === 'step', JSON.stringify(s3));
@@ -3510,6 +3514,70 @@ LOOP
   const e = assemble(`    ERROR "het bo nho"\n`);
   check('(x-c) ERROR đẩy lỗi với đúng thông báo của code',
     e.errors.length === 1 && /het bo nho/.test(e.errors[0].message), JSON.stringify(e.errors));
+}
+
+// (x-h) Assembler TỰ CHÈN PAGESEL (Điệp 09/12: chương trình > 2048 từ
+// nhảy sai trang vì codegen không đặt PCLATH — CALL/GOTO 11-bit chỉ tới
+// được trong trang khi PCLATH<4:3> đúng). autoPageSel chèn PAGESEL trước
+// CALL/GOTO qua trang (kể cả sau CALL khi PCLATH bẩn), không chèn thừa
+// vào vòng lặp delay, và báo lỗi rõ khi > 8192 từ.
+{
+  // 1. GOTO xa tới trang 1 (FAR ở 0x802 sau khi chèn): không có PAGESEL
+  // viết tay, assembler tự chèn; CPU tới được FAR, PORTB=0x5A.
+  const far = assemble(`    ORG 0\n    BANKSEL TRISB\n    CLRF TRISB\n    GOTO FAR\n    RES 0x7FC\nFAR\n    MOVLW 0x5A\n    MOVWF PORTB\n    GOTO $\n`);
+  check('(x-h) GOTO xa tự chèn PAGESEL: 0 lỗi', far.errors.length === 0, JSON.stringify(far.errors));
+  const cpuFar = createCPU();
+  cpuFar.loadProgram(far.program);
+  cpuFar.run(100);
+  check('(x-h) GOTO xa tới FAR ở trang 1: PORTB=0x5A, PC kẹt ở GOTO $ (>=0x802)',
+    cpuFar.readPort(1) === 0x5a && cpuFar.pc >= 0x802, `PORTB=0x${cpuFar.readPort(1).toString(16)} PC=0x${cpuFar.pc.toString(16)}`);
+  // 2. Đối chứng: GOTO 0x802 KHÔNG có PAGESEL (lắp tay bằng opcode,
+  // PCLATH=0) thì sai trang — CPU không tới được FAR (lỗi gốc trước sửa).
+  const cpuBad = createCPU();
+  const progBad = new Uint16Array(8192);
+  progBad[0] = 0x1683; // BSF STATUS, RP0
+  progBad[1] = 0x1303; // BCF STATUS, RP1 (bank 1: TRISB)
+  progBad[2] = 0x0186; // CLRF TRISB
+  progBad[3] = 0x2802; // GOTO 0x802 (k11=0x002, PCLATH=0 -> PC=0x002)
+  progBad[0x802] = 0x305a; // MOVLW 0x5A
+  progBad[0x803] = 0x0086; // MOVWF PORTB
+  progBad[0x804] = 0x2804; // GOTO $
+  cpuBad.loadProgram(progBad);
+  cpuBad.run(50);
+  check('(x-h) đối chứng: GOTO 0x802 không PAGESEL thì PC kẹt < 0x100, PORTB vẫn 0x00',
+    cpuBad.pc < 0x100 && cpuBad.readPort(1) === 0x00, `PC=0x${cpuBad.pc.toString(16)} PORTB=0x${cpuBad.readPort(1).toString(16)}`);
+  // 3. CALL tới hàm ở trang 1 + RETURN về đúng: FAR đặt PORTB=0x5A rồi
+  // RETURN, main đặt PORTB=0x11. PORTB=0x11 chứng tỏ CALL+RETURN đúng.
+  const callFar = assemble(`    ORG 0\n    BANKSEL TRISB\n    CLRF TRISB\n    CALL FAR\n    MOVLW 0x11\n    MOVWF PORTB\n    GOTO $\n    RES 0x7F9\nFAR\n    MOVLW 0x5A\n    MOVWF PORTB\n    RETURN\n`);
+  check('(x-h) CALL xa: 0 lỗi', callFar.errors.length === 0, JSON.stringify(callFar.errors));
+  const cpuCall = createCPU();
+  cpuCall.loadProgram(callFar.program);
+  cpuCall.run(100);
+  check('(x-h) CALL tới trang 1 + RETURN: PORTB=0x11 (đã qua FAR rồi về main)',
+    cpuCall.readPort(1) === 0x11, `PORTB=0x${cpuCall.readPort(1).toString(16)} PC=0x${cpuCall.pc.toString(16)}`);
+  // 4. GOTO sau RETURN khi PCLATH bẩn: CALL FAR (trang 1) để PCLATH=1,
+  // RETURN về, GOTO DONE (trang 0) vẫn phải đúng — PORTB=0x77.
+  const dirty = assemble(`    ORG 0\n    BANKSEL TRISB\n    CLRF TRISB\n    CALL FAR\n    GOTO DONE\n    GOTO $\nDONE\n    MOVLW 0x77\n    MOVWF PORTB\n    GOTO $\n    RES 0x7F7\nFAR\n    MOVLW 0x5A\n    MOVWF PORTB\n    RETURN\n`);
+  check('(x-h) GOTO sau RETURN (PCLATH bẩn): 0 lỗi', dirty.errors.length === 0, JSON.stringify(dirty.errors));
+  const cpuDirty = createCPU();
+  cpuDirty.loadProgram(dirty.program);
+  cpuDirty.run(100);
+  check('(x-h) GOTO sau RETURN về trang 0: PORTB=0x77 (DONE đã chạy)',
+    cpuDirty.readPort(1) === 0x77, `PORTB=0x${cpuDirty.readPort(1).toString(16)} PC=0x${cpuDirty.pc.toString(16)}`);
+  // 5. Chương trình > 8192 từ thì báo lỗi rõ (không lặng lẽ cắt code).
+  const big = assemble('    ORG 0\n    RES 0x2001\n');
+  check('(x-h) chương trình 8193 từ: báo lỗi rõ, nhắc 8192',
+    big.errors.length === 1 && /8192/.test(big.errors[0].message) && /quá lớn/.test(big.errors[0].message),
+    JSON.stringify(big.errors));
+  // 6. Chương trình nhỏ toàn trang 0, không CALL: không chèn PAGESEL thừa
+  // (BANKSEL dùng STATUS, không nhầm với BSF/BCF PCLATH,3/4).
+  const small = assemble(`    ORG 0\n    BANKSEL TRISB\n    CLRF TRISB\nLOOP\n    MOVLW 0x01\n    MOVWF PORTB\n    GOTO LOOP\n`);
+  const isPageselWord = (w) => w === 0x158a || w === 0x118a || w === 0x120a || w === 0x128a;
+  let usedSmall = 0;
+  for (let i = small.program.length - 1; i >= 0; i--) { if (small.program[i] !== 0) { usedSmall = i + 1; break; } }
+  check('(x-h) chương trình nhỏ trang 0: 0 lỗi, đúng 6 từ, không có từ PAGESEL nào',
+    small.errors.length === 0 && usedSmall === 6 && ![...small.program].some(isPageselWord),
+    `errors=${JSON.stringify(small.errors)} used=${usedSmall}`);
 }
 
 // (x-d) EEPROM dữ liệu: ghi đúng trình tự 0x55/0xAA, đọc lại, không mở khoá
@@ -5376,8 +5444,10 @@ void main(){
     let last = cpu.lcd.getLines()[0];
     let guard = 0;
     // 11 bước x ~1,26M chu kỳ/bước + khởi tạo ~0,4M: cần ~15M chu kỳ,
-    // tức ~750 lần chạy 20k chu kỳ — guard 1000 cho dư.
-    while (samples.length < 11 && guard++ < 1000) {
+    // tức ~750 lần chạy 20k chu kỳ. Sau khi assembler tự chèn PAGESEL
+    // (kể cả trong vòng lặp delay), mỗi bước chậm hơn (~2M chu kỳ/bước
+    // vì PAGESEL chạy mỗi vòng lặp) nên guard 1500 (~30M chu kỳ) mới đủ.
+    while (samples.length < 11 && guard++ < 1500) {
       runUntil(cpu, cpu.cycles + 20000);
       const l0 = cpu.lcd.getLines()[0];
       if (l0 !== last) {
@@ -10156,6 +10226,91 @@ void main(void) { while (1) { } }
   // Nhãn không dấu hai chấm vẫn tách đúng sau khi thêm guard.
   const tLbl = assemble(' ORG 0\nLOOP MOVLW 0x01\n GOTO LOOP\n');
   check('(bp-l) nhãn không dấu hai chấm "LOOP MOVLW 1" vẫn tách đúng', tLbl.errors.length === 0 && tLbl.program[0] === 0x3001 && tLbl.program[1] === 0x2800, `errors=${JSON.stringify(tLbl.errors)} prog=${tLbl.program[0]?.toString(16)}/${tLbl.program[1]?.toString(16)}`);
+}
+
+// (bp-m) Mảng const toàn cục xuống ROM + chương trình neural > 2048 từ
+// (Điệp 09/12). Lỗi 1: mảng Weight/Bias int16 (70+10 phần tử = 160 byte)
+// báo tràn RAM vì không vừa 1 bank (bank lớn nhất 96 byte) dù tổng RAM
+// trống còn đủ; khai báo const cũng tràn vì frontend bỏ qua const.
+// Sửa: frontend giữ const; codegen thử RAM trước (mảng nhỏ vẫn truyền
+// được vào hàm bằng con trỏ như LCD_CreateChar), không vừa mới đưa xuống
+// ROM (bảng RETLW + helper __C_ROM_<tên>). Lỗi 3: chương trình neural
+// 5 neuron vượt 2048 từ, CALL/GOTO qua trang sai vì thiếu PAGESEL —
+// assembler nay tự chèn PAGESEL (xem (x-h)).
+{
+  // 1. const int[70] + const int[10] (đúng số liệu báo cáo): biên dịch
+  // được, đọc đúng giá trị từ ROM: z = 1 + (-70) + 100 + (-1000) = -969.
+  const w70 = Array.from({ length: 70 }, (_, i) => (i % 2 === 0 ? i + 1 : -(i + 1))).join(',');
+  const romOk = runC(`const signed int w[70] = {${w70}};\nconst signed int b[10] = {100,-200,300,-400,500,-600,700,-800,900,-1000};\nsigned int z;\nvoid main(void) {\nTRISB = 0;\nTRISD = 0;\nz = w[0] + w[69] + b[0] + b[9];\nPORTB = z;\nPORTD = z >> 8;\nwhile (1) { }\n}\n`, 200000);
+  check('(bp-m) const int[70]+int[10]: biên dịch được, z=-969 (PORTB=0x37, PORTD=0xFC)',
+    romOk.r.ok && romOk.cpu.readPort(1) === 0x37 && romOk.cpu.readPort(3) === 0xfc,
+    `PORTB=0x${romOk.cpu.readPort(1).toString(16)} PORTD=0x${romOk.cpu.readPort(3).toString(16)} errors=${JSON.stringify(romOk.r.errors)}`);
+  check('(bp-m) const int[70]+int[10]: asm có bảng ROM + helper (__C_ROMTAB_W, __C_ROM_W)',
+    romOk.r.ok && romOk.r.asm.includes('__C_ROMTAB_W') && romOk.r.asm.includes('__C_ROM_W'), '');
+  // 2. Không const thì vẫn tràn RAM (140 byte không vừa bank nào), và
+  // thông báo nói rõ số byte + gợi ý const xuống ROM.
+  const noConst = compileC('signed int w[70];\nvoid main(void) {\nTRISB = 0;\nPORTB = w[0];\nwhile (1) { }\n}\n');
+  check('(bp-m) int[70] không const: vẫn tràn RAM, báo rõ 140 byte + gợi ý const',
+    !noConst.ok && noConst.errors.some((e) => /tràn bộ nhớ RAM/.test(e.message) && /140 byte/.test(e.message) && /const/.test(e.message)),
+    JSON.stringify(noConst.errors));
+  const noConst49 = compileC('signed int w[49];\nvoid main(void) {\nTRISB = 0;\nPORTB = w[0];\nwhile (1) { }\n}\n');
+  check('(bp-m) int[49] không const (98 byte > bank 96): vẫn tràn RAM',
+    !noConst49.ok && noConst49.errors.some((e) => /tràn bộ nhớ RAM/.test(e.message) && /98 byte/.test(e.message)),
+    JSON.stringify(noConst49.errors));
+  // 3. Mảng const nhỏ vẫn ở RAM nên truyền vào hàm bằng con trỏ được
+  // (code cũ của Điệp: LCD_CreateChar(0, pat)).
+  const smallConst = runC('const unsigned char pat[8] = {1,2,3,4,5,6,7,8};\nvoid f(unsigned char *p) { PORTB = p[0] + p[7]; }\nvoid main(void) {\nTRISB = 0;\nf(pat);\nwhile (1) { }\n}\n', 50000);
+  check('(bp-m) const char[8] nhỏ ở RAM: truyền vào hàm được, PORTB=1+8=9',
+    smallConst.r.ok && smallConst.cpu.readPort(1) === 9,
+    `PORTB=${smallConst.cpu.readPort(1)} errors=${JSON.stringify(smallConst.r.errors)}`);
+  // 4. Mảng const lớn (đã xuống ROM) thì ghi / lấy địa chỉ / truyền cả
+  // mảng đều báo lỗi rõ (không có địa chỉ RAM).
+  const romWrite = compileC(`const signed int w[70] = {${w70}};\nvoid main(void) {\nw[1] = 9;\nwhile (1) { }\n}\n`);
+  check('(bp-m) ghi phần tử mảng const đã xuống ROM: báo lỗi rõ',
+    !romWrite.ok && romWrite.errors.some((e) => /không gán được cho phần tử mảng const/.test(e.message)),
+    JSON.stringify(romWrite.errors));
+  const romPass = compileC(`const signed int w[70] = {${w70}};\nvoid f(int *p) { PORTB = *p; }\nvoid main(void) {\nf(w);\nwhile (1) { }\n}\n`);
+  check('(bp-m) truyền cả mảng const đã xuống ROM vào hàm: báo lỗi rõ (không có địa chỉ RAM)',
+    !romPass.ok && romPass.errors.some((e) => /không có địa chỉ RAM/.test(e.message)),
+    JSON.stringify(romPass.errors));
+  // 5. Chương trình neural 5 neuron (hằng số inline, LCD 8-bit PORTD,
+  // RS=RE0, E=RE1, LED RB1, 7 đầu vào RC0-3/RB7-5): > 2048 từ, chạy hết,
+  // RC1+RC2 cao -> nhận dạng đúng digit 4 (z lớn nhất ở neuron 4).
+  const neuronProg = (nNeurons) => {
+    const inputs = ['RC0', 'RC1', 'RC2', 'RC3', 'RB7', 'RB6', 'RB5'];
+    const lcd = '\nvoid lcd_cmd(unsigned char c) { PORTD = c; RE0 = 0; RE1 = 1; __delay_us(50); RE1 = 0; __delay_us(50); }\nvoid lcd_data(unsigned char c) { PORTD = c; RE0 = 1; RE1 = 1; __delay_us(50); RE1 = 0; __delay_us(50); }\nvoid lcd_init(void) { TRISD = 0; TRISE = 0; __delay_ms(20); lcd_cmd(0x38); __delay_ms(5); lcd_cmd(0x0C); lcd_cmd(0x01); __delay_ms(2); }\nvoid lcd_puts(const char *s) { while (*s) { lcd_data(*s); s++; } }\n';
+    let body = '';
+    const w = (n, i) => ((n * 37 + i * 11) % 201) - 100;
+    const bb = (n) => (n * 13) % 51 - 25;
+    for (let n = 0; n < nNeurons; n++) {
+      const terms = inputs.map((inp, i) => `(${w(n, i)})*${inp}`).join(' + ');
+      body += `  z = ${terms} + (${bb(n)});\n  if (z > max_z) { max_z = z; digit = ${n}; }\n`;
+    }
+    return `#include <xc.h>\n#define _XTAL_FREQ 4000000\n${lcd}signed int z;\nsigned int max_z;\nunsigned char digit;\nvoid main(void) {\n  TRISB = 0; TRISC = 0xFF; TRISD = 0; TRISE = 0;\n  lcd_init();\n  lcd_puts("AI OK");\n  z = 0; max_z = -32768; digit = 0;\n${body}  PORTB = digit;\n  lcd_data('0' + digit);\n  RB1 = 1;\n  while (1) { }\n}\n`;
+  };
+  const runNeural = (n) => {
+    const r = compileC(neuronProg(n));
+    const cpu = createCPU();
+    if (r.ok && r.program) {
+      cpu.loadProgram(r.program);
+      // RC1+RC2 cao, các đầu vào còn lại thấp (đúng trường hợp Điệp đã
+      // kiểm chứng: LCD hiện abcdefg:0110000).
+      cpu.setPinInput(2, 0, 0); cpu.setPinInput(2, 1, 1); cpu.setPinInput(2, 2, 1); cpu.setPinInput(2, 3, 0);
+      cpu.setPinInput(1, 7, 0); cpu.setPinInput(1, 6, 0); cpu.setPinInput(1, 5, 0);
+      runUntil(cpu, 300000);
+    }
+    let words = 0;
+    if (r.program) for (let i = r.program.length - 1; i >= 0; i--) { if (r.program[i] !== 0) { words = i + 1; break; } }
+    return { r, cpu, words };
+  };
+  const n2 = runNeural(2);
+  check('(bp-m) neural 2 neuron (đối chứng, < 2048 từ): LCD "AI OK1", PORTB=0x3',
+    n2.r.ok && n2.words < 2048 && n2.cpu.lcd.getLines()[0].startsWith('AI OK1') && n2.cpu.readPort(1) === 0x3,
+    `words=${n2.words} LCD=${JSON.stringify(n2.cpu.lcd.getLines()[0])} PORTB=0x${n2.cpu.readPort(1).toString(16)} errors=${JSON.stringify(n2.r.errors)}`);
+  const n5 = runNeural(5);
+  check('(bp-m) neural 5 neuron (> 2048 từ, qua trang): LCD "AI OK4", PORTB=0x6',
+    n5.r.ok && n5.words > 2048 && n5.cpu.lcd.getLines()[0].startsWith('AI OK4') && n5.cpu.readPort(1) === 0x6,
+    `words=${n5.words} LCD=${JSON.stringify(n5.cpu.lcd.getLines()[0])} PORTB=0x${n5.cpu.readPort(1).toString(16)} errors=${JSON.stringify(n5.r.errors)}`);
 }
 
 console.log(`\nKết quả: ${pass} pass, ${fail} fail`);

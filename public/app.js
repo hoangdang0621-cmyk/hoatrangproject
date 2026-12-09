@@ -3,14 +3,14 @@
 // chưa nạp chương trình nào; code mẫu nằm sẵn trong tab "Nạp viết code",
 // người dùng bấm "Nạp & chạy" thì chip mới chạy. ProgramRunner điều khiển
 // chạy/tạm dừng/chạy từng lệnh/breakpoint.
-import { createCPU, ProgramRunner, cyclesForElapsedMs, applySolvedVoltages, parsePicPinId, cpuStateSnapshot } from './pic16.js?v=20261125cf';
+import { createCPU, ProgramRunner, cyclesForElapsedMs, applySolvedVoltages, parsePicPinId, cpuStateSnapshot } from './pic16.js?v=20261209cf';
 import {
   resolvePeripherals, ledStates, buzzerStates, sevenSegStates,
   applyButtonToCpu, applyPotToCpu, applyKeypadToCpu,
 } from './wiring.js?v=20261208lb';
 import { defaultBenchState, benchToNetlist, crystalFreq } from './bench-model.js?v=20261208lbf';
 import { meterReadings, motorReadings, scopeVoltages, pushScopeSample, SCOPE_MAX_SAMPLES, solveCircuit, serialWiringMap } from './circuit-solver.js?v=20261208lbf';
-import { compileC } from './c-compiler.js?v=20261125cl';
+import { compileC } from './c-compiler.js?v=20261209cl';
 
 const cpu = createCPU();
 cpu.clockHz = 4000000;
@@ -415,7 +415,15 @@ window.HoaTrangBenchBridge = {
     const loaded = runner.loadAsm(r.asm);
     if (!loaded.ok) return { ok: false, errors: loaded.errors };
     runner.lineToAddr = r.lineToAddr;
-    runner.addrToLine = new Map([...r.lineToAddr].map(([l, a]) => [a, l]));
+    // addrToLine lấy từ compileC (dựng từ a.addrToLine của assembler),
+    // KHÔNG đảo ngược lineToAddr: 1 dòng C sinh nhiều lệnh, và PAGESEL
+    // tự chèn mang dòng của lệnh nhảy nhưng nằm ở địa chỉ khác — đảo
+    // ngược sẽ mất map của địa chỉ PAGESEL, debugger dừng ở đó báo sai
+    // dòng (null). Bản compileC cũ chưa có addrToLine thì đảo ngược
+    // như trước để tương thích.
+    runner.addrToLine = r.addrToLine instanceof Map
+      ? r.addrToLine
+      : new Map([...r.lineToAddr].map(([l, a]) => [a, l]));
     applyAllPots();
     // Nạp chương trình mới thì xóa hết log Serial đã nhận (Issue 15):
     // log cũ là của chương trình cũ, giữ lại sẽ nhầm là chương trình mới

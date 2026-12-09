@@ -405,6 +405,237 @@ function encodeInstruction(mn, ops, symbols, lineNo, radix = 10, curAddr = null)
 
 // Thay thế #define theo từng từ (toàn từ, không chạm chuỗi '...' / "...").
 // Lặp tối đa 5 lần để #define lồng nhau (A -> B -> 0x20) cũng thay được.
+// ---------------------------------------------------------------------------
+// PAGESEL TỰ ĐỘNG (sửa lỗi chương trình > 2048 từ lệnh nhảy sai trang).
+//
+// Vấn đề: CALL/GOTO chỉ mang 11 bit đích (0x000-0x7FF); 2 bit cao của
+// đích lấy từ PCLATH<4:3>. Codegen (và code asm tay) không đặt PCLATH nên
+// mọi CALL/GOTO qua ranh giới trang 2048 từ đều nhảy về trang 0 — chương
+// trình lớn (vd mạng neural 5 neuron, ~2600 từ) chạy tới lệnh CALL đầu
+// tiên sang trang 1 thì lạc, LCD kẹt ở "AI OK" (tái hiện 09/12, xem
+// test (bq-*)). Assembler tự chèn PAGESEL để giữ bất biến sau:
+//   "tại mỗi lệnh CALL/GOTO, PCLATH<4:3> == trang của đích nhảy".
+// Cách giữ: (1) trước mỗi CALL/GOTO mà PCLATH hiện tại không đúng trang
+// đích thì chèn PAGESEL (2 lệnh BSF/BCF PCLATH,3/4); (2) sau CALL và sau
+// GOTO thì PCLATH coi như KHÔNG BIẾT (đường trở về từ hàm có thể để
+// PCLATH ở trang khác; code sau GOTO chỉ tới được bằng nhảy từ nơi khác);
+// (3) tại mỗi nhãn/địa chỉ là đích nhảy thì PCLATH cũng coi như không
+// biết (nhảy tới đặt PCLATH theo trang đích, còn rơi tiếp thì giữ trạng
+// thái tuyến tính — không biết đường nào tới nên phải chèn lại cho chắc).
+// PAGESEL KHÔNG được đứng ngay sau lệnh skip (BTFSC/BTFSS/DECFSZ/
+// INCFSZ): skip chỉ bỏ qua ĐÚNG 1 từ lệnh, sẽ bỏ qua nửa đầu PAGESEL và
+// làm lệch PCLATH. Vì vậy khi lệnh nhảy đứng ngay sau 1 skip thì PAGESEL
+// được chèn TRƯỚC skip đó (skip vẫn bỏ qua đúng lệnh nhảy, PAGESEL đã
+// chạy xong trước đó). Chèn PAGESEL làm dịch địa chỉ nên lặp tới khi ổn
+// định (điểm cố định): mỗi vòng tính lại địa chỉ nhãn rồi quét lại.
+// Chương trình chỉ dùng PCLATH=0 khi reset nên trạng thái đầu là trang 0.
+// Giới hạn: chương trình sau khi chèn vẫn phải <= 8192 từ lệnh.
+// ---------------------------------------------------------------------------
+const SKIP_MNEMONICS = new Set(['BTFSC', 'BTFSS', 'DECFSZ', 'INCFSZ']);
+
+function pageOfAddr(addr) { return (addr >> 11) & 3; }
+
+function resolveJumpTarget(info, symbols) {
+  if (!info.ops || !info.ops.length) return null;
+  const v = parseNumberToken(info.ops[0], symbols, info.radix || 10, info.addr);
+  return (v === null || v === undefined) ? null : v & 0x1fff;
+}
+
+// Lệnh có ghi vào PCL không? (MOVWF/CLRF PCL, lệnh byte/bit với f=PCL
+// và đích F — ghi PCL là nhảy có tính toán, PCLATH sau đó không biết.)
+function writesPCL(info, symbols) {
+  const mn = info.mnemonic;
+  if (!mn || !info.ops || !info.ops.length) return false;
+  const f = parseNumberToken(info.ops[0], symbols, info.radix || 10, info.addr);
+  if (f !== 0x02) return false;
+  if (mn === 'MOVWF' || mn === 'CLRF' || mn === 'BSF' || mn === 'BCF') return true;
+  const byteOps = new Set(['ADDWF', 'SUBWF', 'INCF', 'DECF', 'COMF', 'RLF', 'RRF', 'SWAPF', 'XORWF', 'ANDWF', 'IORWF', 'MOVF', 'DECFSZ', 'INCFSZ']);
+  if (!byteOps.has(mn)) return false;
+  if (info.ops.length < 2) return true; // đích mặc định F
+  const d = String(info.ops[1]).toUpperCase();
+  return d === 'F' || d === '1';
+}
+
+// Tính lại địa chỉ mọi dòng (ORG giữ nguyên giá trị đích). Trả về tổng
+// số từ lệnh đã dùng (địa chỉ cuối).
+function relayout(lineInfo, labels, symbols) {
+  let pc = 0, maxPc = 0;
+  for (const info of lineInfo) {
+    if (info.directive === 'END') break;
+    if (info.directive === 'ORG') pc = info.addr;
+    info.addr = pc;
+    if (info.label) { const up = info.label.toUpperCase(); labels[up] = pc; symbols[up] = pc; }
+    if (Array.isArray(info.labels)) for (const lb of info.labels) { const up = lb.toUpperCase(); labels[up] = pc; symbols[up] = pc; }
+    pc += info.size || 0;
+    if (pc > maxPc) maxPc = pc;
+  }
+  return maxPc;
+}
+
+// Chèn PAGESEL tự động vào lineInfo (điểm cố định). Cập nhật labels/
+// symbols theo địa chỉ mới. Đẩy lỗi vào errors nếu chương trình quá lớn
+// hoặc không ổn định.
+//
+// Quy tắc (bất biến: tại mỗi lệnh CALL/GOTO, PCLATH<4:3> phải bằng trang
+// của đích nhảy):
+//  - state = trang PCLATH theo đường rơi tiếp (tuyến tính), -1 = không biết.
+//    fallsThrough = lệnh trước có rơi tiếp tới lệnh này không.
+//  - Sau CALL: state = -1 (đường trở về: hàm con có thể để PCLATH ở
+//    trang bất kỳ), nhưng vẫn rơi tiếp được.
+//  - Sau GOTO/RETURN/RETFIE/RETLW: KHÔNG rơi tiếp — lệnh sau chỉ tới
+//    được bằng nhảy (PCLATH = trang của đích nhảy), nên state = trang
+//    của địa chỉ ngay sau lệnh. Nhờ đó vòng lặp delay (DECFSZ + GOTO
+//    quay lại) không bị chèn PAGESEL thừa: đầu vòng lặp là đích nhảy ở
+//    cùng trang, state đã đúng, GOTO quay lại không cần PAGESEL.
+//  - Tại 1 địa chỉ là đích nhảy: nếu không rơi tiếp tới được (lệnh trước
+//    là GOTO/RETURN) thì state = trang của địa chỉ đó (chỉ có đường nhảy
+//    tới, PCLATH đã đặt theo trang đích); nếu rơi tiếp được thì hợp 2
+//    khả năng — khác nhau thì state = -1.
+//  - PAGESEL chèn TRƯỚC lệnh nhảy, trừ khi lệnh trước nó là skip
+//    (BTFSC/BTFSS/DECFSZ/INCFSZ) thì chèn TRƯỚC skip đó (không được chèn
+//    giữa skip và lệnh bị skip). Khi chèn, nhãn tại địa chỉ của lệnh
+//    nhảy (kể cả nhãn của skip nếu chèn trước skip) được CHUYỂN sang
+//    item PAGESEL — nhưng CHỈ nhãn nào sau khi chèn nằm khác trang với
+//    đích nhảy; nhãn còn cùng trang thì để lại (nhảy tới nó tự đặt
+//    PCLATH đúng trang đích rồi). Nếu chuyển cả nhãn đầu vòng lặp thì
+//    PAGESEL nằm trong vòng lặp, chạy mỗi vòng làm delay chậm hẳn.
+function autoPageSel(lineInfo, labels, symbols, errors) {
+  // Nhãn gắn trên 1 item: label (1 cái) hoặc labels (nhiều cái, do
+  // PAGESEL chèn trước đó đã gom về).
+  const labelsAt = (idx) => {
+    const info = lineInfo[idx];
+    const out = [];
+    if (info.label) out.push(info.label);
+    if (Array.isArray(info.labels)) out.push(...info.labels);
+    return out;
+  };
+  for (let iter = 0; iter < 32; iter++) {
+    const used = relayout(lineInfo, labels, symbols);
+    if (used > 8192) {
+      errors.push({ line: 1, message: `Chương trình quá lớn: ${used} từ lệnh, tối đa 8192 từ (bộ nhớ chương trình PIC16F877A)` });
+      return;
+    }
+    // Tập địa chỉ là đích của 1 lệnh nhảy (CALL/GOTO).
+    const jumpTargets = new Set();
+    for (const info of lineInfo) {
+      if (info.directive === 'END') break;
+      if (info.mnemonic === 'CALL' || info.mnemonic === 'GOTO') {
+        const t = resolveJumpTarget(info, symbols);
+        if (t !== null) jumpTargets.add(t);
+      }
+    }
+    let state = 0; // PCLATH lúc reset = 0 (trang 0 đã biết)
+    let fallsThrough = true; // lệnh trước có rơi tiếp tới đây không
+    let prevEnd = 0; // địa chỉ kết thúc của item trước (để biết ORG có rơi tiếp không)
+    const inserts = []; // {at, to, targetOp, lineNo, radix}
+    for (let i = 0; i < lineInfo.length; i++) {
+      const info = lineInfo[i];
+      if (info.directive === 'END') break;
+      if (info.directive === 'ORG') {
+        if (info.addr !== prevEnd) { state = -1; fallsThrough = false; } // ORG nhảy cóc: không rơi tiếp tới được
+        prevEnd = info.addr;
+        continue;
+      }
+      // Địa chỉ này là đích nhảy: hợp đường nhảy tới (PCLATH = trang của
+      // địa chỉ) với đường rơi tiếp (state tuyến tính).
+      if (jumpTargets.has(info.addr)) {
+        if (!fallsThrough) state = pageOfAddr(info.addr);
+        else if (state !== -1 && state !== pageOfAddr(info.addr)) state = -1;
+      }
+      const mn = info.mnemonic;
+      const nextAddr = info.addr + (info.size || 0);
+      if (mn === 'CALL' || mn === 'GOTO') {
+        const target = resolveJumpTarget(info, symbols);
+        if (target !== null) {
+          const tp = pageOfAddr(target);
+          if (state === -1 || state !== tp) {
+            // Tìm chỗ chèn: trước lệnh nhảy; lùi qua các nhãn đứng một
+            // mình cùng địa chỉ, rồi nếu gặp skip thì chèn trước skip,
+            // rồi lùi tiếp qua các nhãn cùng địa chỉ của skip.
+            let at = i;
+            for (let j = i - 1; j >= 0; j--) {
+              const prev = lineInfo[j];
+              if (!prev.mnemonic && !prev.directive && prev.addr === info.addr) { at = j; continue; }
+              if (prev.mnemonic && SKIP_MNEMONICS.has(prev.mnemonic)) at = j;
+              break;
+            }
+            while (at > 0) {
+              const prev = lineInfo[at - 1];
+              if (!prev.mnemonic && !prev.directive && prev.addr === lineInfo[at].addr) { at--; continue; }
+              break;
+            }
+            // '$' trong toán hạng phải thành địa chỉ tuyệt đối: nếu giữ
+            // nguyên, vòng sau nó phân giải theo địa chỉ của chính
+            // PAGESEL (sai khi PAGESEL nằm khác trang với lệnh nhảy).
+            const rawOp = info.ops[0];
+            const targetOp = /\$/.test(rawOp) ? String(target) : rawOp;
+            inserts.push({ at, to: i, targetOp, lineNo: info.lineNo, radix: info.radix || 10, tp });
+            state = tp;
+          }
+        }
+        if (mn === 'CALL') { state = -1; fallsThrough = true; } // trở về: PCLATH không biết
+        else { state = pageOfAddr(nextAddr); fallsThrough = false; } // GOTO: lệnh sau chỉ tới bằng nhảy
+      } else if (mn === 'PAGESEL') {
+        const target = info.ops && info.ops.length
+          ? parseNumberToken(info.ops[0], symbols, info.radix || 10, info.addr) : null;
+        if (target !== null && target !== undefined) state = pageOfAddr(target & 0x1fff);
+        else state = -1;
+        fallsThrough = true;
+      } else {
+        // Lệnh thường / nhãn đứng một mình.
+        if (mn === 'RETURN' || mn === 'RETFIE' || mn === 'RETLW') {
+          state = pageOfAddr(nextAddr); fallsThrough = false; // lệnh sau chỉ tới bằng nhảy
+        } else if (mn && writesPCL(info, symbols)) {
+          state = -1; fallsThrough = true;
+        } else if (mn) {
+          fallsThrough = true; // lệnh thường (kể cả skip, RES): rơi tiếp tới lệnh sau
+        }
+        // Nhãn đứng một mình (mn rỗng): không đổi fallsThrough — lệnh
+        // sau nhãn cùng địa chỉ, cùng đường tới.
+      }
+      prevEnd = nextAddr;
+    }
+    if (inserts.length === 0) return;
+    // Quyết định nhãn nào CHUYỂN sang PAGESEL (xem ghi chú đầu hàm):
+    // chỉ chuyển nhãn mà sau mọi lần chèn, địa chỉ cuối của nó ở khác
+    // trang với đích nhảy. Nhãn còn cùng trang thì ĐỂ LẠI trên lệnh gốc
+    // — nhảy tới nhãn đó tự đặt PCLATH đúng trang đích rồi, không cần
+    // qua PAGESEL. Điều này quan trọng với đầu vòng lặp (DECFSZ + GOTO
+    // quay lại): nếu chuyển nhãn đầu vòng sang PAGESEL thì PAGESEL nằm
+    // trong vòng lặp, chạy mỗi vòng (delay chậm ~60%); để lại thì nó
+    // chỉ chạy 1 lần lúc vào vòng.
+    // Địa chỉ cuối của nhãn tại item k = A + 2*(số lần chèn có at <= k).
+    for (const ins of inserts) {
+      const moved = [];
+      for (let k = ins.at; k <= ins.to; k++) {
+        const shift = 2 * inserts.filter((o) => o.at <= k).length;
+        for (const lb of labelsAt(k)) {
+          if (pageOfAddr(lineInfo[k].addr + shift) !== ins.tp) moved.push(lb);
+        }
+      }
+      ins.moved = moved;
+    }
+    // Chèn từ cuối lên đầu để chỉ số trước không lệch; chuyển các nhãn
+    // đã chọn sang item PAGESEL, nhãn còn lại giữ nguyên trên lệnh gốc.
+    inserts.sort((a, b) => (b.at - a.at) || (b.to - a.to));
+    for (const ins of inserts) {
+      const movedSet = new Set(ins.moved);
+      for (let k = ins.at; k <= ins.to; k++) {
+        if (lineInfo[k].label && movedSet.has(lineInfo[k].label)) lineInfo[k].label = null;
+        if (Array.isArray(lineInfo[k].labels)) {
+          lineInfo[k].labels = lineInfo[k].labels.filter((lb) => !movedSet.has(lb));
+        }
+      }
+      const item = {
+        lineNo: ins.lineNo, label: null, mnemonic: 'PAGESEL',
+        ops: [ins.targetOp], size: 2, addr: 0, radix: ins.radix,
+      };
+      if (ins.moved.length) item.labels = ins.moved;
+      lineInfo.splice(ins.at, 0, item);
+    }
+  }
+  errors.push({ line: 1, message: 'PAGESEL tự động không ổn định sau 32 vòng lặp (chương trình có cấu trúc nhảy bất thường)' });
+}
 function applyDefines(line, defines) {
   const names = Object.keys(defines);
   if (!names.length) return line;
@@ -713,6 +944,11 @@ export function assemble(source) {
     lineInfo.push(info);
   }
 
+  // --- Chèn PAGESEL tự động (điểm cố định) trước khi mã hoá: mọi
+  // CALL/GOTO qua trang 2048 từ đều cần PCLATH đúng, xem ghi chú ở
+  // autoPageSel. Sau bước này địa chỉ nhãn là cuối cùng.
+  autoPageSel(lineInfo, labels, symbols, errors);
+
   // --- Pass 2: mã hoá ---
   const program = new Uint16Array(8192);
   const lineToAddr = new Map(); const addrToLine = new Map();
@@ -736,6 +972,9 @@ export function assemble(source) {
       const c1 = ((bank & 2) ? 0x1400 : 0x1000) | (ST_RP1 << 7) | 0x03;
       program[info.addr] = c0; program[info.addr + 1] = c1;
       lineToAddr.set(info.lineNo, info.addr); addrToLine.set(info.addr, info.lineNo);
+      // Từ thứ 2 của BANKSEL thuộc cùng dòng nguồn (debugger dừng giữa
+      // 2 từ vẫn phải báo đúng dòng).
+      addrToLine.set(info.addr + 1, info.lineNo);
       listing.push({ addr: info.addr, code: c0, text: `BANKSEL ${info.ops[0]}`, line: info.lineNo });
       listing.push({ addr: info.addr + 1, code: c1, text: '', line: info.lineNo });
       continue;
@@ -751,6 +990,9 @@ export function assemble(source) {
       const c1 = ((page & 2) ? 0x1400 : 0x1000) | (4 << 7) | 0x0a; // BSF/BCF PCLATH,4
       program[info.addr] = c0; program[info.addr + 1] = c1;
       lineToAddr.set(info.lineNo, info.addr); addrToLine.set(info.addr, info.lineNo);
+      // Từ thứ 2 của PAGESEL thuộc cùng dòng nguồn (debugger dừng giữa
+      // 2 từ vẫn phải báo đúng dòng).
+      addrToLine.set(info.addr + 1, info.lineNo);
       listing.push({ addr: info.addr, code: c0, text: `PAGESEL ${info.ops[0]}`, line: info.lineNo });
       listing.push({ addr: info.addr + 1, code: c1, text: '', line: info.lineNo });
       continue;
@@ -2018,3 +2260,5 @@ export function cyclesForElapsedMs(elapsedMs, clockHz = 4000000, maxCycles = 500
 if (typeof globalThis !== 'undefined') {
   globalThis.PIC16 = { assemble, disassemble, parseIntelHex, exportHex, createCPU, PIC16F877A, ProgramRunner, LCD, REGISTERS, applySolvedVoltages, applyPowerState, parsePicPinId, ANALOG_PINS };
 }
+
+

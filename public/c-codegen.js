@@ -118,13 +118,15 @@
 //     địa chỉ < 0x20 (vùng SFR). Con trỏ chỉ dùng được với RAM (GPR).
 //   - CHƯA hỗ trợ số thực (frontend đã chặn), struct/enum/typedef.
 //   - Đệ quy (trực tiếp/gián tiếp): báo lỗi, không sinh code.
-//   - Program < 2048 từ lệnh (CALL/GOTO 11-bit, PCLATH luôn 0).
+//   - Program tối đa 8192 từ lệnh (bộ nhớ chương trình PIC16F877A):
+//     assembler tự chèn PAGESEL trước CALL/GOTO qua trang 2048 từ
+//     (pic16.js autoPageSel) nên codegen không cần lo PCLATH.
 //   - Tên biến/hàm của người dùng không được trùng nhau khi bỏ hoa/thường
 //     (assembler không phân biệt hoa/thường) và không được trùng tên hệ
 //     thống (thanh ghi, lệnh, __C_*).
 // ---------------------------------------------------------------------------
 
-import { REGISTERS, FIELD_NAMES } from './pic16.js?v=20261125cf';
+import { REGISTERS, FIELD_NAMES } from './pic16.js?v=20261209cf';
 
 // Số bit của tên bit (sao chép từ BIT_NAMES trong pic16.js — bảng đó không
 // export nên codegen giữ 1 bản riêng; chỉ dùng để tra số bit, không ảnh
@@ -188,6 +190,10 @@ const USER_BANKS = [           // bank GPR cho biến người dùng
 //   0x75-0x78: 4 slot lưu ngữ cảnh ngắt — __C_ISW (W), __C_ISS (STATUS),
 //     __C_ISP (PCLATH), __C_ISF (FSR). Nằm trong RAM chung 0x70-0x7F nên
 //     prologue/epilogue không cần BANKSEL (bankOf() trả -1).
+//   0x79-0x7B: 3 slot đọc mảng const từ ROM — __C_RI (chỉ số phần tử),
+//     __C_RF (số byte trong phần tử: 0=thấp, 1=cao), __C_RT (địa chỉ đích
+//     tạm lúc nhảy vào bảng RETLW). Cũng trong RAM chung nên helper đọc
+//     ROM không cần BANKSEL.
 const HELPER_SLOTS = [
   ['__C_MA', 0x50, 2], ['__C_MB', 0x52, 2], ['__C_MR', 0x54, 2], ['__C_MC', 0x56, 1],
   ['__C_DA', 0x57, 2], ['__C_DB', 0x59, 2], ['__C_DQ', 0x5B, 2], ['__C_DR', 0x5D, 2], ['__C_DC', 0x5F, 1],
@@ -195,6 +201,7 @@ const HELPER_SLOTS = [
   ['__C_D0', 0x62, 1], ['__C_D1', 0x63, 1], ['__C_D2', 0x64, 1],
   ['__C_EA', 0x65, 4], ['__C_EB', 0x69, 4], ['__C_ER', 0x6D, 4], ['__C_EQ', 0x71, 4],
   ['__C_ISW', 0x75, 1], ['__C_ISS', 0x76, 1], ['__C_ISP', 0x77, 1], ['__C_ISF', 0x78, 1],
+  ['__C_RI', 0x79, 1], ['__C_RF', 0x7A, 1], ['__C_RT', 0x7B, 1],
 ];
 const HELPER = {};
 for (const [name, addr, size] of HELPER_SLOTS) HELPER[name] = { name, addr, size };
@@ -384,6 +391,7 @@ class Codegen {
     this.loopStack = [];        // [{breakLabel, continueLabel}]
     this.funcs = new Map();     // tên hàm -> func info
     this.globals = [];          // [{decl, info}]
+    this.romArrays = [];        // mảng const toàn cục đưa xuống ROM: [{name, tableLabel, helperLabel, elemWidth, count, bytes}]
     this.strLiterals = new Map(); // chuỗi literal dùng làm giá trị -> {addr, sym}
     this.usedMul = false;
     this.usedDiv = false;
@@ -770,8 +778,47 @@ class Codegen {
       }
     }
     const total = d.isArray ? elemWidth * count : width;
-    const slot = this.allocNamed(d.name, total, d.line);
-    if (!slot) return null;
+    // Mảng const toàn cục: thử RAM trước (để mảng nhỏ vẫn truyền được
+    // vào hàm bằng con trỏ như code cũ — vd LCD_CreateChar(0, pat));
+    // chỉ khi không vừa 1 bank mới đưa xuống ROM (bảng RETLW).
+    let slot = null;
+    let rom = null;
+    if (d.const && d.isArray && !d.pointer) {
+      slot = this.tryAllocNamed(d.name, total);
+      if (!slot) {
+        if (elemWidth > 2) {
+          this.err(d.line, `mảng const ${d.name} dài ${total} byte, không vừa RAM (bank GPR lớn nhất 96 byte) và phần tử ${d.type} rộng ${elemWidth} byte nên chưa đưa xuống ROM được (ROM chỉ hỗ trợ char/int) — tách nhỏ mảng`);
+          return null;
+        }
+        if (total > 256) {
+          this.err(d.line, `mảng const ${d.name} dài ${total} byte: vượt cả giới hạn 256 byte của 1 bảng ROM lẫn bank RAM lớn nhất (96 byte) — tách nhỏ mảng`);
+          return null;
+        }
+        const bytes = this.constArrayBytes(d, count, elemWidth);
+        if (bytes === null) return null; // đã báo lỗi trong constArrayBytes
+        rom = {
+          name: d.name,
+          tableLabel: `__C_ROMTAB_${d.name.toUpperCase()}`,
+          helperLabel: `__C_ROM_${d.name.toUpperCase()}`,
+          elemWidth, count, bytes,
+        };
+        this.romArrays.push(rom);
+      }
+    }
+    if (!slot && !rom) {
+      slot = this.allocNamed(d.name, total, d.line);
+      if (!slot) return null;
+    }
+    if (rom) {
+      const info = {
+        name: d.name, addr: 0, sym: '', type: d.type,
+        width: total,
+        signed, isArray: true, elemWidth, elemSigned: this.typeSigned(d.type), count,
+        isPointer: false, dims, isRom: true, romTable: rom.tableLabel, romHelper: rom.helperLabel,
+      };
+      d._info = info;
+      return info;
+    }
     const info = {
       name: d.name, addr: slot.addr, sym: slot.name, type: d.type,
       width: d.isArray ? elemWidth * count : width,
@@ -782,27 +829,83 @@ class Codegen {
     return info;
   }
 
-  // Cấp phát n byte cho biến người dùng (không cắt qua ranh giới bank).
-  allocNamed(name, n, line) {
-    let addr = -1;
-    while (this.allocBankIdx < USER_BANKS.length) {
-      const [start, end] = USER_BANKS[this.allocBankIdx];
-      if (this.allocAddr < start) this.allocAddr = start;
-      if (this.allocAddr + n <= end) {
-        addr = this.allocAddr;
-        this.allocAddr += n;
-        break;
-      }
-      this.allocBankIdx++;
-      if (this.allocBankIdx < USER_BANKS.length) this.allocAddr = USER_BANKS[this.allocBankIdx][0];
-    }
-    if (addr < 0) {
-      this.err(line || 1, 'tràn bộ nhớ RAM (hết thanh ghi file)');
+  // Tính các byte (little-endian theo từng phần tử) cho mảng const toàn
+  // cục đưa xuống ROM. Trả null khi lỗi (đã ghi errors).
+  constArrayBytes(d, count, elemWidth) {
+    if (d.type && (d.type.startsWith('struct:') || d.type.startsWith('union:'))) {
+      this.err(d.line, `mảng const ${d.name}: mảng struct/union chưa đưa xuống ROM được`);
       return null;
     }
+    const bytes = new Array(count * elemWidth).fill(0);
+    if (!d.init) return bytes; // const không khởi tạo: toàn 0 (như XC8)
+    if (d.init.kind === 'str') {
+      const chars = [...d.init.value].map((c) => c.charCodeAt(0) & 0xff);
+      chars.push(0); // '\0' kết chuỗi
+      for (let i = 0; i < Math.min(chars.length, count); i++) bytes[i] = chars[i];
+      return bytes;
+    }
+    if (!Array.isArray(d.init)) {
+      this.err(d.line, `mảng const ${d.name}: khởi tạo mảng phải dùng { } hoặc chuỗi`);
+      return null;
+    }
+    // Làm phẳng khởi tạo lồng nhau {{1,2},{3,4}} -> [1,2,3,4].
+    const flat = [];
+    const flatten = (xs) => {
+      for (const x of xs) {
+        if (Array.isArray(x)) flatten(x);
+        else flat.push(x);
+      }
+    };
+    flatten(d.init);
+    for (let j = 0; j < flat.length && j < count; j++) {
+      const v = evalConst(flat[j]);
+      if (v === null) {
+        this.err(d.line, `mảng const ${d.name}: phần tử khởi tạo thứ ${j + 1} không phải hằng số — mảng không vừa RAM nên cần đưa xuống ROM, mà ROM chỉ nhận hằng số`);
+        return null;
+      }
+      for (let i = 0; i < elemWidth; i++) bytes[j * elemWidth + i] = (v >> (8 * i)) & 0xff;
+    }
+    return bytes;
+  }
+
+  // Thử cấp phát n byte cho biến người dùng (không cắt qua ranh giới
+  // bank); trả {name, addr} hoặc null khi không vừa. KHÔNG báo lỗi và
+  // KHÔNG đổi trạng thái cấp phát khi thất bại — để mảng const thử RAM
+  // trước, không vừa thì rơi xuống ROM mà không làm lệch các biến sau.
+  tryAllocNamed(name, n) {
+    let addr = -1;
+    let bankIdx = this.allocBankIdx, allocAddr = this.allocAddr;
+    while (bankIdx < USER_BANKS.length) {
+      const [start, end] = USER_BANKS[bankIdx];
+      if (allocAddr < start) allocAddr = start;
+      if (allocAddr + n <= end) {
+        addr = allocAddr;
+        allocAddr += n;
+        break;
+      }
+      bankIdx++;
+      if (bankIdx < USER_BANKS.length) allocAddr = USER_BANKS[bankIdx][0];
+    }
+    if (addr < 0) return null;
+    this.allocBankIdx = bankIdx;
+    this.allocAddr = allocAddr;
     this.allocs.push({ name, addr, size: n });
     if (!this.addrToSym.has(addr)) this.addrToSym.set(addr, name);
     return { name, addr };
+  }
+
+  // Cấp phát n byte cho biến người dùng (không cắt qua ranh giới bank).
+  allocNamed(name, n, line) {
+    const slot = this.tryAllocNamed(name, n);
+    if (!slot) {
+      // Nói rõ cần bao nhiêu byte liền nhau và vì sao không vừa: biến
+      // không được cắt qua ranh giới bank (bank GPR lớn nhất 96 byte),
+      // nên mảng int16 dài vẫn tràn dù tổng RAM trống còn đủ. Mảng hằng
+      // lớn thì khai báo const để đưa xuống ROM.
+      this.err(line || 1, `tràn bộ nhớ RAM: không đủ chỗ cho ${name} (${n} byte liền nhau; biến không được cắt qua ranh giới bank, bank GPR lớn nhất 96 byte). Mảng hằng lớn hãy khai báo const để đưa xuống ROM, hoặc tách nhỏ mảng`);
+      return null;
+    }
+    return slot;
   }
 
   // Đi bộ câu lệnh để cấp phát biến cục bộ (mỗi khai báo 1 slot riêng).
@@ -1346,6 +1449,7 @@ class Codegen {
         let baseAddr = null;
         let baseSym = null;
         let ptrNode = null;
+        let romVar = null; // varInfo của mảng const (đọc từ ROM, không có địa chỉ RAM)
         const badBase = () => {
           this.err(node.line, 'cơ số của [ ] không phải mảng hay con trỏ');
           return { kind: 'file', addr: TEMP_BASE, sym: '__C_T0', width: 1, signed: false, line: node.line };
@@ -1356,6 +1460,7 @@ class Codegen {
             dims = v.dims || [v.count || 1];
             elemWidth = v.elemWidth; elemSigned = v.elemSigned;
             baseKind = 'array'; baseAddr = v.addr; baseSym = v.sym;
+            if (v.isRom) romVar = v;
           } else if (v.isPointer) {
             dims = v.dims || null;
             elemWidth = v.elemWidth; elemSigned = !!v.elemSigned;
@@ -1411,6 +1516,16 @@ class Codegen {
         const isElemStruct = !isSubArray && elemStructType
           && (elemStructType.startsWith('struct:') || elemStructType.startsWith('union:'));
         if (baseKind === 'array') {
+          // Mảng const toàn cục: đọc từng phần tử từ bảng ROM (không có
+          // địa chỉ RAM). Hàng của mảng nhiều chiều (chưa đủ chỉ số) thì
+          // không đọc được vì hàng cũng không có địa chỉ.
+          if (romVar) {
+            if (isSubArray) {
+              this.err(node.line, `không lấy hàng của mảng const ${romVar.name} (mảng const chỉ đọc từng phần tử, không có địa chỉ RAM)`);
+              return { kind: 'file', addr: TEMP_BASE, sym: '__C_T0', width: 1, signed: false, line: node.line };
+            }
+            return { kind: 'romindex', tableLabel: romVar.romTable, helperLabel: romVar.romHelper, elemWidth, elemSigned, width: resultWidth, signed: elemSigned, indexNode: linear, line: node.line, isArray: false };
+          }
           return { kind: 'index', baseAddr, baseSym, elemWidth, elemSigned, width: resultWidth, signed: elemSigned, indexNode: linear, line: node.line, isArray: isSubArray, isStruct: !!isElemStruct, structTag: isElemStruct ? elemStructType : null };
         }
         return { kind: 'ptrindex', ptrNode, indexNode: linear, elemWidth, elemSigned, width: resultWidth, signed: elemSigned, line: node.line, isArray: isSubArray, isStruct: !!isElemStruct, structTag: isElemStruct ? elemStructType : null };
@@ -1576,6 +1691,32 @@ class Codegen {
       this.freeTemp(p.width);
       return r;
     }
+    // romindex (mảng const toàn cục): đọc từng byte qua helper
+    // __C_ROM_<tên> — W = chỉ số phần tử (byte thấp), __C_RF = số byte
+    // trong phần tử (0=thấp, 1=cao); helper nhảy vào bảng RETLW và trả
+    // byte trong W. Chỉ số tính 1 lần vào temp rồi dùng lại cho cả 2 byte.
+    if (lv.kind === 'romindex') {
+      const r = this.allocTemp(want);
+      r.signed = lv.elemSigned;
+      const idx = this.genExpr(lv.indexNode, 2, true);
+      const rf = HELPER.__C_RF;
+      const n = Math.min(want, lv.elemWidth);
+      for (let i = 0; i < n; i++) {
+        this.emitMovlw(i, line);
+        this.emitMovwf(rf.addr, rf.name, 0, line);
+        this.emitMovfW(idx.addr, idx.sym, 0, line);
+        this.emit(`CALL ${lv.helperLabel}`, line);
+        this.curBank = -1; // sau CALL, bank là không biết (quy ước chung)
+        this.emitMovwf(r.addr, r.sym, i, line);
+      }
+      if (want > lv.elemWidth) {
+        // Lấp byte cao theo dấu của phần tử.
+        const fill = { addr: r.addr, sym: r.sym, width: lv.elemWidth, signed: lv.elemSigned };
+        this.fillHigh(r.addr, r.sym, fill, want, line);
+      }
+      this.freeTemp(idx.width);
+      return r;
+    }
     // index / ptrindex: đọc qua INDF, địa chỉ tính bằng computeEffAddr.
     const r = this.allocTemp(want);
     r.signed = lv.elemSigned;
@@ -1601,6 +1742,11 @@ class Codegen {
     // Gán cho mảng (kể cả hàng của mảng nhiều chiều) là sai trong C.
     if (lv.isArray) {
       this.err(line, 'không gán được cho mảng');
+      return;
+    }
+    // Ghi phần tử mảng const: giá trị nằm trong ROM, không ghi được.
+    if (lv.kind === 'romindex') {
+      this.err(line, 'không gán được cho phần tử mảng const (mảng const chỉ đọc, giá trị nằm trong ROM)');
       return;
     }
     if (lv.kind === 'file') {
@@ -1972,6 +2118,13 @@ class Codegen {
       case 'ident': {
         const v = this.lookupVar(node.name, line);
         if (v.isArray) {
+          // Mảng const toàn cục nằm trong ROM: không có địa chỉ RAM nên
+          // không decay thành con trỏ được (không truyền cả mảng vào
+          // hàm, không lấy địa chỉ) — chỉ đọc từng phần tử w[i].
+          if (v.isRom) {
+            this.err(line, `mảng const ${node.name} không có địa chỉ RAM (chỉ đọc từng phần tử ${node.name}[i], không truyền cả mảng vào hàm hay lấy địa chỉ)`);
+            return this.dummyTemp(want);
+          }
           // Mảng decay thành con trỏ tới phần tử đầu: địa chỉ hằng 2 byte.
           const r = this.allocTemp(2);
           r.signed = false;
@@ -2029,7 +2182,7 @@ class Codegen {
       }
       case 'index': {
         const lv = this.resolveLvalue(node);
-        if (lv.kind !== 'index' && lv.kind !== 'ptrindex') return this.dummyTemp(want);
+        if (lv.kind !== 'index' && lv.kind !== 'ptrindex' && lv.kind !== 'romindex') return this.dummyTemp(want);
         // Kết quả là mảng con (hàng của mảng nhiều chiều, vd m[i] với
         // m[2][3]): decay thành địa chỉ hàng (con trỏ), không đọc giá trị.
         if (lv.isArray) {
@@ -2202,6 +2355,10 @@ class Codegen {
           }
           if (e.kind === 'index') {
             const lv = this.resolveLvalue(e);
+            if (lv.kind === 'romindex') {
+              this.err(line, 'không lấy địa chỉ của phần tử mảng const (giá trị nằm trong ROM, không có địa chỉ RAM)');
+              return this.dummyTemp(want);
+            }
             if (lv.kind !== 'index' && lv.kind !== 'ptrindex') return this.dummyTemp(want);
             const a = this.computeEffAddr(lv, line);
             a.signed = false;
@@ -2212,6 +2369,10 @@ class Codegen {
             const v = this.lookupVar(e.name, e.line);
             if (v.isBit) {
               this.err(line, 'không lấy địa chỉ của bit');
+              return this.dummyTemp(want);
+            }
+            if (v.isRom) {
+              this.err(line, `không lấy địa chỉ của mảng const ${e.name} (giá trị nằm trong ROM, không có địa chỉ RAM)`);
               return this.dummyTemp(want);
             }
             const a = this.allocTemp(2);
@@ -3729,6 +3890,7 @@ class Codegen {
     this.scopes = [globalScope];
     this.curFunc = null;
     for (const { decl, info } of this.globals) {
+      if (info.isRom) continue; // mảng const nằm trong ROM, không khởi tạo RAM
       if (decl.init) this.genVarDeclInit(decl, info, decl.line);
     }
     // Khởi tạo biến static cục bộ (chạy 1 lần trước main, như biến toàn
@@ -3761,7 +3923,44 @@ class Codegen {
     if (this.usedDiv) this.emitDiv16();
     if (this.usedMul32) this.emitMul32();
     if (this.usedDiv32) this.emitDiv32();
+    this.emitRomTables();
     this.emit('END');
+  }
+
+  // Bảng ROM + helper đọc cho mảng const toàn cục.
+  // Mỗi mảng có 1 bảng RETLW (1 từ/byte, theo thứ tự little-endian từng
+  // phần tử) và 1 helper __C_ROM_<tên>:
+  //   vào: W = chỉ số phần tử (byte thấp), __C_RF = số byte trong phần
+  //     tử (0=thấp, 1=cao); ra: W = byte đó (RETLW trả về qua CALL).
+  //   offset = chỉ số*elemWidth + __C_RF; đích = bảng + offset, tính
+  //   bằng LOW/HIGH có nhớ (carry) nên bảng nằm ở trang nào cũng đúng.
+  // Helper dùng 3 slot RAM chung __C_RI/__C_RF/__C_RT (0x79-0x7B) nên
+  // không cần BANKSEL; PCLATH sau helper bị đổi — assembler tự chèn
+  // PAGESEL ở lệnh nhảy sau CALL nên an toàn.
+  emitRomTables() {
+    if (!this.romArrays.length) return;
+    const ri = HELPER.__C_RI, rf = HELPER.__C_RF, rt = HELPER.__C_RT;
+    const line = null;
+    for (const rom of this.romArrays) {
+      this.emitLabel(rom.helperLabel, line);
+      this.emit(`; ${rom.helperLabel}: doc 1 byte cua mang const ${rom.name} tu ROM`, line);
+      this.emitMovwf(ri.addr, ri.name, 0, line); // __C_RI = chỉ số
+      this.emitMovfW(ri.addr, ri.name, 0, line); // W = chỉ số
+      if (rom.elemWidth === 2) this.emit(`ADDWF ${ri.name}, W`, line); // W = 2*chỉ số
+      this.emit(`ADDWF ${rf.name}, W`, line); // W = offset = chỉ số*elemWidth + __C_RF
+      this.emitMovwf(rt.addr, rt.name, 0, line); // __C_RT = offset
+      this.emit(`MOVLW LOW ${rom.tableLabel}`, line);
+      this.emit(`ADDWF ${rt.name}, W`, line); // W = LOW(bảng)+offset, C = nhớ
+      this.emitMovwf(rt.addr, rt.name, 0, line); // __C_RT = LOW(đích)
+      this.emit(`MOVLW HIGH ${rom.tableLabel}`, line);
+      this.emit('BTFSC STATUS, C', line);
+      this.emit('ADDLW 1', line);
+      this.emit('MOVWF PCLATH', line);
+      this.emitMovfW(rt.addr, rt.name, 0, line); // W = LOW(đích)
+      this.emit('MOVWF PCL', line); // nhảy vào bảng -> RETLW trả về
+      this.emitLabel(rom.tableLabel, line, true);
+      for (const b of rom.bytes) this.emit(`RETLW ${hex2(b)}`, line);
+    }
   }
 
   // __C_MUL16: MR = MA * MB, không dấu 16-bit, cộng-dịch 16 vòng.
@@ -4028,7 +4227,7 @@ class Codegen {
     push('; Kieu: int/uint 16-bit, long/ulong 32-bit, little-endian; char/uchar 8-bit.');
     push('; Tham so: slot __P_<ham>_<i>; tra ve: slot __R_<ham> (+ W = byte thap).');
     push('; Bien tam: pool __C_T0..47 (bank 0). Quy uoc bank sau CALL: khong biet.');
-    push('; Program < 2048 tu lenh (CALL/GOTO 11-bit, PCLATH luon 0).');
+    push('; Program toi da 8192 tu lenh (assembler tu chen PAGESEL qua trang 2048 tu).');
     // CBLOCK: gom symbol theo từng đoạn địa chỉ liên tục.
     const sorted = [...this.allocs].sort((a, b) => a.addr - b.addr);
     let expect = null;
