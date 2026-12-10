@@ -22,14 +22,14 @@
 //                    exams/<classId>/<studentId>.pdf (legacy PDF papers, still viewable)
 //                    exams/terms/<termId>/paper.pdf (đề thi — 1 file PDF cho cả kỳ,
 //                      trong đó có nhiều mã đề)
-//                    exams/terms/<termId>/answers.xlsx (đáp án trắc nghiệm của kỳ)
+//                    exams/terms/<termId>/answers.csv (đáp án trắc nghiệm của kỳ)
 //
 // Each term has ONE exam PDF (it contains many exam codes — mã đề) and ONE
 // multiple-choice answer key, shared by all classes in the term.
 // A student paper carries its exam code (examCode, e.g. "101") as plain
 // text, typed when the paper is added. The grader opens the term exam PDF
 // inside the student popup to compare answers while grading, and downloads
-// the multiple-choice answer key (XLSX) from the term view.
+// the multiple-choice answer key (CSV) from the term view.
 //
 // Auth: enforced by functions/_middleware.js (Pages Functions). Every
 // /api/examination request and the /examination page require the Examination
@@ -51,7 +51,7 @@ const FILE_PREFIX = 'exams/';
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024; // per photo (browser compresses first)
 const MAX_PHOTOS = 20; // photos per student paper
-const MAX_ANSWERS_BYTES = 10 * 1024 * 1024; // đáp án trắc nghiệm XLSX
+const MAX_ANSWERS_BYTES = 10 * 1024 * 1024; // đáp án trắc nghiệm CSV
 const MAX_SCORE_LEN = 50;
 const MAX_NOTE_LEN = 5000;
 const MAX_PROMPT_LEN = 10000; // prompt chấm bài của mỗi lớp
@@ -184,7 +184,7 @@ async function deleteTermCascade(store, env, term) {
   await Promise.all(classes.map((c) => deleteClassCascade(store, env, c)));
   await Promise.allSettled([
     env.FILE_SHARES.delete(`${FILE_PREFIX}terms/${term.id}/paper.pdf`),
-    env.FILE_SHARES.delete(`${FILE_PREFIX}terms/${term.id}/answers.xlsx`),
+    env.FILE_SHARES.delete(`${FILE_PREFIX}terms/${term.id}/answers.csv`),
     store.delete(`${PAPER_PREFIX}${term.id}`),
     store.delete(`${ANSWERS_PREFIX}${term.id}`),
   ]);
@@ -197,7 +197,7 @@ async function listStudents(store, classId) {
   return students;
 }
 
-// One file per term: the exam PDF or the multiple-choice answer key (XLSX).
+// One file per term: the exam PDF or the multiple-choice answer key (CSV).
 function publicTermFile(subjectId, termId, rec, kind) {
   if (!rec) return null;
   return {
@@ -348,14 +348,14 @@ export async function handleExaminationApi(request, env, url) {
     return json({ error: 'Not found.' }, 404);
   }
 
-  // The term exam PDF and the multiple-choice answer key (XLSX).
+  // The term exam PDF and the multiple-choice answer key (CSV).
   // One file of each per term, shared by all classes in the term;
   // uploading again replaces the old file.
   //   GET    .../subjects/:sid/terms/:tid/paper          — metadata { paper } (null when none)
   //   POST   .../subjects/:sid/terms/:tid/paper          — upload one PDF (raw body, x-file-name header)
   //   GET    .../subjects/:sid/terms/:tid/paper/file     — view the PDF inline
   //   DELETE .../subjects/:sid/terms/:tid/paper          — remove the exam PDF
-  //   .../answers works the same for the XLSX answer key.
+  //   .../answers works the same for the CSV answer key.
   const termFileMatch = url.pathname.match(/^\/api\/examination\/subjects\/([0-9a-f-]{36})\/terms\/([0-9a-f-]{36})\/(paper|answers)(\/file)?$/i);
   if (termFileMatch) {
     const subjectId = termFileMatch[1];
@@ -368,11 +368,11 @@ export async function handleExaminationApi(request, env, url) {
     if (!term || term.subjectId !== subjectId) return json({ error: 'Không tìm thấy kỳ.' }, 404);
     const isPaper = kind === 'paper';
     const prefix = isPaper ? PAPER_PREFIX : ANSWERS_PREFIX;
-    const r2Key = `${FILE_PREFIX}terms/${termId}/${isPaper ? 'paper.pdf' : 'answers.xlsx'}`;
+    const r2Key = `${FILE_PREFIX}terms/${termId}/${isPaper ? 'paper.pdf' : 'answers.csv'}`;
     const maxBytes = isPaper ? MAX_FILE_BYTES : MAX_ANSWERS_BYTES;
     const label = isPaper ? 'đề thi' : 'đáp án trắc nghiệm';
-    const extRe = isPaper ? /\.pdf$/i : /\.xlsx$/i;
-    const mime = isPaper ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const extRe = isPaper ? /\.pdf$/i : /\.csv$/i;
+    const mime = isPaper ? 'application/pdf' : 'text/csv';
 
     if (!isFile && request.method === 'GET') {
       const rec = await store.get(`${prefix}${termId}`, 'json');
@@ -382,15 +382,15 @@ export async function handleExaminationApi(request, env, url) {
     if (!isFile && request.method === 'POST') {
       if (!request.body) return json({ error: 'Không nhận được file.' }, 400);
       const length = Number(request.headers.get('content-length') || 0);
-      if (length > maxBytes) return json({ error: isPaper ? 'File PDF tối đa 20 MB.' : 'File XLSX tối đa 10 MB.' }, 413);
-      const defaultName = isPaper ? 'De Thi.pdf' : 'Dap an.xlsx';
+      if (length > maxBytes) return json({ error: isPaper ? 'File PDF tối đa 20 MB.' : 'File CSV tối đa 10 MB.' }, 413);
+      const defaultName = isPaper ? 'De Thi.pdf' : 'Dap an.csv';
       let fileName = defaultName;
       try { fileName = decodeURIComponent(request.headers.get('x-file-name') || defaultName); } catch {}
       fileName = safeFilename(fileName);
-      if (!extRe.test(fileName)) return json({ error: isPaper ? 'Chỉ nhận file PDF.' : 'Chỉ nhận file XLSX.' }, 400);
+      if (!extRe.test(fileName)) return json({ error: isPaper ? 'Chỉ nhận file PDF.' : 'Chỉ nhận file CSV.' }, 400);
       const type = (request.headers.get('content-type') || '').toLowerCase();
       if (type && type !== mime && type !== 'application/octet-stream') {
-        return json({ error: isPaper ? 'Chỉ nhận file PDF.' : 'Chỉ nhận file XLSX.' }, 400);
+        return json({ error: isPaper ? 'Chỉ nhận file PDF.' : 'Chỉ nhận file CSV.' }, 400);
       }
       await env.FILE_SHARES.put(r2Key, request.body, {
         httpMetadata: { contentType: mime },
@@ -399,12 +399,12 @@ export async function handleExaminationApi(request, env, url) {
       const head = await env.FILE_SHARES.head(r2Key);
       if (head && head.size > maxBytes) {
         await env.FILE_SHARES.delete(r2Key);
-        return json({ error: isPaper ? 'File PDF tối đa 20 MB.' : 'File XLSX tối đa 10 MB.' }, 413);
+        return json({ error: isPaper ? 'File PDF tối đa 20 MB.' : 'File CSV tối đa 10 MB.' }, 413);
       }
       const prev = await store.get(`${prefix}${termId}`, 'json');
       const now = Date.now();
       const item = {
-        name: fileName.replace(/\.(pdf|xlsx)$/i, '').trim() || (isPaper ? 'De Thi' : 'Dap an'),
+        name: fileName.replace(/\.(pdf|csv)$/i, '').trim() || (isPaper ? 'De Thi' : 'Dap an'),
         fileName,
         size: head?.size ?? length,
         created: prev?.created || now,
@@ -422,7 +422,7 @@ export async function handleExaminationApi(request, env, url) {
       const headers = new Headers();
       object.writeHttpMetadata(headers);
       headers.set('content-type', mime);
-      headers.set('content-disposition', contentDisposition(rec.fileName || (isPaper ? 'de-thi.pdf' : 'dap-an.xlsx'), url.searchParams.get('download') !== '1'));
+      headers.set('content-disposition', contentDisposition(rec.fileName || (isPaper ? 'de-thi.pdf' : 'dap-an.csv'), url.searchParams.get('download') !== '1'));
       headers.set('content-length', String(object.size));
       headers.set('cache-control', 'private, max-age=0, no-store');
       return new Response(object.body, { headers });

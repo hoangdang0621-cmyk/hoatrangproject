@@ -64,13 +64,13 @@
   </div>
   <div class="panel">
     <div class="panel-title">Đáp án trắc nghiệm</div>
-    <div class="panel-sub">File Excel (.xlsx) đáp án phần trắc nghiệm cho các mã đề. Tải lên lại để thay file mới.</div>
+    <div class="panel-sub">File CSV (3 cột: Mã đề, Câu hỏi, Đáp án) đáp án phần trắc nghiệm cho các mã đề. Tải lên lại để thay file mới.</div>
     <div id="answersInfo"></div>
     <div class="actions">
-      <button class="btn btn-primary" id="uploadAnswersBtn" type="button">Tải đáp án (XLSX)</button>
+      <button class="btn btn-primary" id="uploadAnswersBtn" type="button">Tải đáp án (CSV)</button>
       <button class="btn btn-danger" id="deleteAnswersBtn" type="button" hidden>Xóa đáp án</button>
     </div>
-    <input id="answersFileInput" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden aria-label="Tải đáp án trắc nghiệm XLSX">
+    <input id="answersFileInput" type="file" accept=".csv,text/csv" hidden aria-label="Tải đáp án trắc nghiệm CSV">
     <div class="msg" id="answersMsg"></div>
   </div>
   </div>
@@ -180,7 +180,7 @@
     </div>
     <div id="answersViewSection" hidden>
       <div style="font:600 17px "Fira Sans";margin-top:18px" id="answersViewTitle">Đáp án trắc nghiệm</div>
-      <div class="pdf-links"><a id="answersViewDownload" href="#" target="_blank" rel="noopener">Tải file đáp án (XLSX)</a></div>
+      <div class="pdf-links"><a id="answersViewDownload" href="#" target="_blank" rel="noopener">Tải file đáp án (CSV)</a></div>
       <div class="answers-table" id="answersViewTable"></div>
       <div class="msg" id="answersViewMsg"></div>
     </div>
@@ -724,7 +724,7 @@ $('refreshStudentsBtn').onclick=async()=>{
 // trên mảng students đã xếp sẵn.
 $('studentSearchInput').addEventListener('input',()=>renderStudents());
 
-/* ---------- Đề thi (1 file PDF) + đáp án trắc nghiệm (1 file XLSX) ---------- */
+/* ---------- Đề thi (1 file PDF) + đáp án trắc nghiệm (1 file CSV) ---------- */
 // Mỗi kỳ chỉ có 1 file đề thi và 1 file đáp án, dùng chung cho mọi lớp
 // trong kỳ; tải lên lại là thay file cũ. Panel nằm ở trang kỳ.
 function renderTermFile(kind){
@@ -752,9 +752,9 @@ function bindTermFileUpload(kind){
   const isPaper=kind==='paper';
   const input=$(isPaper?'paperFileInput':'answersFileInput');
   const msgEl=$(isPaper?'paperMsg':'answersMsg');
-  const acceptRe=isPaper?/\.pdf$/i:/\.xlsx$/i;
-  const mime=isPaper?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-  const typeLabel=isPaper?'PDF':'XLSX';
+  const acceptRe=isPaper?/\.pdf$/i:/\.csv$/i;
+  const mime=isPaper?'application/pdf':'text/csv';
+  const typeLabel=isPaper?'PDF':'CSV';
   $(isPaper?'uploadPaperBtn':'uploadAnswersBtn').onclick=()=>input.click();
   input.addEventListener('change',async()=>{
     if(!input.files.length||!currentSubject||!currentTerm)return;
@@ -843,12 +843,30 @@ function renderExamView(){
   $('examViewOpen').href=currentPaper.fileUrl;
 }
 
-// Đáp án trắc nghiệm (file XLSX của kỳ) hiển thị trong popup để AI
+// Đáp án trắc nghiệm (file CSV của kỳ) hiển thị trong popup để AI
 // (extension Muse) tự đọc đáp án theo mã đề của bài này mà chấm.
-// Đọc file ngay trên trình duyệt bằng thư viện SheetJS (CDN), vẽ thành
-// bảng chữ — không cần biết trước bố cục file: AI tự tìm cột mã đề.
-// Cột đúng mã đề của bài được tô vàng cho dễ nhìn.
-let answersRowsCache=null,answersRowsCacheTermId=null; // mảng các hàng đã đọc từ XLSX, đọc 1 lần/kỳ
+// File CSV có 3 cột: Mã đề, Câu hỏi, Đáp án. Bảng chỉ hiện đúng các câu
+// của mã đề bài này (2 cột: Câu hỏi | Đáp án); bài chưa có mã đề thì
+// hiện toàn bộ bảng (3 cột, tối đa 200 hàng đầu).
+let answersRowsCache=null,answersRowsCacheTermId=null; // các hàng CSV đã đọc, đọc 1 lần/kỳ
+// Parse CSV: bỏ BOM, dòng CRLF/LF, trường "..." ("" trong giá trị = dấu ").
+function parseAnswersCsv(text){
+  if(text.charCodeAt(0)===0xFEFF)text=text.slice(1);
+  const rows=[];let cur=[],field='',quoted=false;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(quoted){
+      if(ch==='"'){if(text[i+1]==='"'){field+='"';i++}else quoted=false}
+      else field+=ch;
+    }else if(ch==='"'){quoted=true}
+    else if(ch===','){cur.push(field);field=''}
+    else if(ch==='\r'){/* bỏ qua, \n xử lý xuống dòng */}
+    else if(ch==='\n'){cur.push(field);rows.push(cur);cur=[];field=''}
+    else field+=ch;
+  }
+  if(field!==''||cur.length){cur.push(field);rows.push(cur)}
+  return rows.filter(r=>r.some(c=>String(c).trim()!=='')).map(r=>r.map(c=>String(c).trim()));
+}
 async function renderAnswersView(){
   const section=$('answersViewSection');
   const table=$('answersViewTable');
@@ -865,151 +883,30 @@ async function renderAnswersView(){
     let res;
     try{res=await fetch(currentAnswers.fileUrl,{signal:ctrl.signal})}finally{clearTimeout(fetchTimer)}
     if(!res.ok)throw new Error('Không tải được file đáp án.');
-    msg.textContent='Đang giải nén file đáp án...';
-    const buf=await res.arrayBuffer();
     msg.textContent='Đang đọc bảng đáp án...';
-    const timeout=new Promise((_,rej)=>setTimeout(()=>rej(new Error('đọc file quá 20 giây')),20000));
-    const rows=await Promise.race([readXlsxRows(buf),timeout]);
+    const rows=parseAnswersCsv(await res.text());
     answersRowsCache=rows;
     answersRowsCacheTermId=currentTerm&&currentTerm.id;
     renderAnswersTable(rows);
     msg.textContent='';
-  }catch(err){msg.textContent='Không đọc được file đáp án ('+err.message+'). Bấm "Tải file đáp án (XLSX)" để xem file.'}
-}
-// Đọc file XLSX ngay trên trình duyệt, không cần thư viện ngoài hay CDN:
-// XLSX là file ZIP chứa XML (sharedStrings + sheet đầu tiên).
-// Đọc + giải nén song song: bắt đầu đọc TRƯỚC khi ghi. Ghi hết rồi mới
-// đọc sẽ kẹt (DecompressionStream chặn ghi khi chưa ai đọc đầu ra —
-// file thật lớn hơn file test nhiều nên cứ đứng ở "Đang đọc..." mãi).
-async function inflateRaw(data){
-  const ds=new DecompressionStream('deflate-raw');
-  const reader=ds.readable.getReader();
-  const pump=(async()=>{
-    const chunks=[];
-    for(;;){
-      const {done,value}=await reader.read();
-      if(done)break;
-      chunks.push(value);
-    }
-    const total=chunks.reduce((a,c)=>a+c.length,0);
-    const out=new Uint8Array(total);
-    let off=0;
-    for(const c of chunks){out.set(c,off);off+=c.length}
-    return out;
-  })();
-  const writer=ds.writable.getWriter();
-  await writer.write(data);
-  await writer.close();
-  return pump;
-}
-async function unzipXlsx(buf){
-  const bytes=new Uint8Array(buf);
-  const view=new DataView(buf);
-  // Tìm End of Central Directory (đi ngược từ cuối file, tối đa 64KB comment).
-  let eocd=-1;
-  for(let i=bytes.length-22;i>=Math.max(0,bytes.length-22-65557);i--){
-    if(view.getUint32(i,true)===0x06054b50){eocd=i;break}
-  }
-  if(eocd<0)throw new Error('không tìm thấy cấu trúc file ZIP');
-  const count=view.getUint16(eocd+10,true);
-  let off=view.getUint32(eocd+16,true);
-  const entries=new Map();
-  for(let n=0;n<count;n++){
-    if(view.getUint32(off,true)!==0x02014b50)break;
-    const method=view.getUint16(off+10,true);
-    const compSize=view.getUint32(off+20,true);
-    const nameLen=view.getUint16(off+28,true);
-    const extraLen=view.getUint16(off+30,true);
-    const commentLen=view.getUint16(off+32,true);
-    const localOff=view.getUint32(off+42,true);
-    const name=new TextDecoder().decode(bytes.subarray(off+46,off+46+nameLen));
-    const lNameLen=view.getUint16(localOff+26,true);
-    const lExtraLen=view.getUint16(localOff+28,true);
-    const dataOff=localOff+30+lNameLen+lExtraLen;
-    const comp=bytes.subarray(dataOff,dataOff+compSize);
-    let raw;
-    if(method===0)raw=comp.slice();
-    else if(method===8)raw=await inflateRaw(comp);
-    else throw new Error('không giải nén được (kiểu nén '+method+')');
-    entries.set(name,raw);
-    off+=46+nameLen+extraLen+commentLen;
-  }
-  return entries;
-}
-function colIndex(ref){
-  const m=/^([A-Z]+)\d+$/.exec(ref||'');
-  if(!m)return 0;
-  let n=0;
-  for(const ch of m[1])n=n*26+(ch.charCodeAt(0)-64);
-  return n-1;
-}
-async function readXlsxRows(buf){
-  if(typeof DecompressionStream==='undefined')throw new Error('trình duyệt không hỗ trợ giải nén');
-  const entries=await unzipXlsx(buf);
-  // Sheet đầu tiên: lấy từ workbook rels, không có thì mặc định sheet1.xml.
-  let sheetPath='xl/worksheets/sheet1.xml';
-  const rels=entries.get('xl/_rels/workbook.xml.rels');
-  if(rels){
-    const relDoc=new DOMParser().parseFromString(new TextDecoder().decode(rels),'text/xml');
-    for(const rel of relDoc.getElementsByTagName('Relationship')){
-      if(String(rel.getAttribute('Type')||'').endsWith('/worksheet')){
-        const target=String(rel.getAttribute('Target')||'').replace(/^\//,'');
-        if(target){sheetPath=target.startsWith('xl/')?target:'xl/'+target}
-        break;
-      }
-    }
-  }
-  const shared=entries.get('xl/sharedStrings.xml');
-  const strings=[];
-  if(shared){
-    const sDoc=new DOMParser().parseFromString(new TextDecoder().decode(shared),'text/xml');
-    for(const si of sDoc.getElementsByTagName('si')){
-      let text='';
-      for(const t of si.getElementsByTagName('t'))text+=t.textContent;
-      strings.push(text);
-    }
-  }
-  const sheet=entries.get(sheetPath);
-  if(!sheet)throw new Error('không tìm thấy sheet đầu tiên');
-  const doc=new DOMParser().parseFromString(new TextDecoder().decode(sheet),'text/xml');
-  const rows=[];
-  for(const rowEl of doc.getElementsByTagName('row')){
-    const cells=[];
-    for(const c of rowEl.getElementsByTagName('c')){
-      const j=colIndex(c.getAttribute('r'));
-      const t=c.getAttribute('t');
-      let v='';
-      if(t==='s'){
-        const idx=Number(c.getElementsByTagName('v')[0]?.textContent||0);
-        v=strings[idx]??'';
-      }else if(t==='inlineStr'){
-        const is=c.getElementsByTagName('is')[0];
-        if(is)for(const tt of is.getElementsByTagName('t'))v+=tt.textContent;
-      }else if(t==='b'){
-        v=c.getElementsByTagName('v')[0]?.textContent==='1'?'TRUE':'FALSE';
-      }else{
-        v=c.getElementsByTagName('v')[0]?.textContent??'';
-      }
-      while(cells.length<j)cells.push('');
-      cells[j]=v;
-    }
-    rows.push(cells);
-  }
-  return rows;
+  }catch(err){msg.textContent='Không đọc được file đáp án ('+err.message+'). Bấm "Tải file đáp án (CSV)" để xem file.'}
 }
 function renderAnswersTable(rows){
   const table=$('answersViewTable');
-  const maxRows=200;
-  const shown=rows.filter(r=>r.some(c=>String(c).trim()!=='')).slice(0,maxRows);
-  if(!shown.length){table.innerHTML='<div class="empty" style="padding:12px">File đáp án trống.</div>';return}
-  // Tô vàng cột có ô tiêu đề trùng đúng mã đề của bài này (vd "101").
-  let hlCol=-1;
   const code=currentStudent&&currentStudent.examCode?String(currentStudent.examCode).trim():'';
-  if(code)hlCol=shown[0].findIndex(c=>String(c).trim()===code);
-  const cell=(v,tag,j)=>`<${tag} class="${j===hlCol?'hl':''}">${esc(String(v??''))}</${tag}>`;
-  table.innerHTML='<table><thead><tr>'+shown[0].map((c,j)=>cell(c,'th',j)).join('')+'</tr></thead><tbody>'+
-    shown.slice(1).map(r=>'<tr>'+r.map((c,j)=>cell(c,'td',j)).join('')+'</tr>').join('')+'</tbody></table>'+
-    (rows.length>maxRows?`<div class="empty" style="padding:8px 12px">Chỉ hiện ${maxRows} hàng đầu — mở file XLSX để xem đủ.</div>`:'');
+  // Chỉ giữ hàng dữ liệu: đủ 3 cột, mã đề không trống, số câu là số.
+  // (Hàng tiêu đề "Mã đề, Câu hỏi, Đáp án" tự rơi ra ngoài.)
+  const data=rows.filter(r=>r.length>=3&&String(r[0]).trim()!==''&&/^\d+$/.test(String(r[1]).trim()));
+  const shown=code?data.filter(r=>String(r[0]).trim()===code):data;
+  if(!shown.length){table.innerHTML='<div class="empty" style="padding:12px">'+(code?'Không có đáp án cho mã đề '+esc(code)+'.':'File đáp án trống.')+'</div>';return}
+  const maxRows=200;
+  const head=code?'<tr><th>Câu hỏi</th><th>Đáp án</th></tr>':'<tr><th>Mã đề</th><th>Câu hỏi</th><th>Đáp án</th></tr>';
+  const rowHtml=(r)=>code
+    ?`<tr><td>${esc(String(r[1]).trim())}</td><td>${esc(String(r[2]).trim())}</td></tr>`
+    :`<tr><td>${esc(String(r[0]).trim())}</td><td>${esc(String(r[1]).trim())}</td><td>${esc(String(r[2]).trim())}</td></tr>`;
+  table.innerHTML='<table><thead>'+head+'</thead><tbody>'+
+    shown.slice(0,maxRows).map(rowHtml).join('')+'</tbody></table>'+
+    (shown.length>maxRows?`<div class="empty" style="padding:8px 12px">Chỉ hiện ${maxRows} hàng đầu — mở file CSV để xem đủ.</div>`:'');
 }
 
 function renderGallery(){
@@ -1137,7 +1034,7 @@ async function saveStudentForm(approve){
     $('modalTitle').textContent=d.student.displayName;
     updateModalMeta();
     renderStudents();
-    renderAnswersView(); // mã đề đổi thì tô lại cột đáp án đúng mã đề mới
+    renderAnswersView(); // mã đề đổi thì lọc lại bảng đáp án theo mã đề mới
     if(approve){closeStudent();return}
     const now=new Date().toLocaleTimeString('vi-VN',{hour12:false});
     saveStatus.textContent='Đã lưu lúc '+now+(cleared?'. Nội dung đã thay đổi nên đã gỡ duyệt, cần duyệt lại.':'.');
